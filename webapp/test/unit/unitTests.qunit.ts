@@ -70,3 +70,4 @@ import "./helpers/StorageAddressDetailHelpers.qunit";
 import "./helpers/refusalPayload.qunit";
 import "./helpers/TransshipmentHelpers.qunit";
 import "./helpers/ShippingSupplierSummaryHelpers.qunit";
+import "./helpers/LegacyNfeHelpers.qunit";

@@ -1,0 +1,137 @@
+<mvc:View
+	controllerName="siagrob1.controller.legacyNfes.Main"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc"
+	xmlns:core="sap.ui.core"
+	xmlns:t="sap.ui.table"
+	xmlns:f="sap.f"
+	xmlns:fb="sap.ui.comp.filterbar">
+	<f:DynamicPage busyIndicatorDelay="0" busy="{ui>/busy}">
+		<f:title>
+			<f:DynamicPageTitle>
+				<f:heading>
+					<Title text="Histórico de NF-e"/>
+				</f:heading>
+			</f:DynamicPageTitle>
+		</f:title>
+		<f:header>
+			<f:DynamicPageHeader>
+				<f:content>
+					<fb:FilterBar id="legacyNfesFb" search=".onSearch" showClearOnFB="true" clear=".onClearFilters">
+						<fb:filterGroupItems>
+							<fb:FilterGroupItem name="issuer" label="Emitente (nome ou CNPJ)" groupName="G1" visibleInFilterBar="true">
+								<fb:control>
+									<Input showClearIcon="true" value="{filter>/Issuer}"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="dateFrom" label="Emissão de" groupName="G2" visibleInFilterBar="true">
+								<fb:control>
+									<DatePicker value="{ path: 'filter>/DateFrom', type: 'sap.ui.model.type.String' }" displayFormat="dd/MM/yyyy" valueFormat="yyyy-MM-dd"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="dateTo" label="Emissão até" groupName="G3" visibleInFilterBar="true">
+								<fb:control>
+									<DatePicker value="{ path: 'filter>/DateTo', type: 'sap.ui.model.type.String' }" displayFormat="dd/MM/yyyy" valueFormat="yyyy-MM-dd"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="number" label="Número" groupName="G4" visibleInFilterBar="true">
+								<fb:control>
+									<Input showClearIcon="true" value="{filter>/Number}"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="recipient" label="Destinatário (nome ou CNPJ/CPF)" groupName="G5" visibleInFilterBar="true">
+								<fb:control>
+									<Input showClearIcon="true" value="{filter>/Recipient}"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="status" label="Status" groupName="G6" visibleInFilterBar="true">
+								<fb:control>
+									<MultiComboBox selectedKeys="{filter>/Status}">
+										<core:Item key="Authorized" text="Autorizada"/>
+										<core:Item key="Cancelled" text="Cancelada"/>
+										<core:Item key="Voided" text="Inutilizada"/>
+									</MultiComboBox>
+								</fb:control>
+							</fb:FilterGroupItem>
+						</fb:filterGroupItems>
+					</fb:FilterBar>
+				</f:content>
+			</f:DynamicPageHeader>
+		</f:header>
+		<f:content>
+			<!-- Somente leitura: sem incluir, editar ou excluir. O $select nunca pede o Xml. -->
+			<t:Table
+				id="tableLegacyNfes"
+				busyIndicatorDelay="0"
+				selectionMode="Single"
+				selectionBehavior="Row"
+				class="sapUiSizeCondensed"
+				visibleRowCountMode="Auto"
+				enableBusyIndicator="true"
+				alternateRowColors="true"
+				rows="{
+					path: '/LegacyNfes',
+					parameters: { $select: 'HasXml,IssuerTaxId,RecipientTaxId' },
+					sorter: [ { path: 'IssueDate', descending: true } ]
+				}">
+				<t:extension>
+					<VBox>
+						<MessageStrip class="sapUiTinyMargin" showIcon="true" type="Information" text="{view>/notice}"/>
+						<OverflowToolbar>
+							<Title text="Notas do sistema legado"/>
+							<ToolbarSpacer/>
+							<Button type="Transparent" text="Visualizar" press=".onDetail"/>
+							<Button type="Transparent" text="Atualizar" press=".onRefresh"/>
+						</OverflowToolbar>
+					</VBox>
+				</t:extension>
+				<t:columns>
+					<t:Column label="Número" sortProperty="Number" hAlign="Center" width="6rem">
+						<t:template>
+							<Link text="{Number}" press=".onOpenLink" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Série" sortProperty="Series" hAlign="Center" width="5rem">
+						<t:template>
+							<Text text="{Series}" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Emissão" sortProperty="IssueDate" hAlign="Center" width="7rem">
+						<t:template>
+							<Text text="{ path: 'IssueDate', targetType: 'any', formatter: '.formatter.formatDate' }" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Emitente" sortProperty="IssuerName" width="18rem">
+						<t:template>
+							<Text text="{IssuerName}" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Destinatário" sortProperty="RecipientName" width="18rem">
+						<t:template>
+							<Text text="{RecipientName}" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Status" sortProperty="Status" hAlign="Center" width="8rem">
+						<t:template>
+							<ObjectStatus inverted="true"
+								state="{ path: 'Status', targetType: 'any', formatter: '.statusState' }"
+								text="{ path: 'Status', targetType: 'any', formatter: '.statusText' }"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="Total (aprox.)" sortProperty="TotalAmount" hAlign="End" width="9rem">
+						<t:template>
+							<Text text="{ path: 'TotalAmount', targetType: 'any', formatter: '.formatter.formatDecimal2' }" wrapping="false"/>
+						</t:template>
+					</t:Column>
+					<t:Column label="XML" hAlign="Center" width="5rem">
+						<t:template>
+							<core:Icon src="{= ${path: 'HasXml', targetType: 'any'} === true ? 'sap-icon://accept' : 'sap-icon://less'}"
+								tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'XML disponível' : 'Sem XML (nota anterior a 2026)'}"/>
+						</t:template>
+					</t:Column>
+				</t:columns>
+			</t:Table>
+		</f:content>
+	</f:DynamicPage>
+</mvc:View>

@@ -1635,6 +1635,16 @@
           "target": "nfeExport"
         },
         {
+          "pattern": "legacy-nfes",
+          "name": "legacyNfes",
+          "target": "legacyNfes"
+        },
+        {
+          "pattern": "legacy-nfes/{id}/detail",
+          "name": "legacyNfesDetail",
+          "target": "legacyNfesDetail"
+        },
+        {
           "pattern": "ecd",
           "name": "ecd",
           "target": "ecd"
@@ -3590,6 +3600,18 @@
           "id": "nfeExport",
           "level": 1,
           "name": "siagrob1.view.nfeExport.Main",
+          "clearControlAggregation": true
+        },
+        "legacyNfes": {
+          "id": "legacyNfes",
+          "level": 1,
+          "name": "siagrob1.view.legacyNfes.Main",
+          "clearControlAggregation": true
+        },
+        "legacyNfesDetail": {
+          "id": "legacyNfesDetail",
+          "level": 1,
+          "name": "siagrob1.view.legacyNfes.Detail",
           "clearControlAggregation": true
         },
         "reinf": {

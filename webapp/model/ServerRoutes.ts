@@ -327,6 +327,8 @@ export default {
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
   danfeReport: '/reports/Danfe',
+  legacyNfes: '/odata/LegacyNfes',
+  legacyNfeDanfeReport: '/reports/Danfe/legacy',
   // NF-e de devolução: "Devolver" cria a devolução própria (bindContext); os itens devolvíveis vêm por fetch.
   salesInvoicesCreateNfeReturn: '/SalesInvoicesCreateNfeReturn(...)',
   salesInvoicesNfeReturnableItems: '/odata/SalesInvoicesNfeReturnableItems',

@@ -1,0 +1,143 @@
+<mvc:View
+	controllerName="siagrob1.controller.legacyNfes.Detail"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	xmlns:uxap="sap.uxap">
+
+	<uxap:ObjectPageLayout showFooter="false" toggleHeaderOnTitleClick="true" preserveHeaderStateOnScroll="false" busy="{ui>/busy}" busyIndicatorDelay="0">
+		<uxap:headerTitle>
+			<uxap:ObjectPageDynamicHeaderTitle>
+				<uxap:expandedHeading>
+					<Title text="NF-e {Number} / série {Series}"/>
+				</uxap:expandedHeading>
+				<uxap:snappedHeading>
+					<Title text="NF-e {Number} / série {Series}"/>
+				</uxap:snappedHeading>
+				<uxap:actions>
+					<!-- Notas anteriores a 2026 não têm XML guardado: DANFE e XML ficam desabilitados. -->
+					<Button id="danfeButton" text="DANFE" icon="sap-icon://pdf-attachment" press=".onDanfe"
+						enabled="{= ${path: 'HasXml', targetType: 'any'} === true }"
+						tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'Abrir o DANFE' : 'Nota sem XML (anterior a 2026)' }"/>
+					<Button id="xmlButton" text="XML" icon="sap-icon://download" press=".onXml"
+						enabled="{= ${path: 'HasXml', targetType: 'any'} === true }"
+						tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'Baixar o XML' : 'Nota sem XML (anterior a 2026)' }"/>
+				</uxap:actions>
+			</uxap:ObjectPageDynamicHeaderTitle>
+		</uxap:headerTitle>
+
+		<uxap:sections>
+			<uxap:ObjectPageSection titleUppercase="false" title="Dados da NF-e">
+				<uxap:subSections>
+					<uxap:ObjectPageSubSection title=" " titleUppercase="false">
+						<VBox>
+							<MessageStrip class="sapUiSmallMarginBottom" showIcon="true" type="Information" text="{view>/notice}"/>
+							<f:Form editable="false">
+								<f:layout>
+									<f:ColumnLayout columnsM="1" columnsL="2" columnsXL="3"/>
+								</f:layout>
+								<f:formContainers>
+									<f:FormContainer title="Nota">
+										<f:formElements>
+											<f:FormElement label="Número / Série"><Text text="{Number} / {Series}"/></f:FormElement>
+											<f:FormElement label="Emissão"><Text text="{ path: 'IssueDate', targetType: 'any', formatter: '.formatter.formatDate' }"/></f:FormElement>
+											<f:FormElement label="Status">
+												<ObjectStatus inverted="true"
+													state="{ path: 'Status', targetType: 'any', formatter: '.statusState' }"
+													text="{ path: 'Status', targetType: 'any', formatter: '.statusText' }"/>
+											</f:FormElement>
+											<f:FormElement label="Chave de acesso"><Text text="{AccessKey}"/></f:FormElement>
+											<f:FormElement label="Protocolo"><Text text="{Protocol}"/></f:FormElement>
+											<f:FormElement label="Natureza da operação"><Text text="{UsageName}"/></f:FormElement>
+										</f:formElements>
+									</f:FormContainer>
+									<f:FormContainer title="Emitente / Destinatário">
+										<f:formElements>
+											<f:FormElement label="Emitente"><Text text="{IssuerName}"/></f:FormElement>
+											<f:FormElement label="CNPJ do emitente"><Text text="{IssuerTaxId}"/></f:FormElement>
+											<f:FormElement label="Filial"><Text text="{BranchCode}"/></f:FormElement>
+											<f:FormElement label="Destinatário"><Text text="{RecipientName}"/></f:FormElement>
+											<f:FormElement label="CNPJ/CPF do destinatário"><Text text="{RecipientTaxId}"/></f:FormElement>
+										</f:formElements>
+									</f:FormContainer>
+									<f:FormContainer title="Valores">
+										<f:formElements>
+											<f:FormElement label="Total (aproximado)"><Text text="{ path: 'TotalAmount', targetType: 'any', formatter: '.formatter.formatDecimal2' }"/></f:FormElement>
+											<f:FormElement label="Informações adicionais"><Text text="{AdditionalInfo}"/></f:FormElement>
+										</f:formElements>
+									</f:FormContainer>
+								</f:formContainers>
+							</f:Form>
+						</VBox>
+					</uxap:ObjectPageSubSection>
+				</uxap:subSections>
+			</uxap:ObjectPageSection>
+
+			<uxap:ObjectPageSection titleUppercase="false" title="Itens">
+				<uxap:subSections>
+					<uxap:ObjectPageSubSection title=" " titleUppercase="false">
+						<Table id="itemsTable" growing="true" growingThreshold="50" class="sapUiSizeCondensed">
+							<columns>
+								<Column width="4rem" hAlign="Center"><Text text="Item"/></Column>
+								<Column width="8rem"><Text text="Código"/></Column>
+								<Column><Text text="Descrição"/></Column>
+								<Column width="5rem" hAlign="Center"><Text text="CFOP"/></Column>
+								<Column width="5rem" hAlign="Center"><Text text="CST"/></Column>
+								<Column width="5rem" hAlign="Center"><Text text="UM"/></Column>
+								<Column width="8rem" hAlign="End"><Text text="Quantidade"/></Column>
+								<Column width="8rem" hAlign="End"><Text text="Preço unit."/></Column>
+								<Column width="8rem" hAlign="End"><Text text="Total"/></Column>
+							</columns>
+							<items>
+								<ColumnListItem>
+									<cells>
+										<Text text="{LineNumber}"/>
+										<Text text="{ItemCode}"/>
+										<Text text="{Description}"/>
+										<Text text="{Cfop}"/>
+										<Text text="{Cst}"/>
+										<Text text="{Unit}"/>
+										<Text text="{ path: 'Quantity', targetType: 'any', formatter: '.formatter.formatDecimal3' }"/>
+										<Text text="{ path: 'UnitPrice', targetType: 'any', formatter: '.formatter.formatDecimal2' }"/>
+										<Text text="{ path: 'TotalAmount', targetType: 'any', formatter: '.formatter.formatDecimal2' }"/>
+									</cells>
+								</ColumnListItem>
+							</items>
+						</Table>
+					</uxap:ObjectPageSubSection>
+				</uxap:subSections>
+			</uxap:ObjectPageSection>
+
+			<uxap:ObjectPageSection titleUppercase="false" title="Eventos">
+				<uxap:subSections>
+					<uxap:ObjectPageSubSection title=" " titleUppercase="false">
+						<VBox>
+							<MessageStrip class="sapUiSmallMarginBottom" showIcon="true" type="Warning"
+								text="A data de cancelamento e de inutilização é a da emissão da nota: o legado não guardou a data real do evento."/>
+							<Table id="eventsTable" class="sapUiSizeCondensed">
+								<columns>
+									<Column width="12rem"><Text text="Tipo"/></Column>
+									<Column width="5rem" hAlign="Center"><Text text="Sequência"/></Column>
+									<Column width="8rem" hAlign="Center"><Text text="Data"/></Column>
+									<Column><Text text="Descrição"/></Column>
+								</columns>
+								<items>
+									<ColumnListItem>
+										<cells>
+											<Text text="{ path: 'Type', targetType: 'any', formatter: '.eventText' }"/>
+											<Text text="{Sequence}"/>
+											<Text text="{ path: 'EventDate', targetType: 'any', formatter: '.formatter.formatDate' }"/>
+											<Text text="{Description}"/>
+										</cells>
+									</ColumnListItem>
+								</items>
+							</Table>
+						</VBox>
+					</uxap:ObjectPageSubSection>
+				</uxap:subSections>
+			</uxap:ObjectPageSection>
+		</uxap:sections>
+	</uxap:ObjectPageLayout>
+</mvc:View>
