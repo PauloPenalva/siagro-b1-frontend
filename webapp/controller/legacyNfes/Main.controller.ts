@@ -6,8 +6,9 @@ import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import Table from "sap/ui/table/Table";
 import BaseController from "siagrob1/controller/BaseController";
 import formatter from "siagrob1/model/formatter";
+import MessageToast from "sap/m/MessageToast";
 import {
-	LEGACY_NFE_NOTICE, legacyNfeListFilter, legacyNfeStatusState, legacyNfeStatusText, LegacyNfeFilterData,
+	isIgnoredLegacyNfeNumber, legacyNfeFileActions, legacyNfeFileTooltip, LEGACY_NFE_NOTICE, legacyNfeListFilter, legacyNfeStatusState, legacyNfeStatusText, LegacyNfeFilterData,
 } from "siagrob1/helpers/LegacyNfeHelpers";
 
 /**
@@ -20,6 +21,10 @@ export default class Main extends BaseController {
 	statusText = legacyNfeStatusText;
 
 	statusState = legacyNfeStatusState;
+
+	xmlIcon = (hasXml: boolean): string => (legacyNfeFileActions(hasXml).xml ? "sap-icon://accept" : "sap-icon://less");
+
+	xmlTooltip = (hasXml: boolean): string => legacyNfeFileTooltip(hasXml, "XML disponível");
 
 	onInit(): void {
 		this.resetFilters();
@@ -47,6 +52,9 @@ export default class Main extends BaseController {
 	private applyFilters(): void {
 		const binding = this.byId("tableLegacyNfes").getBinding("rows") as ODataListBinding;
 		const data = (this.getModel("filter") as JSONModel).getData() as LegacyNfeFilterData;
+		if (isIgnoredLegacyNfeNumber(data.Number)) {
+			MessageToast.show("O número deve ter apenas dígitos; o filtro de número foi ignorado.");
+		}
 		binding.changeParameters({ $filter: legacyNfeListFilter(data) });
 	}
 

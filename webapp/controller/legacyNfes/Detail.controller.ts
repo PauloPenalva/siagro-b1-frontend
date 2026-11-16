@@ -10,7 +10,7 @@ import { openAttachmentViewer } from "siagrob1/dialogs/AttachmentViewer";
 import { readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { danfeViewerOptions } from "siagrob1/helpers/NfeHelpers";
 import {
-	LEGACY_NFE_NOTICE, legacyNfeEventText, legacyNfeFileActions, legacyNfeStatusState, legacyNfeStatusText,
+	LEGACY_NFE_NOTICE, legacyNfeEventText, legacyNfeFileActions, legacyNfeFileTooltip, legacyNfeStatusState, legacyNfeStatusText,
 } from "siagrob1/helpers/LegacyNfeHelpers";
 import formatter from "siagrob1/model/formatter";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -28,6 +28,13 @@ export default class Detail extends BaseController {
 	statusState = legacyNfeStatusState;
 
 	eventText = legacyNfeEventText;
+
+	/** DANFE e XML dependem do mesmo helper testado (fonte única da regra). */
+	filesEnabled = (hasXml: boolean): boolean => legacyNfeFileActions(hasXml).xml;
+
+	danfeTooltip = (hasXml: boolean): string => legacyNfeFileTooltip(hasXml, "Abrir o DANFE");
+
+	xmlTooltip = (hasXml: boolean): string => legacyNfeFileTooltip(hasXml, "Baixar o XML");
 
 	onInit(): void {
 		this.getView().setModel(new JSONModel({ notice: LEGACY_NFE_NOTICE }), "view");

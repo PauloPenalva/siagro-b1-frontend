@@ -19,11 +19,11 @@
 				<uxap:actions>
 					<!-- Notas anteriores a 2026 não têm XML guardado: DANFE e XML ficam desabilitados. -->
 					<Button id="danfeButton" text="DANFE" icon="sap-icon://pdf-attachment" press=".onDanfe"
-						enabled="{= ${path: 'HasXml', targetType: 'any'} === true }"
-						tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'Abrir o DANFE' : 'Nota sem XML (anterior a 2026)' }"/>
+						enabled="{ path: 'HasXml', targetType: 'any', formatter: '.filesEnabled' }"
+						tooltip="{ path: 'HasXml', targetType: 'any', formatter: '.danfeTooltip' }"/>
 					<Button id="xmlButton" text="XML" icon="sap-icon://download" press=".onXml"
-						enabled="{= ${path: 'HasXml', targetType: 'any'} === true }"
-						tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'Baixar o XML' : 'Nota sem XML (anterior a 2026)' }"/>
+						enabled="{ path: 'HasXml', targetType: 'any', formatter: '.filesEnabled' }"
+						tooltip="{ path: 'HasXml', targetType: 'any', formatter: '.xmlTooltip' }"/>
 				</uxap:actions>
 			</uxap:ObjectPageDynamicHeaderTitle>
 		</uxap:headerTitle>

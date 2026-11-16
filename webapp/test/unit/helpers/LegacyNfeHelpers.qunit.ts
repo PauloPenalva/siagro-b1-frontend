@@ -1,4 +1,6 @@
-import { legacyNfeFileActions, legacyNfeListFilter, LEGACY_NFE_LIST_SELECT } from "siagrob1/helpers/LegacyNfeHelpers";
+import {
+	isIgnoredLegacyNfeNumber, legacyNfeFileActions, legacyNfeFileTooltip, legacyNfeListFilter, LEGACY_NFE_LIST_SELECT,
+} from "siagrob1/helpers/LegacyNfeHelpers";
 
 QUnit.module("LegacyNfeHelpers - histórico de NF-e do legado");
 
@@ -29,14 +31,67 @@ QUnit.test("número não numérico não quebra o $filter", function (assert) {
 	assert.strictEqual(legacyNfeListFilter({}), undefined);
 });
 
+const loadView = (name: string): Promise<string> =>
+	fetch(sap.ui.require.toUrl(`siagrob1/view/legacyNfes/${name}.view.xml`)).then((response) => response.text());
+
+/** Falha do fetch ou de uma asserção vira falha do teste, e não timeout. */
+const settle = (assert: Assert, done: () => void) => (error: unknown) => {
+	assert.ok(false, (error as Error)?.message ?? "falha");
+	done();
+};
+
 QUnit.test("lista não expõe ações de escrita", function (assert) {
 	const done = assert.async();
-	void fetch(sap.ui.require.toUrl("siagrob1/view/legacyNfes/Main.view.xml"))
-		.then((response) => response.text())
-		.then((xml) => {
-			assert.notOk(/press="\.on(Create|Add|Edit|Delete|Remove|Save)/.test(xml), "sem botões de escrita");
-			assert.notOk(/(^|,)Xml(,|$)/.test(LEGACY_NFE_LIST_SELECT), "a lista nunca pede o Xml");
-			assert.ok(xml.includes("Histórico de NF-e"));
-			done();
+	void loadView("Main").then((xml) => {
+		assert.notOk(/press="\.on(Create|Add|Edit|Delete|Remove|Save)/.test(xml), "sem botões de escrita");
+		assert.ok(xml.includes("Histórico de NF-e"));
+		done();
+	}).catch(settle(assert, done));
+});
+
+QUnit.test("o $select real da lista é a constante e nunca pede Xml nem $expand", function (assert) {
+	const done = assert.async();
+	void loadView("Main").then((xml) => {
+		const select = /\$select: '([^']*)'/.exec(xml)?.[1];
+		assert.strictEqual(select, LEGACY_NFE_LIST_SELECT, "view e constante coincidem");
+		assert.notOk(/(^|,)Xml(,|$)/.test(select), "a lista nunca pede o Xml");
+		assert.notOk(xml.includes("$expand"), "lista sem $expand");
+		assert.notOk(/\{Xml\}|path: 'Xml'/.test(xml), "nenhuma coluna liga o Xml");
+		done();
+	}).catch(settle(assert, done));
+});
+
+QUnit.test("detalhe não pede Xml nem $expand", function (assert) {
+	const done = assert.async();
+	void loadView("Detail").then((xml) => {
+		assert.notOk(xml.includes("$expand"), "detalhe sem $expand");
+		assert.notOk(/\{Xml\}|path: 'Xml'/.test(xml), "detalhe não liga o Xml");
+		done();
+	}).catch(settle(assert, done));
+});
+
+QUnit.test("os botões DANFE/XML do detalhe e o indicador da lista passam pelo helper", function (assert) {
+	const done = assert.async();
+	void Promise.all([loadView("Detail"), loadView("Main")]).then(([detail, main]) => {
+		const buttons = detail.match(/<Button id="(danfe|xml)Button"[\s\S]*?\/>/g) ?? [];
+		assert.strictEqual(buttons.length, 2, "os dois botões existem");
+		buttons.forEach((button) => {
+			assert.ok(button.includes("formatter: '.filesEnabled'"), "enabled vem do formatter do helper");
+			assert.notOk(/enabled="\{=/.test(button), "sem expressão inline");
 		});
+		assert.ok(main.includes("formatter: '.xmlIcon'"), "indicador da lista vem do formatter");
+		done();
+	}).catch(settle(assert, done));
+});
+
+QUnit.test("número não numérico é sinalizado como ignorado", function (assert) {
+	assert.strictEqual(isIgnoredLegacyNfeNumber("abc"), true);
+	assert.strictEqual(isIgnoredLegacyNfeNumber("123"), false);
+	assert.strictEqual(isIgnoredLegacyNfeNumber(""), false);
+	assert.strictEqual(isIgnoredLegacyNfeNumber(undefined), false);
+});
+
+QUnit.test("tooltip indica nota sem XML", function (assert) {
+	assert.strictEqual(legacyNfeFileTooltip(true, "Baixar o XML"), "Baixar o XML");
+	assert.strictEqual(legacyNfeFileTooltip(false, "Baixar o XML"), "Nota sem XML (anterior a 2026)");
 });

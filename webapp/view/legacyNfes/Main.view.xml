@@ -126,8 +126,8 @@
 					</t:Column>
 					<t:Column label="XML" hAlign="Center" width="5rem">
 						<t:template>
-							<core:Icon src="{= ${path: 'HasXml', targetType: 'any'} === true ? 'sap-icon://accept' : 'sap-icon://less'}"
-								tooltip="{= ${path: 'HasXml', targetType: 'any'} === true ? 'XML disponível' : 'Sem XML (nota anterior a 2026)'}"/>
+							<core:Icon src="{ path: 'HasXml', targetType: 'any', formatter: '.xmlIcon' }"
+								tooltip="{ path: 'HasXml', targetType: 'any', formatter: '.xmlTooltip' }"/>
 						</t:template>
 					</t:Column>
 				</t:columns>
