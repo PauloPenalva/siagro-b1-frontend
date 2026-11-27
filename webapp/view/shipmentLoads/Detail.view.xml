@@ -582,7 +582,7 @@
 					     (Invoices tem método dedicado, InvoiceDivergences não): o controller liga as linhas ao
 					     conjunto SalesInvoiceDivergences filtrando pela chave da carga. -->
 					<uxap:ObjectPageSubSection title="Divergências"
-						visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }">
+						visible="{= ${path: 'ui>/sapInvoiceLinkVisible', targetType: 'any'} === true }">
 						<uxap:blocks>
 							<t:Table
 								id="loadDivergencesTable"

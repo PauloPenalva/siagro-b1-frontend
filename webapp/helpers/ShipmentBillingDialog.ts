@@ -70,13 +70,13 @@ type BillingForm = {
   ItemCode?: string,
   FreightTerms?: string,
   FreightCost?: number,
-  /** "Nfe" ou "Other" — só aparece (e só vale) na filial que emite NF-e pelo Siagro. */
+  /** "Nfe" ou "Other" — o Select só aparece na filial que emite NF-e pelo Siagro ou em SAPB1. */
   TaxDocumentKind?: string,
   /** Só exibição — a filial da carga emite NF-e pelo Siagro (TaxCalculationGate). */
   TaxLocked?: boolean,
   /**
-   * Só exibição — integração SAP Business One: o Faturar gera sempre documento "Sem NF" (tipo Other) e a nota
-   * fiscal vem do vínculo com a NF do SAP (GAC-1226). Esconde o Select de tipo e mostra o aviso.
+   * Só exibição — integração SAP Business One: o Select de tipo de documento (NF-e ou Outros / Sem NF) também
+   * aparece, como na filial que emite NF-e; a nota fiscal é informada depois em "Informar Nota Fiscal" (GAC-1226).
    */
   SapMode?: boolean,
   /** Chave da carga faturada — substitui `SalesTransactions` no payload. */
@@ -183,7 +183,7 @@ export default class ShipmentBillingDialog {
     const contractsTable = this.host.view.byId("shipmentBillingSalesContractsTable") as Table;
     const billingModel = this.host.view.getModel("billing") as JSONModel;
 
-    // Em SAPB1 o Faturar só gera documento "Sem NF" (tipo Other); em STANDALONE nada muda.
+    // O tipo de documento padrão é NF-e nos dois modos; SAPB1 só ganha o Select de tipo.
     const sapMode = SessionService.isSapMode();
 
     billingModel.setData({
@@ -206,7 +206,7 @@ export default class ShipmentBillingDialog {
       TruckingCompanyName: load.CarrierName,
       FreightTerms: "",
       BranchCode: load.BranchCode,
-      TaxDocumentKind: sapMode ? "Other" : "Nfe",
+      TaxDocumentKind: "Nfe",
       TaxLocked: false,
       SapMode: sapMode,
       FiscalComplement: null,
