@@ -74,3 +74,4 @@ import "./helpers/StorageAddressDetailHelpers.qunit";
 import "./helpers/refusalPayload.qunit";
 import "./helpers/TransshipmentHelpers.qunit";
 import "./helpers/ShippingSupplierSummaryHelpers.qunit";
+import "./helpers/ShipmentBillingPayload.qunit";
