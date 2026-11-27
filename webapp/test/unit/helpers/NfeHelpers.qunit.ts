@@ -117,7 +117,7 @@ QUnit.module("NfeHelpers - Informar Nota Fiscal manual");
 
 QUnit.test("regra de bloqueio por situação, trava e tipo", function (assert) {
 	assert.strictEqual(isManualTaxDocumentBlocked("None", false, "Normal"), false, "SAPB1/None");
-	assert.strictEqual(isManualTaxDocumentBlocked("None", false, "Normal"), false, "MH Agro, sem trava");
+	assert.strictEqual(isManualTaxDocumentBlocked("None", false, "Normal", false, "Nfe"), false, "MH Agro, sem trava, tipo NF-e");
 	assert.strictEqual(isManualTaxDocumentBlocked("None", true, "Normal"), true, "CEAGUI Normal");
 	assert.strictEqual(isManualTaxDocumentBlocked("None", true, "Return"), false, "CEAGUI devolução");
 	assert.strictEqual(isManualTaxDocumentBlocked("None", true, "Return", true), true, "CEAGUI devolução própria");

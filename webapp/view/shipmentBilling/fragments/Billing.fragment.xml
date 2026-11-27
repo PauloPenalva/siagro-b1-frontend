@@ -168,8 +168,8 @@
 					forceSelection="false"
 					selectedKey="{billing>/TaxDocumentKind}"
 				>
-					<core:Item key="Nfe" text="NF-e (eletrônica)" />
-					<core:Item key="Other" text="Outro (papel/talão…)" />
+					<core:Item key="Nfe" text="{= ${billing>/SapMode} === true ? 'NF-e' : 'NF-e (eletrônica)' }" />
+					<core:Item key="Other" text="{= ${billing>/SapMode} === true ? 'Outros / Sem NF' : 'Outro (papel/talão…)' }" />
 				</Select>
         
 
