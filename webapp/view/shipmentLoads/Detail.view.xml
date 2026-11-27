@@ -163,6 +163,9 @@
 											<f:FormElement label="Veículo">
 												<f:fields><Text text="{TruckCode}"/></f:fields>
 											</f:FormElement>
+											<f:FormElement label="Placas do reboque" visible="{= !!${TrailerPlates} }">
+												<f:fields><Text text="{TrailerPlates}"/></f:fields>
+											</f:FormElement>
 											<f:FormElement label="Motorista">
 												<f:fields><Text text="({TruckDriverCode}) {TruckDriverName}"/></f:fields>
 											</f:FormElement>

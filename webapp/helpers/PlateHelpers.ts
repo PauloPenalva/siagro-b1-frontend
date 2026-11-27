@@ -18,3 +18,18 @@ export function normalizePlate(value: string | null | undefined): string {
 export function isValidPlate(value: string | null | undefined): boolean {
   return PLATE_PATTERN.test(normalizePlate(value));
 }
+
+/**
+ * Placas do reboque (GAC-1226): texto livre de até 60 caracteres com as placas separadas por "/"
+ * (cavalo + até dois semirreboques). Maiúsculas, sem espaço, sem segmento vazio. Não valida o
+ * formato de cada placa: o SAP recebe o texto como veio.
+ */
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- idem.
+export function normalizeTrailerPlates(text: string | null | undefined): string {
+  return (text ?? "")
+    .toUpperCase()
+    .split("/")
+    .map(plate => plate.replace(/\s/g, ""))
+    .filter(plate => plate.length > 0)
+    .join("/");
+}

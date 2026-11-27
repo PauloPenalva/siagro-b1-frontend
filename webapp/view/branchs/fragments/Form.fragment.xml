@@ -33,6 +33,7 @@
               value="{Code}"
               required="true"
               maxLength="11"
+              change=".onBranchCodeChange"
           />
           <Label text="Nome" />
           <Input
@@ -88,8 +89,9 @@
             <core:ListItem key="Cumulative" text="Cumulativo (Lucro Presumido)" />
             <core:ListItem key="NonCumulative" text="Não cumulativo (Lucro Real)" />
           </Select>
-          <Label text="Emite NF-e pelo Siagro ?" visible="{ui>/standalone}" />
-          <CheckBox selected="{IssuesNfe}" visible="{ui>/standalone}" />
+          <!-- Nos dois modos (GAC-1226): em SAPB1, ligada, o faturamento da carga cria a nota no SAP. -->
+          <Label text="Emite NF-e pelo Siagro ?" />
+          <CheckBox selected="{IssuesNfe}" />
           <!-- Natureza aplicada à devolução de compra de uma entrada de terceiro (spec terceiro D3). Só faz sentido
                na filial que emite NF-e pelo Siagro. -->
           <Label text="Natureza de devolução de compra de terceiro"
@@ -146,6 +148,30 @@
           <Label text="CEP / Telefone" visible="{ui>/standalone}" />
           <Input value="{ZipCode}" maxLength="8" placeholder="Só dígitos" visible="{ui>/standalone}" />
           <Input value="{Phone}" maxLength="14" placeholder="Só dígitos" visible="{ui>/standalone}" />
+          <!-- Integração SAP (GAC-1226): só SAPB1. Os Selects usam JSONModels carregados antes de
+               renderizar (selectedKey com itens que chegam depois renderiza vazio). Sequência é Int32:
+               a chave do Select é texto, então a gravação passa pelos handlers (nunca string no OData). -->
+          <core:Title text="{= ${ui>/sapMode} === true ? 'Integração SAP' : '' }" />
+          <Label text="Sequência da NF" visible="{= ${ui>/sapMode} === true }" />
+          <Select
+            visible="{= ${ui>/sapMode} === true }"
+            forceSelection="false"
+            width="100%"
+            selectedKey="{= (${path: 'SapNfSequenceCode', targetType: 'any'} === null || ${path: 'SapNfSequenceCode', targetType: 'any'} === undefined) ? '' : '' + ${path: 'SapNfSequenceCode', targetType: 'any'} }"
+            change=".onSapNfSequenceChange"
+            items="{sapNfSequences>/}">
+            <core:Item key="{sapNfSequences>Key}" text="{sapNfSequences>Name}" />
+          </Select>
+          <Label text="Depósito" visible="{= ${ui>/sapMode} === true }" />
+          <Select
+            visible="{= ${ui>/sapMode} === true }"
+            forceSelection="false"
+            width="100%"
+            selectedKey="{= ${path: 'SapWarehouseCode', targetType: 'any'} || '' }"
+            change=".onSapWarehouseChange"
+            items="{sapWarehouses>/}">
+            <core:Item key="{sapWarehouses>Key}" text="{sapWarehouses>Name}" />
+          </Select>
         </f:content>
         <core:Title />
         <core:Title />

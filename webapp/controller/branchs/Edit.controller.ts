@@ -6,6 +6,10 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import { odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { buildTransportSettingsPayload, shouldSaveTransport, TransportSettings } from "siagrob1/helpers/TransportHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
+import { fillBranchSapModels, selectKeyToInt, selectKeyToText } from "siagrob1/helpers/SapOptions";
+import type { Select$ChangeEvent } from "sap/m/Select";
+import type { InputBase$ChangeEvent } from "sap/m/InputBase";
+import type V4Context from "sap/ui/model/odata/v4/Context";
 import CommonController from "../common/CommonController";
 
 /**
@@ -15,6 +19,8 @@ export default class Edit extends CommonController {
 
 	onInit(): void {	
 		this.getView().setModel(new JSONModel({}), "transport");
+		this.getView().setModel(new JSONModel([]), "sapNfSequences");
+		this.getView().setModel(new JSONModel([]), "sapWarehouses");
 		this.getRouter().getRoute("branchsEdit").attachPatternMatched((ev) => this.editRouteMatched(ev));
 	}
 
@@ -23,7 +29,9 @@ export default class Edit extends CommonController {
 		const { id: branchId } = ev.getParameter("arguments") as { id: string };
 		this.transport().setData({});
 		this.transportLoaded = false;
-		void this.refreshStandaloneFlag().then(() => this.isStandalone() ? this.loadTransport(branchId) : undefined);
+		(this.getView().getModel("sapNfSequences") as JSONModel).setData([]);
+		(this.getView().getModel("sapWarehouses") as JSONModel).setData([]);
+		void this.refreshStandaloneFlag().then(() => this.isStandalone() ? this.loadTransport(branchId) : this.loadSapOptions(branchId));
 		this.setThirdPartyReturnUsageDescription("");
     
     const oModel = this.getView().getModel() as ODataModel;
@@ -87,6 +95,32 @@ export default class Edit extends CommonController {
 		}
 
 		this.onNavBack();
+	}
+
+	/** SAPB1: sequências de NF e depósitos da filial, em JSONModels prontos antes de a seção aparecer. */
+	private async loadSapOptions(branchCode: string): Promise<void> {
+		const error = await fillBranchSapModels(
+			this.getView().getModel("sapNfSequences") as JSONModel,
+			this.getView().getModel("sapWarehouses") as JSONModel, branchCode);
+		if (error) {
+			MessageBox.error(error);
+		}
+	}
+
+	onSapNfSequenceChange(ev: Select$ChangeEvent): void {
+		// Int32 do EDM: número ou null, nunca a string da chave do Select.
+		void (this.getView().getBindingContext() as V4Context).setProperty("SapNfSequenceCode", selectKeyToInt(ev.getParameter("selectedItem")?.getKey()));
+	}
+
+	onSapWarehouseChange(ev: Select$ChangeEvent): void {
+		void (this.getView().getBindingContext() as V4Context).setProperty("SapWarehouseCode", selectKeyToText(ev.getParameter("selectedItem")?.getKey()));
+	}
+
+	/** Código novo: os depósitos dependem da filial. Só SAPB1. */
+	onBranchCodeChange(ev: InputBase$ChangeEvent): void {
+		if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
+			void this.loadSapOptions(ev.getParameter("value").trim());
+		}
 	}
 
 	/** A leitura da transportadora deu certo; sem ela a gravação apagaria a configuração. */

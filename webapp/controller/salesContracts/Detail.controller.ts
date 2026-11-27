@@ -18,6 +18,7 @@ import { Link$PressEvent } from "sap/m/Link";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
+import { loadPaymentConditionOptions, selectKeyToInt } from "siagrob1/helpers/SapOptions";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
 
 /** Complemento fiscal do contrato (DTO PascalCase da function; vem nulo quando ainda não existe). */
@@ -33,6 +34,8 @@ type FiscalComplement = {
   UpdatedBy?: string,
   IsComplete?: boolean,
 }
+
+type FiscalComplementDialogData = FiscalComplement & { PaymentConditionKey?: string };
 
 type DetailRouteArgs = { id: string; "?query"?: { readonly?: string } };
 
@@ -51,6 +54,7 @@ export default class Detail extends SalesContractsBaseController {
 	onInit(): void  {	
 		this.getView().setModel(new JSONModel({}), "fiscalComplement");
 		this.getView().setModel(new JSONModel({}), "fiscalComplementDialog");
+		this.getView().setModel(new JSONModel([]), "paymentConditionOptions");
 		this.getView().setModel(new JSONModel({ rows: [], summary: contractFinancialSummary([]) }), "contractFinancial");
 		this.initContractDrafts();
     this.marketSection = new ContractMarketSection(this.getView(), this.getRouter(), "salesContractsDetail");
@@ -134,16 +138,12 @@ export default class Detail extends SalesContractsBaseController {
   }
 
   /**
-   * Seção "Complemento Fiscal": só existe em STANDALONE (`ui>/standalone`), então nem consulta o
-   * servidor fora dele. A function devolve null quando o contrato ainda não tem complemento -
+   * Seção "Complemento Fiscal": existe nos dois modos (GAC-1226: em SAPB1 alimenta a nota criada
+   * no SAP). Só é chamada depois de `refreshStandaloneFlag`. A function devolve null quando o contrato ainda não tem complemento -
    * isso é o caso comum, vira objeto vazio (e o aviso de "incompleto" aparece).
    */
   private async loadFiscalComplement(contractKey: string): Promise<void> {
     const model = this.getModel("fiscalComplement") as JSONModel;
-
-    if ((this.getModel("ui") as JSONModel).getProperty("/standalone") !== true) {
-      return;
-    }
 
     await SessionService.whenReady();
 
@@ -180,10 +180,24 @@ export default class Detail extends SalesContractsBaseController {
       UsageName: current.UsageName ?? "",
       PaymentConditionCode: current.PaymentConditionCode ?? null,
       PaymentConditionName: current.PaymentConditionName ?? "",
+      // SAPB1: chave de Select (texto) da condição; "" = sem condição. O código pode ser 0 ou negativo.
+      PaymentConditionKey: current.PaymentConditionCode === null || current.PaymentConditionCode === undefined
+        ? "" : String(current.PaymentConditionCode),
       AdditionalInfo: current.AdditionalInfo ?? "",
       CustomerOrderNumber: current.CustomerOrderNumber ?? "",
       CustomerOrderItem: current.CustomerOrderItem ?? "",
     });
+
+    // SAPB1: as condições vêm do SAP (Select num JSONModel carregado ANTES de abrir, senão o
+    // selectedKey casa com itens que ainda não existem e o campo renderiza vazio).
+    if (SessionService.isSapMode()) {
+      const loaded = await loadPaymentConditionOptions();
+      if (!loaded.ok) {
+        MessageBox.error(loaded.message);
+        return;
+      }
+      (this.getModel("paymentConditionOptions") as JSONModel).setData([{ Key: "", Code: null, Name: "" }, ...loaded.options]); // item vazio: permite limpar a condição
+    }
 
     this._fiscalComplementDialog ??= await DialogHelper.createDialog(
       this, "siagrob1.view.salesContracts.fragments.FiscalComplementDialog");
@@ -252,7 +266,11 @@ export default class Detail extends SalesContractsBaseController {
       const action = (this.getModel() as ODataModel).bindContext(this.api.salesContractsSetFiscalComplement);
       action.setParameter("Key", this._fiscalContractKey);
       action.setParameter("UsageCode", toInt(form.UsageCode));
-      action.setParameter("PaymentConditionCode", toInt(form.PaymentConditionCode));
+      // SAPB1: o código é o `Code` do SAP (pode ser 0 ou negativo, ex. -1 "À Vista"); null só se vazio.
+      const paymentConditionCode = SessionService.isSapMode()
+        ? selectKeyToInt((form as FiscalComplementDialogData).PaymentConditionKey)
+        : toInt(form.PaymentConditionCode);
+      action.setParameter("PaymentConditionCode", paymentConditionCode);
       action.setParameter("AdditionalInfo", toText(form.AdditionalInfo));
       action.setParameter("CustomerOrderNumber", toText(form.CustomerOrderNumber));
       action.setParameter("CustomerOrderItem", toText(form.CustomerOrderItem));
