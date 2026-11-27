@@ -5,6 +5,7 @@
 	xmlns:f="sap.ui.layout.form"
 	xmlns:t="sap.ui.table"
 	xmlns:l="sap.ui.layout"
+	core:require="{ billingRules: 'siagrob1/helpers/ShipmentBillingPayload' }"
 >
 	<Dialog id="billingDialog" title="Faturamento" class="sapUiSizeCompact">
 		<f:SimpleForm
@@ -194,22 +195,22 @@
           visible="{= ${billing>/SapMode} === true &amp;&amp; ${billing>/NfeFlow} === true &amp;&amp; ${billing>/TaxDocumentKind} === 'Nfe' }" />
 
         <!-- Complemento fiscal do contrato da liberação escolhida (filial que emite NF-e) -->
-        <Label text="Natureza da operação" visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
+        <Label text="Natureza da operação" visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
         <Input
           value="{= (${billing>/FiscalComplement/UsageCode} || '') + (${billing>/FiscalComplement/UsageCode} &amp;&amp; ${billing>/FiscalComplement/UsageName} ? ' - ' : '') + (${billing>/FiscalComplement/UsageName} || '') }"
           editable="false"
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
-        <Label text="Condição de pagamento" visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
+        <Label text="Condição de pagamento" visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
         <Input
           value="{billing>/FiscalComplement/PaymentConditionName}"
           editable="false"
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
-        <Label text="Pedido / Item do cliente" visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} &amp;&amp; ${billing>/SapMode} !== true }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
+        <Label text="Pedido / Item do cliente" visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isCustomerOrderVisible' }" />
         <Input
           value="{= (${billing>/FiscalComplement/CustomerOrderNumber} || '') + (${billing>/FiscalComplement/CustomerOrderNumber} &amp;&amp; ${billing>/FiscalComplement/CustomerOrderItem} ? ' / ' : '') + (${billing>/FiscalComplement/CustomerOrderItem} || '') }"
           editable="false"
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} &amp;&amp; ${billing>/SapMode} !== true }" />
-        <Label text="Informações do contrato" visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isCustomerOrderVisible' }" />
+        <Label text="Informações do contrato" visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
         <TextArea
           value="{billing>/FiscalComplement/AdditionalInfo}"
           width="100%"
@@ -218,17 +219,17 @@
           growingMaxLines="12"
           wrapping="Soft"
           editable="false"
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' } ], formatter: 'billingRules.isFiscalComplementVisible' }" />
         <MessageStrip
           type="Error"
           showIcon="true"
           text="{= 'O contrato ' + ${billing>/FiscalContractCode} + ' não tem complemento fiscal com natureza de operação e condição de pagamento. Peça ao fiscal para completá-lo.' }"
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; !!${billing>/FiscalContractKey} &amp;&amp; !${billing>/FiscalLoading} &amp;&amp; ${billing>/FiscalError} !== true &amp;&amp; ${billing>/FiscalComplement/IsComplete} !== true }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalContractKey' }, { path: 'billing>/FiscalLoading' }, { path: 'billing>/FiscalError' }, { path: 'billing>/FiscalComplement/IsComplete' } ], formatter: 'billingRules.isFiscalComplementIncomplete' }" />
         <MessageStrip
           type="Warning"
           showIcon="true"
           text="Não foi possível consultar o complemento fiscal do contrato. O servidor confere ao confirmar."
-          visible="{= ${billing>/NfeFlow} === true &amp;&amp; (${billing>/SapMode} !== true || ${billing>/TaxDocumentKind} === 'Nfe') &amp;&amp; ${billing>/FiscalError} === true }" />
+          visible="{ parts: [ { path: 'billing>/NfeFlow' }, { path: 'billing>/SapMode' }, { path: 'billing>/TaxDocumentKind' }, { path: 'billing>/FiscalError' } ], formatter: 'billingRules.isFiscalComplementError' }" />
 
         <Label text="Inf.Ad.Nota Fiscal" />
 				<TextArea value="{

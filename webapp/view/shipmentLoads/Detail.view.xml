@@ -163,7 +163,7 @@
 											<f:FormElement label="Veículo">
 												<f:fields><Text text="{TruckCode}"/></f:fields>
 											</f:FormElement>
-											<f:FormElement label="Placas do reboque" visible="{= !!${TrailerPlates} }">
+											<f:FormElement label="Placas do reboque" visible="{= !!${path: 'TrailerPlates', targetType: 'any'} }">
 												<f:fields><Text text="{TrailerPlates}"/></f:fields>
 											</f:FormElement>
 											<f:FormElement label="Motorista">
@@ -424,7 +424,7 @@
 								selectionMode="None"
 								class="sapUiSizeCondensed"
 								visibleRowCount="6"
-								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapDraftEntry,SapDocEntry,SapCancelPending,SapCancelPendingReason' } }">
+								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason' } }">
 								<t:columns>
 									<t:Column label="Número" width="9rem">
 										<t:template><Text text="{InvoiceNumber}" wrapping="false"/></t:template>
@@ -462,7 +462,7 @@
 												<ObjectStatus
 													class="sapUiTinyMarginBegin"
 													state="Error"
-													text="Canc. SAP pendente"
+													text="Pendência SAP"
 													tooltip="{SapCancelPendingReason}"
 													visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }"/>
 											</HBox>

@@ -157,7 +157,9 @@ export abstract class BaseController extends CommonController {
     /** Mesma consulta, com a filial do documento ligado à view (Edit/Detail). */
     protected async refreshTaxLockFromContext() {
       // Zera antes de esperar a filial: um true velho não pode aparecer no documento de outra filial.
-      (this.getModel("ui") as JSONModel).setProperty("/taxLocked", false);
+      const uiModel = this.getModel("ui") as JSONModel;
+      uiModel.setProperty("/taxLocked", false);
+      uiModel.setProperty("/nfeFlow", false);
       const oContext = this.getView().getBindingContext() as Context;
       const branchCode = oContext ? await oContext.requestProperty("BranchCode") as string : undefined;
 
@@ -166,11 +168,9 @@ export abstract class BaseController extends CommonController {
 
     /** Modo (campos da NF-e) e nome da condição de pagamento do documento ligado à view. */
     protected async refreshNfeHeaderFromContext() {
-      // Quem precisa do modo resolvido (Detail) espera `modeReady`; `ui>/sapMode` só é gravado depois da resposta.
-      this.modeReady = this.refreshStandaloneFlag().then(() => {
-        const uiModel = this.getModel("ui") as JSONModel;
-        uiModel.setProperty("/sapMode", uiModel.getProperty("/standalone") !== true);
-      });
+      // Quem precisa do modo resolvido (Detail) espera `modeReady`; `refreshStandaloneFlag` grava `ui>/sapMode` só
+      // depois da resposta.
+      this.modeReady = this.refreshStandaloneFlag();
       const oContext = this.getView().getBindingContext() as Context;
       const code = oContext ? await oContext.requestProperty("PaymentConditionCode") as number : undefined;
       await this.refreshPaymentConditionName(code);

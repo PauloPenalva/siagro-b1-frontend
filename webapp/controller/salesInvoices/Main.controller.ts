@@ -12,7 +12,10 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import Dialog from "sap/m/Dialog";
 import { Input$LiveChangeEvent } from "sap/m/Input";
 import Fragment from "sap/ui/core/Fragment";
-import { isEmittedNfeStatus, isIssuedBySiagroInSap, isManualTaxDocumentBlocked, canCancelNfe, canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome } from "siagrob1/helpers/NfeHelpers";
+import {
+  isEmittedNfeStatus, isIssuedBySiagroInSap, isLinkedToSapInvoice, isManualTaxDocumentBlocked, cancelsThroughSefaz,
+  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome,
+} from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { sendJson, odataValue } from "siagrob1/helpers/FetchHelpers";
@@ -83,7 +86,9 @@ export default class Main extends BaseController {
           this._branchesLoaded = true;
           void this.loadBranches();
         }
-        void this.refreshStandaloneFlag().then(() => this.refreshAnyBranchIssuesNfe());
+        // `modeReady`: o Cancelar escolhe o caminho (SEFAZ ou comum) só com o modo resolvido.
+        this.modeReady = this.refreshStandaloneFlag();
+        void this.modeReady.then(() => this.refreshAnyBranchIssuesNfe()).catch((): void => undefined);
         void this.applySapModeVisibility();
         this.applyFilters();
       });
@@ -257,8 +262,21 @@ export default class Main extends BaseController {
 
     const ctx = table.getContextByIndex(selectedInvoice[0]) as Context;
 
-    // NF-e autorizada: o cancelamento vai pela SEFAZ, com justificativa.
-    if (canCancelNfe(ctx.getProperty("NfeStatus") as string, ctx.getProperty("InvoiceStatus") as string)) {
+    // Resolve o modo antes de escolher o caminho: em SAPB1 o Siagro não cancela NF-e na SEFAZ.
+    try {
+      await this.modeReady;
+    } catch {
+      MessageBox.error("Não foi possível identificar o modo de integração. Tente novamente.");
+      return;
+    }
+
+    // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
+    // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
+    if (cancelsThroughSefaz({
+      NfeStatus: ctx.getProperty("NfeStatus") as string,
+      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
+      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
+    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
       const justification = await openNfeCancelDialog(this.getView());
       if (justification === null) {
         return;
@@ -315,6 +333,12 @@ export default class Main extends BaseController {
     // Documento cujo esboço o Siagro criou no SAP: número, série e chave vêm da nota que o SAP emite.
     if (isIssuedBySiagroInSap(ctx.getProperty("SapDraftEntry") as number)) {
       MessageBox.information("Este documento é emitido pelo Siagro no SAP: número, série e chave vêm da nota fiscal do SAP.");
+      return;
+    }
+
+    // Vínculo antigo com a NF do SAP (nota vinculada sem esboço): o servidor também recusa, com o mesmo texto.
+    if (isLinkedToSapInvoice(ctx.getProperty("SapDocEntry") as number, ctx.getProperty("SapDraftEntry") as number)) {
+      MessageBox.information("Número, série e chave deste documento vêm da nota fiscal do SAP.");
       return;
     }
 
@@ -465,6 +489,8 @@ export default class Main extends BaseController {
         MessageToast.show(successMessage);
         this.refreshData();
       })
+      // O erro já aparece pela mensageria global do OData; o catch só evita a rejeição não tratada.
+      .catch((): void => undefined)
       .finally(() => this.setBusy(false));
   }
 

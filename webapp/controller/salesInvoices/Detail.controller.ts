@@ -16,7 +16,10 @@ import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
-import { canTransmitNfe, canCancelNfe, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection } from "siagrob1/helpers/NfeHelpers";
+import {
+  canTransmitNfe, cancelsThroughSefaz, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
+  isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
+} from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { NfeReturnRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeReturnPayload } from "siagrob1/helpers/NfeReturnHelpers";
@@ -160,11 +163,24 @@ export default class Detail extends BaseController {
     }
   }
 
-  /** SAPB1: relê no SAP a situação da nota e mostra o desfecho como na transmissão. */
+  /**
+   * "Transmitir NF-e" visível (regra em `isTransmitNfeVisible`): em SAPB1 só o documento com esboço criado no SAP.
+   */
+  isTransmitNfeVisible(nfeFlow: boolean, invoiceType: string, isNfeReturn: boolean, taxDocumentKind: string,
+    sapDraftEntry: number, sapMode?: boolean): boolean {
+    return isTransmitNfeVisible({
+      InvoiceType: invoiceType, IsNfeReturn: isNfeReturn, TaxDocumentKind: taxDocumentKind, SapDraftEntry: sapDraftEntry,
+    }, nfeFlow, sapMode);
+  }
+
+  /**
+   * SAPB1: relê no SAP a situação da nota. Nota não transmitida ou aguardando o SAP tem texto próprio; os demais
+   * desfechos são os da transmissão. O documento é relido e a tira da pendência SAP mostra o motivo, se houver.
+   */
   async onRefreshSapStatus() {
     const ctx = this.getView().getBindingContext() as Context;
     if (ctx) {
-      await this.runNfeAction(ServerRoutes.salesInvoicesRefreshSapStatus, ctx);
+      await this.runNfeAction(ServerRoutes.salesInvoicesRefreshSapStatus, ctx, {}, sapStatusRefreshMessage);
     }
   }
 
@@ -221,10 +237,11 @@ export default class Detail extends BaseController {
    * Emitir/consultar/concluir: 400 traz a mensagem de pré-condição/prontidão; 200 traz o desfecho
    * (autorizada, rejeitada, denegada, em processamento). O documento é relido nos dois casos.
    */
-  private async runNfeAction(url: string, ctx: Context, extra: Record<string, unknown> = {}) {
+  private async runNfeAction(url: string, ctx: Context, extra: Record<string, unknown> = {},
+    messageOf?: (outcome: NfeOutcome) => { type: "success" | "warning" | "error"; text: string }) {
     this.setBusy(true);
     try {
-      await runNfeAction(url, { Key: ctx.getProperty("Key") as string, ...extra });
+      await runNfeAction(url, { Key: ctx.getProperty("Key") as string, ...extra }, messageOf);
     } finally {
       try {
         await ctx.requestRefresh();
@@ -573,8 +590,21 @@ export default class Detail extends BaseController {
       return;
     }
 
-    // NF-e autorizada: o cancelamento vai pela SEFAZ, com justificativa.
-    if (canCancelNfe(ctx.getProperty("NfeStatus") as string, ctx.getProperty("InvoiceStatus") as string)) {
+    // Resolve o modo antes de escolher o caminho: em SAPB1 o Siagro não cancela NF-e na SEFAZ.
+    try {
+      await this.modeReady;
+    } catch {
+      MessageBox.error("Não foi possível identificar o modo de integração. Tente novamente.");
+      return;
+    }
+
+    // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
+    // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
+    if (cancelsThroughSefaz({
+      NfeStatus: ctx.getProperty("NfeStatus") as string,
+      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
+      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
+    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
       const justification = await openNfeCancelDialog(this.getView());
       if (justification !== null) {
         await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });

@@ -2,6 +2,7 @@ import {
 	PAYMENT_MEANS, PAYMENT_START_RULES, paymentPreviewUrl, certificateDaysToExpire, certificateState, environmentCode, readFileAsBase64, nfeOutcomeMessage, isManualTaxDocumentBlocked,
 	danfeViewerOptions, isValidNfeCancelJustification, canCancelNfe, needsNfeCancellationCompletion, isReversibleNfeStatus,
 	normalizeNfeCorrectionText, invalidNfeCorrectionChars, isValidNfeCorrectionText, canSendNfeCorrection, correctionViewerOptions, pickNfeCorrectionPrefill, canVoidNfeNumber, canTransmitNfe, nfeProcessingText, isIssuedBySiagroInSap,
+	isLinkedToSapInvoice, sefazActionsAvailable, cancelsThroughSefaz, isTransmitNfeVisible, sapStatusRefreshMessage, fiscalComplementUsageFilter,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -319,4 +320,54 @@ QUnit.test("documento emitido pelo Siagro não aceita Informar Nota Fiscal", fun
 	assert.strictEqual(isIssuedBySiagroInSap(131416), true);
 	assert.strictEqual(isIssuedBySiagroInSap(null), false);
 	assert.strictEqual(isIssuedBySiagroInSap(undefined), false);
+});
+
+QUnit.test("vínculo antigo com a NF do SAP: nota vinculada sem esboço", function (assert) {
+	assert.strictEqual(isLinkedToSapInvoice(310026, null), true);
+	assert.strictEqual(isLinkedToSapInvoice(310026, 131416), false, "emitido pelo Siagro: outra mensagem");
+	assert.strictEqual(isLinkedToSapInvoice(null, null), false);
+	assert.strictEqual(isLinkedToSapInvoice(undefined, undefined), false);
+});
+
+QUnit.test("ações de SEFAZ só no STANDALONE conhecido", function (assert) {
+	assert.strictEqual(sefazActionsAvailable(false), true, "STANDALONE");
+	assert.strictEqual(sefazActionsAvailable(true), false, "SAPB1: quem transmite é o add-on do SAP");
+	assert.strictEqual(sefazActionsAvailable(undefined), false, "modo desconhecido");
+});
+
+QUnit.test("Cancelar vai pela SEFAZ só no STANDALONE e sem esboço do SAP", function (assert) {
+	const authorized = { NfeStatus: "Authorized", InvoiceStatus: "Confirmed" };
+	assert.strictEqual(cancelsThroughSefaz(authorized, false), true, "STANDALONE igual a hoje");
+	assert.strictEqual(cancelsThroughSefaz(authorized, true), false, "SAPB1: cancelamento comum");
+	assert.strictEqual(cancelsThroughSefaz(authorized, undefined), false, "modo desconhecido");
+	assert.strictEqual(cancelsThroughSefaz({ ...authorized, SapDraftEntry: 131416 }, false), false, "emitido pelo SAP");
+	assert.strictEqual(cancelsThroughSefaz({ NfeStatus: "None", InvoiceStatus: "Confirmed" }, false), false);
+	assert.strictEqual(cancelsThroughSefaz({ NfeStatus: "Authorized", InvoiceStatus: "Cancelled" }, false), false);
+});
+
+QUnit.test("Transmitir NF-e visível: SAPB1 exige o esboço; STANDALONE como antes", function (assert) {
+	const doc = { InvoiceType: "Normal", IsNfeReturn: false, TaxDocumentKind: "Nfe" };
+	assert.strictEqual(isTransmitNfeVisible(doc, true, false), true, "STANDALONE");
+	assert.strictEqual(isTransmitNfeVisible(doc, true, undefined), true, "modo desconhecido segue a regra de sempre");
+	assert.strictEqual(isTransmitNfeVisible(doc, true, true), false, "SAPB1 sem esboço");
+	assert.strictEqual(isTransmitNfeVisible({ ...doc, SapDraftEntry: 131416 }, true, true), true, "SAPB1 com esboço");
+	assert.strictEqual(isTransmitNfeVisible({ ...doc, SapDraftEntry: 131416 }, false, true), false, "filial desligada");
+	assert.strictEqual(isTransmitNfeVisible({ ...doc, IsNfeReturn: true }, true, false), false, "devolução própria");
+	assert.strictEqual(isTransmitNfeVisible({ ...doc, TaxDocumentKind: "Other" }, true, false), false);
+	assert.strictEqual(isTransmitNfeVisible({ ...doc, InvoiceType: "IcmsComplement" }, true, false), false);
+});
+
+QUnit.test("Atualizar situação: não transmitida e aguardando o SAP têm texto próprio", function (assert) {
+	assert.deepEqual(sapStatusRefreshMessage({ NfeStatus: "None" }),
+		{ type: "success", text: "Situação atualizada: a nota ainda não foi transmitida." });
+	assert.deepEqual(sapStatusRefreshMessage({ NfeStatus: "Processing" }),
+		{ type: "success", text: "Situação atualizada: aguardando autorização do SAP." });
+	assert.deepEqual(sapStatusRefreshMessage({ NfeStatus: "Authorized", InvoiceStatus: "Confirmed" }),
+		nfeOutcomeMessage({ NfeStatus: "Authorized", InvoiceStatus: "Confirmed" }), "demais desfechos: os da transmissão");
+	assert.strictEqual(sapStatusRefreshMessage({ NfeStatus: "Rejected", StatusCode: "539", Reason: "Duplicidade" }).type, "error");
+});
+
+QUnit.test("natureza do Complemento Fiscal: só Saída no STANDALONE, sem filtro de direção em SAPB1", function (assert) {
+	assert.strictEqual(fiscalComplementUsageFilter(false), "Direction eq 'Outgoing'");
+	assert.strictEqual(fiscalComplementUsageFilter(true), undefined);
 });
