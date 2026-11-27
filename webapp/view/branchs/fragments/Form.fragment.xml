@@ -148,13 +148,14 @@
           <Label text="CEP / Telefone" visible="{ui>/standalone}" />
           <Input value="{ZipCode}" maxLength="8" placeholder="Só dígitos" visible="{ui>/standalone}" />
           <Input value="{Phone}" maxLength="14" placeholder="Só dígitos" visible="{ui>/standalone}" />
-          <!-- Integração SAP (GAC-1226): só SAPB1. Os Selects usam JSONModels carregados antes de
-               renderizar (selectedKey com itens que chegam depois renderiza vazio). Sequência é Int32:
+          <!-- Integração SAP (GAC-1226): só SAPB1. A seção só aparece quando `sapState>/loaded` é true, isto é,
+               depois que o controller colocou sequências (e depósitos, se o código da filial já é conhecido)
+               nos JSONModels: o Select nunca renderiza com selectedKey antes dos itens. Sequência é Int32:
                a chave do Select é texto, então a gravação passa pelos handlers (nunca string no OData). -->
-          <core:Title text="{= ${ui>/sapMode} === true ? 'Integração SAP' : '' }" />
-          <Label text="Sequência da NF" visible="{= ${ui>/sapMode} === true }" />
+          <core:Title text="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true ? 'Integração SAP' : '' }" />
+          <Label text="Sequência da NF" visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }" />
           <Select
-            visible="{= ${ui>/sapMode} === true }"
+            visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }"
             forceSelection="false"
             width="100%"
             selectedKey="{= (${path: 'SapNfSequenceCode', targetType: 'any'} === null || ${path: 'SapNfSequenceCode', targetType: 'any'} === undefined) ? '' : '' + ${path: 'SapNfSequenceCode', targetType: 'any'} }"
@@ -162,9 +163,9 @@
             items="{sapNfSequences>/}">
             <core:Item key="{sapNfSequences>Key}" text="{sapNfSequences>Name}" />
           </Select>
-          <Label text="Depósito" visible="{= ${ui>/sapMode} === true }" />
+          <Label text="Depósito" visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }" />
           <Select
-            visible="{= ${ui>/sapMode} === true }"
+            visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }"
             forceSelection="false"
             width="100%"
             selectedKey="{= ${path: 'SapWarehouseCode', targetType: 'any'} || '' }"

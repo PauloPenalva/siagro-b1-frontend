@@ -5,7 +5,7 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import type { Select$ChangeEvent } from "sap/m/Select";
 import type { InputBase$ChangeEvent } from "sap/m/InputBase";
 import type V4Context from "sap/ui/model/odata/v4/Context";
-import { fillBranchSapModels, selectKeyToInt, selectKeyToText } from "siagrob1/helpers/SapOptions";
+import { fetchBranchSapOptions, selectKeyToInt, selectKeyToText } from "siagrob1/helpers/SapOptions";
 import CommonController from "../common/CommonController";
 
 /**
@@ -16,16 +16,19 @@ export default class Add extends CommonController {
 	onInit(): void {
 		this.getView().setModel(new JSONModel([]), "sapNfSequences");
 		this.getView().setModel(new JSONModel([]), "sapWarehouses");
+		this.getView().setModel(new JSONModel({ loaded: false }), "sapState");
 		this.getRouter().getRoute("branchsNew").attachPatternMatched(() => this.newRouteMatched());
 	}
 	private newRouteMatched() {
 		
     this.clearStates("formBranchs");
+    this._sapLoadSeq++;
+    (this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", false);
     (this.getView().getModel("sapNfSequences") as JSONModel).setData([]);
     (this.getView().getModel("sapWarehouses") as JSONModel).setData([]);
     // SAPB1: sequências já na abertura; depósitos só depois que o código da filial é digitado.
     void this.refreshStandaloneFlag().then(() => (this.getModel("ui") as JSONModel).getProperty("/sapMode") === true
-      ? this.loadSapOptions(null, true) : undefined);
+      ? this.loadSapOptions("", true, false) : undefined);
     this.setThirdPartyReturnUsageDescription("");
     
     const oView = this.getView();
@@ -48,28 +51,59 @@ export default class Add extends CommonController {
 		oView.setBindingContext(oContext);
 	}
 
-	private async loadSapOptions(branchCode: string, withSequences: boolean): Promise<void> {
-		const error = await fillBranchSapModels(
-			withSequences ? this.getView().getModel("sapNfSequences") as JSONModel : null,
-			this.getView().getModel("sapWarehouses") as JSONModel, branchCode);
-		if (error) {
-			MessageBox.error(error);
+	onSapNfSequenceChange(ev: Select$ChangeEvent): void {
+		// Int32 do EDM: número ou null, nunca a string da chave do Select.
+		const ctx = this.getView().getBindingContext() as V4Context;
+		if (ctx) {
+			void ctx.setProperty("SapNfSequenceCode", selectKeyToInt(ev.getParameter("selectedItem")?.getKey()));
 		}
 	}
 
-	onSapNfSequenceChange(ev: Select$ChangeEvent): void {
-		// Int32 do EDM: número ou null, nunca a string da chave do Select.
-		void (this.getView().getBindingContext() as V4Context).setProperty("SapNfSequenceCode", selectKeyToInt(ev.getParameter("selectedItem")?.getKey()));
+	onSapWarehouseChange(ev: Select$ChangeEvent): void {
+		const ctx = this.getView().getBindingContext() as V4Context;
+		if (ctx) {
+			void ctx.setProperty("SapWarehouseCode", selectKeyToText(ev.getParameter("selectedItem")?.getKey()));
+		}
 	}
 
-	onSapWarehouseChange(ev: Select$ChangeEvent): void {
-		void (this.getView().getBindingContext() as V4Context).setProperty("SapWarehouseCode", selectKeyToText(ev.getParameter("selectedItem")?.getKey()));
+	/**
+	 * Carrega sequências/depósitos do SAP (SAPB1) e só então libera a seção (`sapState>/loaded`).
+	 * `clearWarehouse`: o código da filial mudou, então o depósito gravado deixa de valer (era de
+	 * outra filial) e é zerado já, antes da resposta; vale também se a recarga falhar.
+	 * Resposta tardia de uma chamada anterior é descartada.
+	 */
+	private async loadSapOptions(branchCode: string, withSequences: boolean, clearWarehouse: boolean): Promise<void> {
+		const seq = ++this._sapLoadSeq;
+		const ctx = this.getView().getBindingContext() as V4Context;
+		if (clearWarehouse && ctx) {
+			void ctx.setProperty("SapWarehouseCode", null);
+		}
+
+		const result = await fetchBranchSapOptions(withSequences, branchCode);
+		if (seq !== this._sapLoadSeq) {
+			return;
+		}
+
+		if (result.sequences) {
+			(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
+		}
+		(this.getView().getModel("sapWarehouses") as JSONModel).setData(result.warehouses);
+		if (result.warehousesFailed && ctx) {
+			void ctx.setProperty("SapWarehouseCode", null);
+		}
+		(this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", true);
+
+		if (result.error) {
+			MessageBox.error(result.error);
+		}
 	}
+
+	private _sapLoadSeq = 0;
 
 	/** Os depósitos do SAP dependem do código da filial: carrega quando ele é digitado. Só SAPB1. */
 	onBranchCodeChange(ev: InputBase$ChangeEvent): void {
 		if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
-			void this.loadSapOptions(ev.getParameter("value").trim(), false);
+			void this.loadSapOptions(ev.getParameter("value").trim(), !(this.getView().getModel("sapState") as JSONModel).getProperty("/loaded"), true);
 		}
 	}
 

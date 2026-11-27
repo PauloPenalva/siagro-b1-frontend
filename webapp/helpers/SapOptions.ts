@@ -1,4 +1,3 @@
-import JSONModel from "sap/ui/model/json/JSONModel";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 
@@ -14,9 +13,28 @@ async function loadOptions<TCode extends string | number>(url: string): Promise<
     return { ok: false, message: result.message };
   }
 
-  const rows = odataCollection<{ Code: TCode, Name: string }>(result.data);
-  // `String(Code)` e não truthiness: o código pode ser 0 ou negativo (-1 = "À Vista").
-  return { ok: true, options: rows.map(row => ({ Key: String(row.Code), Code: row.Code, Name: row.Name })) };
+  return { ok: true, options: toSapOptions(odataCollection<{ Code: TCode, Name: string }>(result.data)) };
+}
+
+/** `String(Code)` e não truthiness: o código pode ser 0 ou negativo (-1 = "À Vista"). */
+export function toSapOptions<TCode extends string | number>(rows: { Code: TCode, Name: string }[]): SapOption<TCode>[] {
+  return rows.map(row => ({ Key: String(row.Code), Code: row.Code, Name: row.Name }));
+}
+
+/**
+ * Garante que o valor já gravado apareça no Select mesmo fora da lista do SAP (código inativo ou
+ * removido): sem isso o Select renderiza vazio e salvar gravaria null em silêncio. `current`
+ * vazio (null/undefined) não acrescenta nada; 0 e negativos contam como valor.
+ */
+export function withCurrentOption<TCode extends string | number>(
+  options: SapOption<TCode>[], current: TCode): SapOption<TCode>[] {
+  if (current === null || current === undefined || (current as unknown) === "") {
+    return options;
+  }
+  const key = String(current);
+  return options.some(option => option.Key === key)
+    ? options
+    : [...options, { Key: key, Code: current, Name: `${key} (não encontrada no SAP)` }];
 }
 
 /** Condições de pagamento do SAP (Code Int32, possivelmente negativo). Só usar em SAPB1. */
@@ -31,7 +49,12 @@ export function loadSapNfSequences(): Promise<SapOptionsResult<string>> {
 
 /** Depósitos do SAP da filial (Branch.Code = id da filial no SAP). Só SAPB1. */
 export function loadSapWarehouses(branchCode: string): Promise<SapOptionsResult<string>> {
-  return loadOptions<string>(`${ServerRoutes.sapWarehouses}(BranchCode='${encodeURIComponent(branchCode)}')`);
+  return loadOptions<string>(`${ServerRoutes.sapWarehouses}(BranchCode='${encodeURIComponent(escapeODataString(branchCode))}')`);
+}
+
+/** Literal de string do OData: a aspa simples dobra. */
+export function escapeODataString(value: string): string {
+  return value.replace(/'/g, "''");
 }
 
 /** Chave de Select -> Int32 do EDM: vazio vira null, nunca string (o binder do OData recusa). */
@@ -46,35 +69,39 @@ export function selectKeyToText(key: string): string {
 
 const EMPTY_OPTION = { Key: "", Code: null as string, Name: "" };
 
-/**
- * Carrega sequência de NF e depósitos do SAP nos JSONModels dos Selects da filial. Cada Select tem
- * um item vazio no começo (limpar a escolha). `branchCode` vazio deixa os depósitos vazios: eles
- * dependem da filial. Devolve a mensagem de erro do servidor, ou null se deu certo.
- */
-export async function fillBranchSapModels(
-  sequences: JSONModel, warehouses: JSONModel, branchCode: string): Promise<string> {
-  let error: string = null;
+export type BranchSapOptions = {
+  sequences: SapOption[],
+  warehouses: SapOption[],
+  warehousesFailed: boolean,
+  error: string,
+};
 
-  if (sequences) {
+/**
+ * Busca sequência de NF (se `withSequences`) e depósitos da filial no SAP. Cada lista já traz um
+ * item vazio no começo (limpar a escolha). `branchCode` vazio dá depósitos vazios: dependem da
+ * filial. Não grava em modelo nenhum: quem chama decide se a resposta ainda vale (resposta tardia).
+ */
+export async function fetchBranchSapOptions(withSequences: boolean, branchCode: string): Promise<BranchSapOptions> {
+  const out: BranchSapOptions = { sequences: null, warehouses: [], warehousesFailed: false, error: null };
+
+  if (withSequences) {
     const result = await loadSapNfSequences();
     if (result.ok) {
-      sequences.setData([EMPTY_OPTION, ...result.options]);
+      out.sequences = [EMPTY_OPTION, ...result.options];
     } else {
-      error = result.message;
+      out.error = result.message;
     }
   }
 
   if (branchCode) {
     const result = await loadSapWarehouses(branchCode);
     if (result.ok) {
-      warehouses.setData([EMPTY_OPTION, ...result.options]);
+      out.warehouses = [EMPTY_OPTION, ...result.options];
     } else {
-      warehouses.setData([]);
-      error ??= result.message;
+      out.warehousesFailed = true;
+      out.error ??= result.message;
     }
-  } else {
-    warehouses.setData([]);
   }
 
-  return error;
+  return out;
 }

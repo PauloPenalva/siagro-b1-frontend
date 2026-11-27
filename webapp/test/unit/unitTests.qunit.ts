@@ -11,6 +11,7 @@ import "./helpers/StoragePartnerHelpers.qunit";
 import "./helpers/AllocationOriginHelpers.qunit";
 import "./helpers/AttachmentViewerHelpers.qunit";
 import "./helpers/PlateHelpers.qunit";
+import "./helpers/SapOptions.qunit";
 import "./helpers/MarketHelpers.qunit";
 import "./helpers/MarketPriceGridHelpers.qunit";
 import "./helpers/MarketTicketHelpers.qunit";

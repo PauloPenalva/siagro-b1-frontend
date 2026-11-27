@@ -18,7 +18,7 @@ import { Link$PressEvent } from "sap/m/Link";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
-import { loadPaymentConditionOptions, selectKeyToInt } from "siagrob1/helpers/SapOptions";
+import { loadPaymentConditionOptions, selectKeyToInt, withCurrentOption } from "siagrob1/helpers/SapOptions";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
 
 /** Complemento fiscal do contrato (DTO PascalCase da function; vem nulo quando ainda não existe). */
@@ -196,7 +196,7 @@ export default class Detail extends SalesContractsBaseController {
         MessageBox.error(loaded.message);
         return;
       }
-      (this.getModel("paymentConditionOptions") as JSONModel).setData([{ Key: "", Code: null, Name: "" }, ...loaded.options]); // item vazio: permite limpar a condição
+      (this.getModel("paymentConditionOptions") as JSONModel).setData(withCurrentOption([{ Key: "", Code: null, Name: "" }, ...loaded.options], current.PaymentConditionCode)); // item vazio: permite limpar a condição
     }
 
     this._fiscalComplementDialog ??= await DialogHelper.createDialog(
