@@ -74,9 +74,11 @@ export default class Add extends CommonController {
 	 */
 	private async loadSapOptions(branchCode: string, withSequences: boolean, clearWarehouse: boolean): Promise<void> {
 		const seq = ++this._sapLoadSeq;
-		const ctx = this.getView().getBindingContext() as V4Context;
-		if (clearWarehouse && ctx) {
-			void ctx.setProperty("SapWarehouseCode", null);
+		if (clearWarehouse) {
+			const ctx = this.getView().getBindingContext() as V4Context;
+			if (ctx) {
+				void ctx.setProperty("SapWarehouseCode", null);
+			}
 		}
 
 		const result = await fetchBranchSapOptions(withSequences, branchCode);
@@ -88,8 +90,13 @@ export default class Add extends CommonController {
 			(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
 		}
 		(this.getView().getModel("sapWarehouses") as JSONModel).setData(result.warehouses);
-		if (result.warehousesFailed && ctx) {
-			void ctx.setProperty("SapWarehouseCode", null);
+		// Só zera se o usuário trocou o código: na carga inicial, falhar não pode apagar o depósito gravado.
+		// O contexto é lido DEPOIS do await (a view pode já estar ligada a outro registro).
+		if (result.warehousesFailed && clearWarehouse) {
+			const ctx = this.getView().getBindingContext() as V4Context;
+			if (ctx) {
+				void ctx.setProperty("SapWarehouseCode", null);
+			}
 		}
 		(this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", true);
 
