@@ -69,6 +69,8 @@ export default {
 
   // Regra de ativação da tributação da NF-e STANDALONE (Erp STANDALONE + filial que emite NF-e).
   taxCalculationIsActive: '/TaxCalculationIsActive(...)',
+  // A filial emite NF-e pelo fluxo do Siagro (STANDALONE: motor próprio; SAPB1: esboço + nota pela Service Layer)?
+  nfeIssuanceIsActive: '/NfeIssuanceIsActive(...)',
 
   // Espelhamento do cadastro de usuários do SAP (só responde quando Erp = SAPB1).
   usersSyncFromSap: '/UsersSyncFromSap(...)',
@@ -324,6 +326,9 @@ export default {
   // NF-e STANDALONE no documento de saída: emitir, consultar, concluir a confirmação, XML e DANFE.
   salesInvoicesIssueNfe: '/odata/SalesInvoicesIssueNfe',
   salesInvoicesConsultNfe: '/odata/SalesInvoicesConsultNfe',
+  // SAPB1: relê no SAP a situação da nota transmitida pelo add-on.
+  salesInvoicesRefreshSapStatus: '/odata/SalesInvoicesRefreshSapStatus',
+  salesInvoicesSapLastError: (key: string): string => `/odata/SalesInvoicesSapLastError(Key=${key})`,
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
   danfeReport: '/reports/Danfe',

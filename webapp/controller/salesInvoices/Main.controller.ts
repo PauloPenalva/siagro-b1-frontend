@@ -12,7 +12,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import Dialog from "sap/m/Dialog";
 import { Input$LiveChangeEvent } from "sap/m/Input";
 import Fragment from "sap/ui/core/Fragment";
-import { isEmittedNfeStatus, isManualTaxDocumentBlocked, canCancelNfe, canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome } from "siagrob1/helpers/NfeHelpers";
+import { isEmittedNfeStatus, isIssuedBySiagroInSap, isManualTaxDocumentBlocked, canCancelNfe, canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { sendJson, odataValue } from "siagrob1/helpers/FetchHelpers";
@@ -311,6 +311,12 @@ export default class Main extends BaseController {
     }
 
     const ctx = table.getContextByIndex(selectedInvoice[0]);
+
+    // Documento cujo esboço o Siagro criou no SAP: número, série e chave vêm da nota que o SAP emite.
+    if (isIssuedBySiagroInSap(ctx.getProperty("SapDraftEntry") as number)) {
+      MessageBox.information("Este documento é emitido pelo Siagro no SAP: número, série e chave vêm da nota fiscal do SAP.");
+      return;
+    }
 
     // Na filial que emite NF-e pelo Siagro, número/série/chave do documento Normal vêm da emissão
     // (o servidor também recusa). A devolução própria (Devolver) também vem da emissão; as demais

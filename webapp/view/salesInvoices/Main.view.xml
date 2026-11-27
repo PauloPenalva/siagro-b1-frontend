@@ -45,7 +45,7 @@
 				alternateRowColors="true"
         rows="{
 					path: '/SalesInvoices',
-          parameters: { $select: 'ShipmentLoadKey,WithoutTaxDocument,BranchCode,IsNfeReturn,NfeStatus,NfeCancelledAt,InvoiceStatus,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapCancelPending,SapCancelPendingReason' },
+          parameters: { $select: 'ShipmentLoadKey,WithoutTaxDocument,BranchCode,IsNfeReturn,NfeStatus,NfeCancelledAt,InvoiceStatus,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapDraftEntry,SapDocEntry,SapCancelPending,SapCancelPendingReason' },
           sorter: [
             { path: 'RowId', descending: true }
           ]

@@ -16,7 +16,7 @@ import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
-import { canCancelNfe, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection } from "siagrob1/helpers/NfeHelpers";
+import { canTransmitNfe, canCancelNfe, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { NfeReturnRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeReturnPayload } from "siagrob1/helpers/NfeReturnHelpers";
@@ -72,6 +72,7 @@ export default class Detail extends BaseController {
 			this.nfeEmail.reset();
 			void this.nfeEmail.loadHistory(id);
 			void this.refreshTaxLockFromContext();
+			void this.refreshSapNfeState(id);
 			void this.refreshNfeHeaderFromContext();
 			void this.refreshNfeReturnFromContext();
 			void this.refreshIcmsComplementFromContext();
@@ -123,6 +124,46 @@ export default class Detail extends BaseController {
     }
   }
 
+  /**
+   * Formatter do "Transmitir NF-e": STANDALONE segue a regra de sempre (Confirmado, NF-e nunca emitida ou rejeitada);
+   * SAPB1 exige o esboço criado no SAP e a nota ainda inexistente.
+   */
+  isNfeTransmittable(invoiceStatus: string, nfeStatus: string, sapDraftEntry: number,
+    sapDocEntry: number, sapMode: boolean): boolean {
+    return canTransmitNfe({
+      InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, SapDraftEntry: sapDraftEntry, SapDocEntry: sapDocEntry,
+    }, sapMode === true);
+  }
+
+  /** SAPB1: grava o modo e o último erro devolvido pelo SAP (vazio = nenhum) para a tira de erro do cabeçalho. */
+  private async refreshSapNfeState(key?: string): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    uiModel.setProperty("/sapLastError", "");
+    const systemInfo = await this.getSystemInfo();
+    const sapMode = systemInfo?.erp === "SAPB1";
+    uiModel.setProperty("/sapMode", sapMode);
+    if (!sapMode) {
+      return;
+    }
+
+    const id = key ?? (this.getView().getBindingContext()?.getProperty("Key") as string);
+    if (!id) {
+      return;
+    }
+    const result = await sendJson("GET", ServerRoutes.salesInvoicesSapLastError(id));
+    if (result.ok) {
+      uiModel.setProperty("/sapLastError", odataValue<string>(result.data) ?? "");
+    }
+  }
+
+  /** SAPB1: relê no SAP a situação da nota e mostra o desfecho como na transmissão. */
+  async onRefreshSapStatus() {
+    const ctx = this.getView().getBindingContext() as Context;
+    if (ctx) {
+      await this.runNfeAction(ServerRoutes.salesInvoicesRefreshSapStatus, ctx);
+    }
+  }
+
   async onIssueNfe() {
     const ctx = this.getView().getBindingContext() as Context;
     // Documento Normal: já confirmado, a NF-e é transmitida. Devolução própria e complemento de ICMS: emitir é o que
@@ -130,6 +171,15 @@ export default class Detail extends BaseController {
     const verb = ctx?.getProperty("IsNfeReturn") === true || ctx?.getProperty("InvoiceType") === "IcmsComplement"
       ? "Emitir" : "Transmitir";
     if (!ctx) return;
+
+    // SAPB1: o esboço já existe no SAP e a série vem dele; o diálogo de série lê a Configuração da NF-e do STANDALONE.
+    if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
+      if (await confirmDialog(`${verb} a NF-e deste documento ?`)) {
+        await this.runNfeAction(ServerRoutes.salesInvoicesIssueNfe, ctx);
+      }
+      return;
+    }
+
     const series = await openNfeIssueDialog(this.getView(), {
       title: `${verb} NF-e`, message: `${verb} a NF-e deste documento ?`, confirmText: `${verb} NF-e`,
       branchCode: ctx.getProperty("BranchCode") as string,
@@ -170,6 +220,7 @@ export default class Detail extends BaseController {
       } catch {
         // a releitura falhar não pode deixar a tela ocupada
       }
+      void this.refreshSapNfeState();
       this.setBusy(false);
     }
   }

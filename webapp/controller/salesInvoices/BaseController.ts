@@ -136,13 +136,18 @@ export abstract class BaseController extends CommonController {
     protected async refreshTaxLock(branchCode: string): Promise<boolean> {
       const uiModel = this.getModel("ui") as JSONModel;
       uiModel.setProperty("/taxLocked", false);
+      uiModel.setProperty("/nfeFlow", false);
 
       if (!branchCode) {
         return false;
       }
 
-      const locked = await this.isTaxCalculationActive(branchCode);
+      const [locked, nfeFlow] = await Promise.all([
+        this.isTaxCalculationActive(branchCode), this.isNfeIssuanceActive(branchCode),
+      ]);
       uiModel.setProperty("/taxLocked", locked);
+      // `ui>/nfeFlow`: a filial emite NF-e pelo Siagro (qualquer modo); `taxLocked` segue sendo só "Siagro calcula tributos".
+      uiModel.setProperty("/nfeFlow", nfeFlow);
       return locked;
     }
 
@@ -150,6 +155,7 @@ export abstract class BaseController extends CommonController {
     protected async refreshTaxLockFromContext() {
       // Zera antes de esperar a filial: um true velho não pode aparecer no documento de outra filial.
       (this.getModel("ui") as JSONModel).setProperty("/taxLocked", false);
+      (this.getModel("ui") as JSONModel).setProperty("/nfeFlow", false);
       const oContext = this.getView().getBindingContext() as Context;
       const branchCode = oContext ? await oContext.requestProperty("BranchCode") as string : undefined;
 

@@ -276,3 +276,32 @@ export function correctionViewerOptions(doc: DanfeDocument, sequence: number): {
     fileName: key ? `${key}-cce-${sequence}.pdf` : `cce-${sequence}.pdf`,
   };
 }
+
+/** Campos do documento de saída que decidem se "Transmitir NF-e" é oferecido. */
+export type NfeFlowDocument = {
+  InvoiceStatus?: string; NfeStatus?: string; SapDraftEntry?: number; SapDocEntry?: number;
+};
+
+/**
+ * STANDALONE: documento Confirmado cuja NF-e nunca saiu ou foi rejeitada. SAPB1: Confirmado, com esboço criado no
+ * SAP e ainda sem a nota (a transmissão transforma o esboço em nota; depois disso o SAP é quem manda).
+ */
+export function canTransmitNfe(doc: NfeFlowDocument, sapMode: boolean): boolean {
+  if (doc?.InvoiceStatus !== "Confirmed") {
+    return false;
+  }
+  if (sapMode) {
+    return doc.SapDraftEntry != null && doc.SapDocEntry == null;
+  }
+  return doc.NfeStatus === "None" || doc.NfeStatus === "Rejected";
+}
+
+/** Texto da situação "Processing": no SAPB1 quem transmite é o add-on do SAP. */
+export function nfeProcessingText(sapMode: boolean): string {
+  return sapMode ? "Aguardando autorização do SAP" : "Em processamento";
+}
+
+/** Documento cujo esboço foi criado no SAP pelo Siagro: número/série/chave vêm do SAP, não se informa à mão. */
+export function isIssuedBySiagroInSap(sapDraftEntry?: number): boolean {
+  return sapDraftEntry != null;
+}

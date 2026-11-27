@@ -1,3 +1,4 @@
+import { nfeProcessingText } from "siagrob1/helpers/NfeHelpers";
 import { licenseState, trailersText, truckBodyTypeText, truckKindText, truckWheelTypeText } from "siagrob1/helpers/TransportHelpers";
 import {
   allocationOriginHighlight,
@@ -1160,6 +1161,11 @@ const formatter = {
     ]);
 
     return m.get(value) ?? "";
+  },
+
+  /** Situação da NF-e conforme o modo: no SAPB1 "em processamento" é a espera pelo add-on do SAP. */
+  formatNfeStatusForMode: (value: string, sapMode: boolean): string => {
+    return value === "Processing" ? nfeProcessingText(sapMode === true) : formatter.formatNfeStatus(value);
   },
 
   stateNfeStatus: (value: string): string => {

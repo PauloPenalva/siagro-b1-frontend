@@ -1,7 +1,7 @@
 import {
 	PAYMENT_MEANS, PAYMENT_START_RULES, paymentPreviewUrl, certificateDaysToExpire, certificateState, environmentCode, readFileAsBase64, nfeOutcomeMessage, isManualTaxDocumentBlocked,
 	danfeViewerOptions, isValidNfeCancelJustification, canCancelNfe, needsNfeCancellationCompletion, isReversibleNfeStatus,
-	normalizeNfeCorrectionText, invalidNfeCorrectionChars, isValidNfeCorrectionText, canSendNfeCorrection, correctionViewerOptions, pickNfeCorrectionPrefill, canVoidNfeNumber,
+	normalizeNfeCorrectionText, invalidNfeCorrectionChars, isValidNfeCorrectionText, canSendNfeCorrection, correctionViewerOptions, pickNfeCorrectionPrefill, canVoidNfeNumber, canTransmitNfe, nfeProcessingText, isIssuedBySiagroInSap,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -290,4 +290,28 @@ QUnit.test("desfecho da inutilização: 102 é sucesso, 256/563 é aviso sem com
 		{ type: "success", text: "Numeração da NF-e inutilizada." });
 	assert.deepEqual(nfeOutcomeMessage({ NfeStatus: "Voided", StatusCode: "256", Reason: "Rejeição: já inutilizada" }),
 		{ type: "warning", text: "Numeração já inutilizada na SEFAZ (256 - Rejeição: já inutilizada): o comprovante não está disponível." });
+});
+
+QUnit.module("NfeHelpers - fluxo de NF-e do documento de saída");
+
+QUnit.test("transmitir em SAPB1 exige esboço e nota ainda inexistente", function (assert) {
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "None", SapDraftEntry: 131416, SapDocEntry: null }, true), true);
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "Rejected", SapDraftEntry: 131416, SapDocEntry: 310026 }, true), false, "nota já existe no SAP");
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "None", SapDraftEntry: null }, true), false, "sem esboço");
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Pending", NfeStatus: "None", SapDraftEntry: 131416 }, true), false, "não confirmado");
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "Rejected" }, false), true, "STANDALONE retransmite a rejeitada");
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "None" }, false), true);
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "Authorized" }, false), false);
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Pending", NfeStatus: "None" }, false), false);
+});
+
+QUnit.test("situação em processamento", function (assert) {
+	assert.strictEqual(nfeProcessingText(true), "Aguardando autorização do SAP");
+	assert.strictEqual(nfeProcessingText(false), "Em processamento");
+});
+
+QUnit.test("documento emitido pelo Siagro não aceita Informar Nota Fiscal", function (assert) {
+	assert.strictEqual(isIssuedBySiagroInSap(131416), true);
+	assert.strictEqual(isIssuedBySiagroInSap(null), false);
+	assert.strictEqual(isIssuedBySiagroInSap(undefined), false);
 });

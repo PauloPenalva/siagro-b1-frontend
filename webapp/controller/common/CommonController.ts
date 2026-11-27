@@ -872,6 +872,26 @@ export default abstract class CommonController extends BaseController {
   }
 
   /**
+   * A filial emite NF-e pelo fluxo do Siagro, em qualquer modo (`NfeIssuanceGate` no servidor)? Diferente de
+   * `isTaxCalculationActive`, que só vale no STANDALONE. Falha = false.
+   */
+  protected async isNfeIssuanceActive(branchCode: string): Promise<boolean> {
+    if (!branchCode) {
+      return false;
+    }
+
+    try {
+      const oModel = this.getView().getModel() as ODataModel;
+      const oFunction = oModel.bindContext(ServerRoutes.nfeIssuanceIsActive);
+      oFunction.setParameter("BranchCode", branchCode);
+      await oFunction.invoke();
+      return oFunction.getBoundContext().getProperty("value") === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * `ui>/anyBranchIssuesNfe`: a coluna "Situação NF-e" só faz sentido se alguma filial emite NF-e
    * pelo Siagro. STANDALONE sem filial emissora (MH Agro) vê a lista como sempre foi.
    */

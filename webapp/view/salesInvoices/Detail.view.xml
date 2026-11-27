@@ -35,13 +35,21 @@
             visible="{= (${ui>/taxLocked} !== true || ${IsNfeReturn} !== true) &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" />
           <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
-            visible="{= ${ui>/taxLocked} === true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} === 'Normal' &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'TaxDocumentKind', targetType: 'any'} === 'Nfe' }"
-            enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'None' || ${path: 'NfeStatus', targetType: 'any'} === 'Rejected') }" />
+            visible="{= ${ui>/nfeFlow} === true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} === 'Normal' &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'TaxDocumentKind', targetType: 'any'} === 'Nfe' }"
+            enabled="{ parts: [
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'SapDraftEntry', targetType: 'any' },
+              { path: 'SapDocEntry', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isNfeTransmittable' }" />
           <Button text="Emitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
             visible="{= ${ui>/taxLocked} === true &amp;&amp; (${IsNfeReturn} === true || ${path: 'InvoiceType', targetType: 'any'} === 'IcmsComplement') }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'None' || ${path: 'NfeStatus', targetType: 'any'} === 'Rejected') }" />
           <Button text="Consultar situação" icon="sap-icon://synchronize" press=".onConsultNfe"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' }" />
+            visible="{= ${ui>/sapMode} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized') }" />
+          <Button text="Atualizar situação" icon="sap-icon://synchronize" press=".onRefreshSapStatus"
+            visible="{= ${ui>/sapMode} === true &amp;&amp; ${path: 'SapDraftEntry', targetType: 'any'} !== null &amp;&amp; ${path: 'SapDraftEntry', targetType: 'any'} !== undefined }" />
           <Button text="Carta de Correção" icon="sap-icon://edit-outside" press=".onNfeCorrection"
             visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
           <Button text="Concluir confirmação" type="Attention" press=".onCompleteNfeConfirmation"
@@ -114,6 +122,8 @@
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
       </HBox>
+      <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
+        text="{ui>/sapLastError}" visible="{= !!${ui>/sapLastError} }" />
    	</uxap:headerContent> 
     
     <uxap:sections>
