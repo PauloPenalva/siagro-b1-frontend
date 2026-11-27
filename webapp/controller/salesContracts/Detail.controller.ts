@@ -19,6 +19,7 @@ import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
 import { loadPaymentConditionOptions, selectKeyToInt, withCurrentOption } from "siagrob1/helpers/SapOptions";
+import { fiscalComplementUsageFilter } from "siagrob1/helpers/NfeHelpers";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
 
 /** Complemento fiscal do contrato (DTO PascalCase da function; vem nulo quando ainda não existe). */
@@ -196,7 +197,9 @@ export default class Detail extends SalesContractsBaseController {
         MessageBox.error(loaded.message);
         return;
       }
-      (this.getModel("paymentConditionOptions") as JSONModel).setData(withCurrentOption([{ Key: "", Code: null, Name: "" }, ...loaded.options], current.PaymentConditionCode)); // item vazio: permite limpar a condição
+      (this.getModel("paymentConditionOptions") as JSONModel).setData(withCurrentOption([{ Key: "", Code: null, Name: "" }, ...loaded.options],
+        current.PaymentConditionCode === null || current.PaymentConditionCode === undefined
+          ? null : String(current.PaymentConditionCode))); // item vazio: permite limpar a condição
     }
 
     this._fiscalComplementDialog ??= await DialogHelper.createDialog(
@@ -209,11 +212,15 @@ export default class Detail extends SalesContractsBaseController {
     this._fiscalComplementDialog?.close();
   }
 
-  /** Só naturezas de Saída ativas ($filter estático do enum, como na devolução de terceiro). */
+  /**
+   * Naturezas ativas; no STANDALONE só as de Saída ($filter estático do enum, como na devolução de terceiro). Em SAPB1
+   * a natureza do SAP não tem direção e o filtro esvaziaria a lista (ver `fiscalComplementUsageFilter`).
+   */
   async openFiscalComplementUsageValueHelp() {
     const selected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
-      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, "Direction eq 'Outgoing'");
+      [new Filter("Inactive", FilterOperator.EQ, false)], undefined,
+      fiscalComplementUsageFilter(SessionService.isSapMode()));
 
     if (!selected) {
       return;

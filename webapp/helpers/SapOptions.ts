@@ -27,19 +27,22 @@ export function toSapOptions<TCode extends string | number>(rows: { Code: TCode,
  * vazio (null/undefined) não acrescenta nada; 0 e negativos contam como valor.
  */
 export function withCurrentOption<TCode extends string | number>(
-  options: SapOption<TCode>[], current: TCode): SapOption<TCode>[] {
+  options: SapOption<TCode>[], current: TCode, missingLabel = "não encontrada no SAP"): SapOption<TCode>[] {
   if (current === null || current === undefined || (current as unknown) === "") {
     return options;
   }
   const key = String(current);
   return options.some(option => option.Key === key)
     ? options
-    : [...options, { Key: key, Code: current, Name: `${key} (não encontrada no SAP)` }];
+    : [...options, { Key: key, Code: current, Name: `${key} (${missingLabel})` }];
 }
 
-/** Condições de pagamento do SAP (Code Int32, possivelmente negativo). Só usar em SAPB1. */
-export function loadPaymentConditionOptions(): Promise<SapOptionsResult<number>> {
-  return loadOptions<number>(`${ServerRoutes.paymentConditionOptions}()`);
+/**
+ * Condições de pagamento do SAP. O servidor devolve `Code` como TEXTO (pode ser "0" ou negativo, "-1" = À Vista);
+ * a conversão para o Int32 do complemento fiscal fica no salvar (`selectKeyToInt`). Só usar em SAPB1.
+ */
+export function loadPaymentConditionOptions(): Promise<SapOptionsResult<string>> {
+  return loadOptions<string>(`${ServerRoutes.paymentConditionOptions}()`);
 }
 
 /** Sequências de NF do SAP. Só SAPB1: em STANDALONE o servidor responde 400. */
@@ -69,6 +72,29 @@ export function selectKeyToText(key: string): string {
 
 const EMPTY_OPTION = { Key: "", Code: null as string, Name: "" };
 
+/** Texto do item dos Selects da filial: "código - nome" (ex.: "44 - NF-e Saída", "02 - Armazém X"). */
+export function withCodeInName<TCode extends string | number>(options: SapOption<TCode>[]): SapOption<TCode>[] {
+  return options.map(option => ({ ...option, Name: `${option.Key} - ${option.Name}` }));
+}
+
+const MISSING_IN_SAP = "não encontrado no SAP";
+
+/**
+ * Sequência/depósito já gravados na filial e que o SAP não lista mais continuam no Select como
+ * "<código> (não encontrado no SAP)" — sem isso o Select renderiza vazio. Lista que falhou ou não foi
+ * pedida fica como veio (não inventa item quando nem a consulta deu certo).
+ */
+export function withSavedBranchOptions(
+  result: BranchSapOptions, savedSequence: number | string, savedWarehouse: string): BranchSapOptions {
+  const sequence = savedSequence === null || savedSequence === undefined ? null : String(savedSequence);
+  return {
+    ...result,
+    sequences: result.sequences ? withCurrentOption(result.sequences, sequence, MISSING_IN_SAP) : result.sequences,
+    warehouses: result.warehousesFailed || result.warehouses.length === 0
+      ? result.warehouses : withCurrentOption(result.warehouses, savedWarehouse, MISSING_IN_SAP),
+  };
+}
+
 export type BranchSapOptions = {
   sequences: SapOption[],
   warehouses: SapOption[],
@@ -87,7 +113,7 @@ export async function fetchBranchSapOptions(withSequences: boolean, branchCode: 
   if (withSequences) {
     const result = await loadSapNfSequences();
     if (result.ok) {
-      out.sequences = [EMPTY_OPTION, ...result.options];
+      out.sequences = [EMPTY_OPTION, ...withCodeInName(result.options)];
     } else {
       out.error = result.message;
     }
@@ -96,7 +122,7 @@ export async function fetchBranchSapOptions(withSequences: boolean, branchCode: 
   if (branchCode) {
     const result = await loadSapWarehouses(branchCode);
     if (result.ok) {
-      out.warehouses = [EMPTY_OPTION, ...result.options];
+      out.warehouses = [EMPTY_OPTION, ...withCodeInName(result.options)];
     } else {
       out.warehousesFailed = true;
       out.error ??= result.message;

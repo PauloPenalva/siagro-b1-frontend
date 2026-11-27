@@ -6,7 +6,7 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import { odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { buildTransportSettingsPayload, shouldSaveTransport, TransportSettings } from "siagrob1/helpers/TransportHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
-import { fetchBranchSapOptions, selectKeyToInt, selectKeyToText } from "siagrob1/helpers/SapOptions";
+import { fetchBranchSapOptions, selectKeyToInt, selectKeyToText, withSavedBranchOptions } from "siagrob1/helpers/SapOptions";
 import type { Select$ChangeEvent } from "sap/m/Select";
 import type { InputBase$ChangeEvent } from "sap/m/InputBase";
 import type V4Context from "sap/ui/model/odata/v4/Context";
@@ -130,10 +130,22 @@ export default class Edit extends CommonController {
 			}
 		}
 
-		const result = await fetchBranchSapOptions(withSequences, branchCode);
+		const fetched = await fetchBranchSapOptions(withSequences, branchCode);
 		if (seq !== this._sapLoadSeq) {
 			return;
 		}
+		// Valor gravado que o SAP não lista mais continua aparecendo (lido depois do await: a view pode ter trocado).
+		const savedCtx = this.getView().getBindingContext() as V4Context;
+		const [savedSequence, savedWarehouse] = savedCtx
+			? await Promise.all([
+				savedCtx.requestProperty("SapNfSequenceCode") as Promise<number>,
+				clearWarehouse ? Promise.resolve(null as string) : savedCtx.requestProperty("SapWarehouseCode") as Promise<string>,
+			]).catch((): [number, string] => [null, null])
+			: [null, null];
+		if (seq !== this._sapLoadSeq) {
+			return;
+		}
+		const result = withSavedBranchOptions(fetched, savedSequence, savedWarehouse);
 
 		if (result.sequences) {
 			(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
