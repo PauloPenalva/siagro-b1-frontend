@@ -283,11 +283,13 @@ export type NfeFlowDocument = {
 };
 
 /**
+ * `sapMode` é tri-state: `true` SAPB1, `false` STANDALONE, `undefined` ainda desconhecido (nada é oferecido).
  * STANDALONE: documento Confirmado cuja NF-e nunca saiu ou foi rejeitada. SAPB1: Confirmado, com esboço criado no
  * SAP e ainda sem a nota (a transmissão transforma o esboço em nota; depois disso o SAP é quem manda).
  */
-export function canTransmitNfe(doc: NfeFlowDocument, sapMode: boolean): boolean {
-  if (doc?.InvoiceStatus !== "Confirmed") {
+export function canTransmitNfe(doc: NfeFlowDocument, sapMode?: boolean): boolean {
+  // Modo ainda desconhecido (a resposta do servidor não chegou): não oferece, para não aplicar a regra errada.
+  if (doc?.InvoiceStatus !== "Confirmed" || typeof sapMode !== "boolean") {
     return false;
   }
   if (sapMode) {

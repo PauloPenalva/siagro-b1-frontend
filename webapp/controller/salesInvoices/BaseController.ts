@@ -23,6 +23,9 @@ import Title from "sap/ui/core/Title";
 
 export abstract class BaseController extends CommonController {
 
+  /** Resolve quando `ui>/standalone` e `ui>/sapMode` refletem o servidor (ver `refreshNfeHeaderFromContext`). */
+  protected modeReady: Promise<void> = Promise.resolve();
+
   /** Value help do PRODUTO da linha: além do código e da descrição, a unidade e a conta contábil vêm do produto. */
   async openLineItemValueHelp(ev: Input$ValueHelpRequestEvent) {
     const line = ev.getSource().getBindingContext() as Context;
@@ -155,7 +158,6 @@ export abstract class BaseController extends CommonController {
     protected async refreshTaxLockFromContext() {
       // Zera antes de esperar a filial: um true velho não pode aparecer no documento de outra filial.
       (this.getModel("ui") as JSONModel).setProperty("/taxLocked", false);
-      (this.getModel("ui") as JSONModel).setProperty("/nfeFlow", false);
       const oContext = this.getView().getBindingContext() as Context;
       const branchCode = oContext ? await oContext.requestProperty("BranchCode") as string : undefined;
 
@@ -164,7 +166,11 @@ export abstract class BaseController extends CommonController {
 
     /** Modo (campos da NF-e) e nome da condição de pagamento do documento ligado à view. */
     protected async refreshNfeHeaderFromContext() {
-      void this.refreshStandaloneFlag();
+      // Quem precisa do modo resolvido (Detail) espera `modeReady`; `ui>/sapMode` só é gravado depois da resposta.
+      this.modeReady = this.refreshStandaloneFlag().then(() => {
+        const uiModel = this.getModel("ui") as JSONModel;
+        uiModel.setProperty("/sapMode", uiModel.getProperty("/standalone") !== true);
+      });
       const oContext = this.getView().getBindingContext() as Context;
       const code = oContext ? await oContext.requestProperty("PaymentConditionCode") as number : undefined;
       await this.refreshPaymentConditionName(code);

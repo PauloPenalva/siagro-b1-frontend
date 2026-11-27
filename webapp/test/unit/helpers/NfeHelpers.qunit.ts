@@ -305,6 +305,11 @@ QUnit.test("transmitir em SAPB1 exige esboço e nota ainda inexistente", functio
 	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Pending", NfeStatus: "None" }, false), false);
 });
 
+QUnit.test("modo ainda desconhecido não oferece transmissão em nenhuma regra", function (assert) {
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "None" }, undefined), false);
+	assert.strictEqual(canTransmitNfe({ InvoiceStatus: "Confirmed", NfeStatus: "None", SapDraftEntry: 1 }, undefined), false);
+});
+
 QUnit.test("situação em processamento", function (assert) {
 	assert.strictEqual(nfeProcessingText(true), "Aguardando autorização do SAP");
 	assert.strictEqual(nfeProcessingText(false), "Em processamento");

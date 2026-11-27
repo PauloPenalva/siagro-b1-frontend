@@ -72,8 +72,8 @@ export default class Detail extends BaseController {
 			this.nfeEmail.reset();
 			void this.nfeEmail.loadHistory(id);
 			void this.refreshTaxLockFromContext();
-			void this.refreshSapNfeState(id);
 			void this.refreshNfeHeaderFromContext();
+			void this.refreshSapNfeState(id);
 			void this.refreshNfeReturnFromContext();
 			void this.refreshIcmsComplementFromContext();
 
@@ -129,20 +129,22 @@ export default class Detail extends BaseController {
    * SAPB1 exige o esboço criado no SAP e a nota ainda inexistente.
    */
   isNfeTransmittable(invoiceStatus: string, nfeStatus: string, sapDraftEntry: number,
-    sapDocEntry: number, sapMode: boolean): boolean {
+    sapDocEntry: number, sapMode?: boolean): boolean {
     return canTransmitNfe({
       InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, SapDraftEntry: sapDraftEntry, SapDocEntry: sapDocEntry,
-    }, sapMode === true);
+    }, sapMode);
   }
 
   /** SAPB1: grava o modo e o último erro devolvido pelo SAP (vazio = nenhum) para a tira de erro do cabeçalho. */
   private async refreshSapNfeState(key?: string): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
     uiModel.setProperty("/sapLastError", "");
-    const systemInfo = await this.getSystemInfo();
-    const sapMode = systemInfo?.erp === "SAPB1";
-    uiModel.setProperty("/sapMode", sapMode);
-    if (!sapMode) {
+    try {
+      await this.modeReady;
+    } catch {
+      return;
+    }
+    if (uiModel.getProperty("/sapMode") !== true) {
       return;
     }
 
@@ -151,7 +153,9 @@ export default class Detail extends BaseController {
       return;
     }
     const result = await sendJson("GET", ServerRoutes.salesInvoicesSapLastError(id));
-    if (result.ok) {
+    // O usuário pode ter trocado de documento enquanto a resposta vinha.
+    const currentKey = this.getView().getBindingContext()?.getProperty("Key") as string;
+    if (result.ok && (!currentKey || currentKey === id)) {
       uiModel.setProperty("/sapLastError", odataValue<string>(result.data) ?? "");
     }
   }
@@ -172,6 +176,13 @@ export default class Detail extends BaseController {
       ? "Emitir" : "Transmitir";
     if (!ctx) return;
 
+    // Resolve o modo antes de escolher o caminho: a flag pode ainda não ter chegado do servidor.
+    try {
+      await this.modeReady;
+    } catch {
+      MessageBox.error("Não foi possível identificar o modo de integração. Tente novamente.");
+      return;
+    }
     // SAPB1: o esboço já existe no SAP e a série vem dele; o diálogo de série lê a Configuração da NF-e do STANDALONE.
     if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
       if (await confirmDialog(`${verb} a NF-e deste documento ?`)) {
