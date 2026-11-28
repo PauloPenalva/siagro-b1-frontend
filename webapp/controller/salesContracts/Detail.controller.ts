@@ -56,6 +56,8 @@ export default class Detail extends SalesContractsBaseController {
 		this.getView().setModel(new JSONModel({}), "fiscalComplement");
 		this.getView().setModel(new JSONModel({}), "fiscalComplementDialog");
 		this.getView().setModel(new JSONModel([]), "paymentConditionOptions");
+		// Flag do value help compartilhado de naturezas: só esta view a declara (as outras telas não mudam).
+		this.getView().setModel(new JSONModel({ hideCfop: false }), "usageValueHelp");
 		this.getView().setModel(new JSONModel({ rows: [], summary: contractFinancialSummary([]) }), "contractFinancial");
 		this.initContractDrafts();
     this.marketSection = new ContractMarketSection(this.getView(), this.getRouter(), "salesContractsDetail");
@@ -217,6 +219,8 @@ export default class Detail extends SalesContractsBaseController {
    * a natureza do SAP não tem direção e o filtro esvaziaria a lista (ver `fiscalComplementUsageFilter`).
    */
   async openFiscalComplementUsageValueHelp() {
+    // SAPB1: a natureza do SAP não traz CFOP; as duas colunas viriam vazias em quase todas as linhas.
+    (this.getModel("usageValueHelp") as JSONModel).setProperty("/hideCfop", SessionService.isSapMode());
     const selected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
       [new Filter("Inactive", FilterOperator.EQ, false)], undefined,

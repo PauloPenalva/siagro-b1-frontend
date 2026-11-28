@@ -34,7 +34,7 @@ export default class Edit extends CommonController {
 		(this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", false);
 		(this.getView().getModel("sapNfSequences") as JSONModel).setData([]);
 		(this.getView().getModel("sapWarehouses") as JSONModel).setData([]);
-		void this.refreshStandaloneFlag().then(() => this.isStandalone() ? this.loadTransport(branchId) : this.loadSapOptions(branchId, true, false));
+		void this.refreshStandaloneFlag().then(() => this.isStandalone() ? this.loadTransport(branchId) : this.loadSapOptions(branchId, false));
 		this.setThirdPartyReturnUsageDescription("");
     
     const oModel = this.getView().getModel() as ODataModel;
@@ -116,30 +116,28 @@ export default class Edit extends CommonController {
 	}
 
 	/**
-	 * Carrega sequências/depósitos do SAP (SAPB1) e só então libera a seção (`sapState>/loaded`).
-	 * `clearWarehouse`: o código da filial mudou, então o depósito gravado deixa de valer (era de
-	 * outra filial) e é zerado já, antes da resposta; vale também se a recarga falhar.
+	 * Carrega sequências de NF e depósitos da filial no SAP (SAPB1) e só então libera a seção (`sapState>/loaded`).
+	 * `clearCodes`: o código da filial mudou, então sequência e depósito gravados deixam de valer (eram de outra
+	 * filial) e são zerados já, antes da resposta; vale também se a recarga falhar.
 	 * Resposta tardia de uma chamada anterior é descartada.
 	 */
-	private async loadSapOptions(branchCode: string, withSequences: boolean, clearWarehouse: boolean): Promise<void> {
+	private async loadSapOptions(branchCode: string, clearCodes: boolean): Promise<void> {
 		const seq = ++this._sapLoadSeq;
-		if (clearWarehouse) {
-			const ctx = this.getView().getBindingContext() as V4Context;
-			if (ctx) {
-				void ctx.setProperty("SapWarehouseCode", null);
-			}
+		if (clearCodes) {
+			this.clearSapCodes(true, true);
 		}
 
-		const fetched = await fetchBranchSapOptions(withSequences, branchCode);
+		const fetched = await fetchBranchSapOptions(branchCode);
 		if (seq !== this._sapLoadSeq) {
 			return;
 		}
 		// Valor gravado que o SAP não lista mais continua aparecendo (lido depois do await: a view pode ter trocado).
+		// Com o código trocado os dois foram zerados: nada a manter.
 		const savedCtx = this.getView().getBindingContext() as V4Context;
-		const [savedSequence, savedWarehouse] = savedCtx
+		const [savedSequence, savedWarehouse] = savedCtx && !clearCodes
 			? await Promise.all([
 				savedCtx.requestProperty("SapNfSequenceCode") as Promise<number>,
-				clearWarehouse ? Promise.resolve(null as string) : savedCtx.requestProperty("SapWarehouseCode") as Promise<string>,
+				savedCtx.requestProperty("SapWarehouseCode") as Promise<string>,
 			]).catch((): [number, string] => [null, null])
 			: [null, null];
 		if (seq !== this._sapLoadSeq) {
@@ -147,17 +145,11 @@ export default class Edit extends CommonController {
 		}
 		const result = withSavedBranchOptions(fetched, savedSequence, savedWarehouse);
 
-		if (result.sequences) {
-			(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
-		}
+		(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
 		(this.getView().getModel("sapWarehouses") as JSONModel).setData(result.warehouses);
-		// Só zera se o usuário trocou o código: na carga inicial, falhar não pode apagar o depósito gravado.
-		// O contexto é lido DEPOIS do await (a view pode já estar ligada a outro registro).
-		if (result.warehousesFailed && clearWarehouse) {
-			const ctx = this.getView().getBindingContext() as V4Context;
-			if (ctx) {
-				void ctx.setProperty("SapWarehouseCode", null);
-			}
+		// Só zera se o usuário trocou o código: na carga inicial, falhar não pode apagar o valor gravado.
+		if (clearCodes) {
+			this.clearSapCodes(result.sequencesFailed, result.warehousesFailed);
 		}
 		(this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", true);
 
@@ -166,12 +158,20 @@ export default class Edit extends CommonController {
 		}
 	}
 
+	/** O contexto é lido na hora (depois de um await a view pode estar ligada a outro registro). */
+	private clearSapCodes(sequence: boolean, warehouse: boolean): void {
+		const ctx = this.getView().getBindingContext() as V4Context;
+		if (!ctx) return;
+		if (sequence) void ctx.setProperty("SapNfSequenceCode", null);
+		if (warehouse) void ctx.setProperty("SapWarehouseCode", null);
+	}
+
 	private _sapLoadSeq = 0;
 
-	/** Código novo: os depósitos dependem da filial. Só SAPB1. */
+	/** Código novo: sequências e depósitos dependem da filial. Só SAPB1. */
 	onBranchCodeChange(ev: InputBase$ChangeEvent): void {
 		if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
-			void this.loadSapOptions(ev.getParameter("value").trim(), !(this.getView().getModel("sapState") as JSONModel).getProperty("/loaded"), true);
+			void this.loadSapOptions(ev.getParameter("value").trim(), true);
 		}
 	}
 

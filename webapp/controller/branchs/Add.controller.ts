@@ -26,9 +26,10 @@ export default class Add extends CommonController {
     (this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", false);
     (this.getView().getModel("sapNfSequences") as JSONModel).setData([]);
     (this.getView().getModel("sapWarehouses") as JSONModel).setData([]);
-    // SAPB1: sequências já na abertura; depósitos só depois que o código da filial é digitado.
+    // SAPB1: a seção aparece já na abertura, com as listas vazias; sequências e depósitos dependem do código da
+    // filial e só vêm depois que ele é digitado.
     void this.refreshStandaloneFlag().then(() => (this.getModel("ui") as JSONModel).getProperty("/sapMode") === true
-      ? this.loadSapOptions("", true, false) : undefined);
+      ? this.loadSapOptions("", false) : undefined);
     this.setThirdPartyReturnUsageDescription("");
     
     const oView = this.getView();
@@ -67,36 +68,27 @@ export default class Add extends CommonController {
 	}
 
 	/**
-	 * Carrega sequências/depósitos do SAP (SAPB1) e só então libera a seção (`sapState>/loaded`).
-	 * `clearWarehouse`: o código da filial mudou, então o depósito gravado deixa de valer (era de
-	 * outra filial) e é zerado já, antes da resposta; vale também se a recarga falhar.
+	 * Carrega sequências de NF e depósitos da filial no SAP (SAPB1) e só então libera a seção (`sapState>/loaded`).
+	 * `clearCodes`: o código da filial mudou, então sequência e depósito escolhidos deixam de valer (eram de outra
+	 * filial) e são zerados já, antes da resposta; vale também se a recarga falhar.
 	 * Resposta tardia de uma chamada anterior é descartada.
 	 */
-	private async loadSapOptions(branchCode: string, withSequences: boolean, clearWarehouse: boolean): Promise<void> {
+	private async loadSapOptions(branchCode: string, clearCodes: boolean): Promise<void> {
 		const seq = ++this._sapLoadSeq;
-		if (clearWarehouse) {
-			const ctx = this.getView().getBindingContext() as V4Context;
-			if (ctx) {
-				void ctx.setProperty("SapWarehouseCode", null);
-			}
+		if (clearCodes) {
+			this.clearSapCodes(true, true);
 		}
 
-		const result = await fetchBranchSapOptions(withSequences, branchCode);
+		const result = await fetchBranchSapOptions(branchCode);
 		if (seq !== this._sapLoadSeq) {
 			return;
 		}
 
-		if (result.sequences) {
-			(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
-		}
+		(this.getView().getModel("sapNfSequences") as JSONModel).setData(result.sequences);
 		(this.getView().getModel("sapWarehouses") as JSONModel).setData(result.warehouses);
-		// Só zera se o usuário trocou o código: na carga inicial, falhar não pode apagar o depósito gravado.
-		// O contexto é lido DEPOIS do await (a view pode já estar ligada a outro registro).
-		if (result.warehousesFailed && clearWarehouse) {
-			const ctx = this.getView().getBindingContext() as V4Context;
-			if (ctx) {
-				void ctx.setProperty("SapWarehouseCode", null);
-			}
+		// Só zera se o usuário trocou o código: na carga inicial, falhar não pode apagar o valor gravado.
+		if (clearCodes) {
+			this.clearSapCodes(result.sequencesFailed, result.warehousesFailed);
 		}
 		(this.getView().getModel("sapState") as JSONModel).setProperty("/loaded", true);
 
@@ -105,12 +97,20 @@ export default class Add extends CommonController {
 		}
 	}
 
+	/** O contexto é lido na hora (depois de um await a view pode estar ligada a outro registro). */
+	private clearSapCodes(sequence: boolean, warehouse: boolean): void {
+		const ctx = this.getView().getBindingContext() as V4Context;
+		if (!ctx) return;
+		if (sequence) void ctx.setProperty("SapNfSequenceCode", null);
+		if (warehouse) void ctx.setProperty("SapWarehouseCode", null);
+	}
+
 	private _sapLoadSeq = 0;
 
-	/** Os depósitos do SAP dependem do código da filial: carrega quando ele é digitado. Só SAPB1. */
+	/** Sequências e depósitos do SAP dependem do código da filial: carrega quando ele é digitado. Só SAPB1. */
 	onBranchCodeChange(ev: InputBase$ChangeEvent): void {
 		if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
-			void this.loadSapOptions(ev.getParameter("value").trim(), !(this.getView().getModel("sapState") as JSONModel).getProperty("/loaded"), true);
+			void this.loadSapOptions(ev.getParameter("value").trim(), true);
 		}
 	}
 

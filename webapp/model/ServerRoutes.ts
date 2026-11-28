@@ -494,9 +494,10 @@ export default {
   paymentConditions: '/odata/PaymentConditions',
   // GAC-1226 (Parte B): FUNCTIONS de opções do SAP, lidas por fetch com envelope `{ value: [...] }`.
   // paymentConditionOptions: `{ Code: texto (pode ser "0" ou NEGATIVO), Name }`, nos dois modos (só o SAPB1 usa).
-  // sapNfSequences e sapWarehouses (`(BranchCode='...')`): `{ Code: string, Name }`; só SAPB1 (400 em STANDALONE).
+  // sapNfSequencesOfBranch e sapWarehouses (`(BranchCode='...')`): `{ Code: string, Name }`; só SAPB1 (400 em STANDALONE).
+  // As sequências da filial incluem as da empresa toda; o servidor só aceita gravar uma delas.
   paymentConditionOptions: '/odata/PaymentConditionOptions',
-  sapNfSequences: '/odata/SapNfSequences',
+  sapNfSequencesOfBranch: '/odata/SapNfSequencesOfBranch',
   sapWarehouses: '/odata/SapWarehouses',
   // Manifestação do destinatário (DF-e recebidos da SEFAZ).
   receivedDfes: '/odata/ReceivedDfes',

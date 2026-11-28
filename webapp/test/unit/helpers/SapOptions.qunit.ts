@@ -1,5 +1,5 @@
 import {
-	BranchSapOptions, escapeODataString, selectKeyToInt, selectKeyToText, toSapOptions, withCodeInName, withCurrentOption,
+	BranchSapOptions, escapeODataString, sapNfSequencesOfBranchUrl, sapWarehousesUrl, selectKeyToInt, selectKeyToText, toSapOptions, withCodeInName, withCurrentOption,
 	withSavedBranchOptions,
 } from "siagrob1/helpers/SapOptions";
 
@@ -60,7 +60,7 @@ QUnit.test("withSavedBranchOptions mantém sequência e depósito gravados que o
 	const base: BranchSapOptions = {
 		sequences: [empty, { Key: "44", Code: "44", Name: "44 - NF-e Saída" }],
 		warehouses: [empty, { Key: "01", Code: "01", Name: "01 - Armazém" }],
-		warehousesFailed: false, error: null,
+		sequencesFailed: false, warehousesFailed: false, error: null,
 	};
 	const result = withSavedBranchOptions(base, 45, "02");
 	assert.strictEqual(result.sequences[2].Name, "45 (não encontrado no SAP)", "sequência Int32 vira chave de texto");
@@ -68,7 +68,18 @@ QUnit.test("withSavedBranchOptions mantém sequência e depósito gravados que o
 	assert.strictEqual(result.warehouses[2].Name, "02 (não encontrado no SAP)");
 	assert.strictEqual(withSavedBranchOptions(base, 44, "01").sequences.length, 2, "já na lista: nada a acrescentar");
 	assert.strictEqual(withSavedBranchOptions(base, null, null).warehouses.length, 2, "sem valor gravado");
-	assert.strictEqual(withSavedBranchOptions({ ...base, sequences: null }, 45, null).sequences, null, "sequências não pedidas");
+	assert.strictEqual(withSavedBranchOptions({ ...base, sequences: [], sequencesFailed: true }, 45, null).sequences.length, 0,
+		"sequências: consulta falhou, não inventa item");
+	assert.strictEqual(withSavedBranchOptions({ ...base, sequences: [], warehouses: [] }, 45, "02").sequences.length, 0,
+		"código da filial em branco: listas vazias");
 	assert.strictEqual(withSavedBranchOptions({ ...base, warehouses: [], warehousesFailed: true }, null, "02").warehouses.length, 0,
 		"consulta falhou: não inventa item");
+});
+
+QUnit.test("sequências de NF por filial: URL da function com o código escapado", function (assert) {
+	assert.strictEqual(sapNfSequencesOfBranchUrl("1"), "/odata/SapNfSequencesOfBranch(BranchCode='1')");
+	assert.strictEqual(sapNfSequencesOfBranchUrl("O'B"), "/odata/SapNfSequencesOfBranch(BranchCode='O''B')",
+		"aspa simples dobrada");
+	assert.strictEqual(sapNfSequencesOfBranchUrl("A B"), "/odata/SapNfSequencesOfBranch(BranchCode='A%20B')");
+	assert.strictEqual(sapWarehousesUrl("O'B"), "/odata/SapWarehouses(BranchCode='O''B')", "mesmo formato dos depósitos");
 });

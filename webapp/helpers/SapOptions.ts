@@ -45,19 +45,37 @@ export function loadPaymentConditionOptions(): Promise<SapOptionsResult<string>>
   return loadOptions<string>(`${ServerRoutes.paymentConditionOptions}()`);
 }
 
-/** Sequências de NF do SAP. Só SAPB1: em STANDALONE o servidor responde 400. */
-export function loadSapNfSequences(): Promise<SapOptionsResult<string>> {
-  return loadOptions<string>(`${ServerRoutes.sapNfSequences}()`);
-}
-
-/** Depósitos do SAP da filial (Branch.Code = id da filial no SAP). Só SAPB1. */
-export function loadSapWarehouses(branchCode: string): Promise<SapOptionsResult<string>> {
-  return loadOptions<string>(`${ServerRoutes.sapWarehouses}(BranchCode='${encodeURIComponent(escapeODataString(branchCode))}')`);
-}
-
 /** Literal de string do OData: a aspa simples dobra. */
 export function escapeODataString(value: string): string {
   return value.replace(/'/g, "''");
+}
+
+/** `<rota>(BranchCode='<código>')` com o literal escapado e codificado para a URL. */
+function branchFunctionUrl(route: string, branchCode: string): string {
+  return `${route}(BranchCode='${encodeURIComponent(escapeODataString(branchCode ?? ""))}')`;
+}
+
+/** URL das sequências de NF da filial: as da filial (código numérico) mais as da empresa toda. */
+export function sapNfSequencesOfBranchUrl(branchCode: string): string {
+  return branchFunctionUrl(ServerRoutes.sapNfSequencesOfBranch, branchCode);
+}
+
+/** URL dos depósitos do SAP da filial (Branch.Code = id da filial no SAP). */
+export function sapWarehousesUrl(branchCode: string): string {
+  return branchFunctionUrl(ServerRoutes.sapWarehouses, branchCode);
+}
+
+/**
+ * Sequências de NF da filial. O servidor só aceita gravar uma sequência desta lista. Só SAPB1: em STANDALONE o
+ * servidor responde 400.
+ */
+export function loadSapNfSequencesOfBranch(branchCode: string): Promise<SapOptionsResult<string>> {
+  return loadOptions<string>(sapNfSequencesOfBranchUrl(branchCode));
+}
+
+/** Depósitos do SAP da filial. Só SAPB1. */
+export function loadSapWarehouses(branchCode: string): Promise<SapOptionsResult<string>> {
+  return loadOptions<string>(sapWarehousesUrl(branchCode));
 }
 
 /** Chave de Select -> Int32 do EDM: vazio vira null, nunca string (o binder do OData recusa). */
@@ -81,15 +99,16 @@ const MISSING_IN_SAP = "não encontrado no SAP";
 
 /**
  * Sequência/depósito já gravados na filial e que o SAP não lista mais continuam no Select como
- * "<código> (não encontrado no SAP)" — sem isso o Select renderiza vazio. Lista que falhou ou não foi
- * pedida fica como veio (não inventa item quando nem a consulta deu certo).
+ * "<código> (não encontrado no SAP)" — sem isso o Select renderiza vazio. Lista que falhou ou veio vazia (código
+ * da filial em branco) fica como veio: não inventa item quando nem a consulta deu certo.
  */
 export function withSavedBranchOptions(
   result: BranchSapOptions, savedSequence: number | string, savedWarehouse: string): BranchSapOptions {
   const sequence = savedSequence === null || savedSequence === undefined ? null : String(savedSequence);
   return {
     ...result,
-    sequences: result.sequences ? withCurrentOption(result.sequences, sequence, MISSING_IN_SAP) : result.sequences,
+    sequences: result.sequencesFailed || result.sequences.length === 0
+      ? result.sequences : withCurrentOption(result.sequences, sequence, MISSING_IN_SAP),
     warehouses: result.warehousesFailed || result.warehouses.length === 0
       ? result.warehouses : withCurrentOption(result.warehouses, savedWarehouse, MISSING_IN_SAP),
   };
@@ -97,36 +116,39 @@ export function withSavedBranchOptions(
 
 export type BranchSapOptions = {
   sequences: SapOption[],
+  sequencesFailed: boolean,
   warehouses: SapOption[],
   warehousesFailed: boolean,
   error: string,
 };
 
 /**
- * Busca sequência de NF (se `withSequences`) e depósitos da filial no SAP. Cada lista já traz um
- * item vazio no começo (limpar a escolha). `branchCode` vazio dá depósitos vazios: dependem da
- * filial. Não grava em modelo nenhum: quem chama decide se a resposta ainda vale (resposta tardia).
+ * Busca as sequências de NF e os depósitos da filial no SAP, as duas listas dependem do código da filial. Cada
+ * lista já traz um item vazio no começo (limpar a escolha). `branchCode` vazio dá as duas listas vazias, sem
+ * consulta. Não grava em modelo nenhum: quem chama decide se a resposta ainda vale (resposta tardia).
  */
-export async function fetchBranchSapOptions(withSequences: boolean, branchCode: string): Promise<BranchSapOptions> {
-  const out: BranchSapOptions = { sequences: null, warehouses: [], warehousesFailed: false, error: null };
-
-  if (withSequences) {
-    const result = await loadSapNfSequences();
-    if (result.ok) {
-      out.sequences = [EMPTY_OPTION, ...withCodeInName(result.options)];
-    } else {
-      out.error = result.message;
-    }
+export async function fetchBranchSapOptions(branchCode: string): Promise<BranchSapOptions> {
+  const out: BranchSapOptions = { sequences: [], sequencesFailed: false, warehouses: [], warehousesFailed: false, error: null };
+  if (!branchCode) {
+    return out;
   }
 
-  if (branchCode) {
-    const result = await loadSapWarehouses(branchCode);
-    if (result.ok) {
-      out.warehouses = [EMPTY_OPTION, ...withCodeInName(result.options)];
-    } else {
-      out.warehousesFailed = true;
-      out.error ??= result.message;
-    }
+  const [sequences, warehouses] = await Promise.all([
+    loadSapNfSequencesOfBranch(branchCode), loadSapWarehouses(branchCode),
+  ]);
+
+  if (sequences.ok) {
+    out.sequences = [EMPTY_OPTION, ...withCodeInName(sequences.options)];
+  } else {
+    out.sequencesFailed = true;
+    out.error = sequences.message;
+  }
+
+  if (warehouses.ok) {
+    out.warehouses = [EMPTY_OPTION, ...withCodeInName(warehouses.options)];
+  } else {
+    out.warehousesFailed = true;
+    out.error ??= warehouses.message;
   }
 
   return out;
