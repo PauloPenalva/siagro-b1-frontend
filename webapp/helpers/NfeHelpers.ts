@@ -279,7 +279,7 @@ export function correctionViewerOptions(doc: DanfeDocument, sequence: number): {
 
 /** Campos do documento de saída que decidem se "Transmitir NF-e" é oferecido. */
 export type NfeFlowDocument = {
-  InvoiceStatus?: string; NfeStatus?: string; SapDraftEntry?: number; SapDocEntry?: number;
+  InvoiceStatus?: string; NfeStatus?: string; SapDraftEntry?: number; SapDocEntry?: number; NfeStatusReason?: string;
 };
 
 /**
@@ -329,6 +329,52 @@ export function sefazActionsAvailable(sapMode?: boolean): boolean {
 export function cancelsThroughSefaz(doc: NfeFlowDocument, sapMode?: boolean): boolean {
   return sefazActionsAvailable(sapMode) && doc?.SapDraftEntry == null
     && canCancelNfe(doc?.NfeStatus, doc?.InvoiceStatus);
+}
+
+/**
+ * DANFE e XML visíveis. SAPB1: só a NF-e autorizada que já virou nota no SAP (o add-on do SAP guarda os arquivos e o
+ * servidor só os entrega para a autorizada). STANDALONE: autorizada ou cancelada, como sempre. Modo desconhecido
+ * não oferece.
+ */
+export function fiscalFilesAvailable(doc: NfeFlowDocument, sapMode?: boolean): boolean {
+  if (sapMode === true) {
+    return doc?.NfeStatus === "Authorized" && doc?.SapDocEntry != null;
+  }
+  return sapMode === false && (doc?.NfeStatus === "Authorized" || doc?.NfeStatus === "Cancelled");
+}
+
+// Textos de NfeStatusReason que o servidor grava enquanto o cancelamento pelo TaxPlus não terminou.
+// Espelham o backend: mudar lá exige mudar aqui.
+export const SAP_CANCEL_WAITING_SEFAZ = "Cancelamento da NF-e solicitado ao TaxPlus. Aguardando a SEFAZ.";
+export const SAP_CANCEL_WAITING_SAP = "NF-e cancelada na SEFAZ. Aguardando o cancelamento da nota no SAP.";
+
+/** Há um pedido de cancelamento aberto no TaxPlus: o Cancelar só o continua, sem pedir justificativa de novo. */
+export function sapCancellationInProgress(nfeStatusReason?: string): boolean {
+  return nfeStatusReason === SAP_CANCEL_WAITING_SEFAZ || nfeStatusReason === SAP_CANCEL_WAITING_SAP;
+}
+
+/**
+ * "Cancelar" pelo TaxPlus em SAPB1: documento emitido pelo Siagro no SAP (esboço e nota), com NF-e autorizada ou com
+ * o cancelamento já em andamento, e ainda ativo.
+ */
+export function cancelsThroughSap(doc: NfeFlowDocument, sapMode?: boolean): boolean {
+  return sapMode === true && doc?.SapDraftEntry != null && doc?.SapDocEntry != null
+    && doc?.InvoiceStatus !== "Cancelled"
+    && (doc?.NfeStatus === "Authorized" || sapCancellationInProgress(doc?.NfeStatusReason));
+}
+
+/**
+ * Botão "Cancelar" habilitado: documento Pendente/Confirmado e NF-e fora de processamento/cancelada. Em SAPB1 o
+ * cancelamento em andamento no TaxPlus mantém o botão ligado para o usuário continuá-lo.
+ */
+export function isCancelEnabled(
+  invoiceStatus?: string, nfeStatus?: string, nfeStatusReason?: string, sapMode?: boolean
+): boolean {
+  if (invoiceStatus !== "Pending" && invoiceStatus !== "Confirmed") {
+    return false;
+  }
+  return (nfeStatus !== "Processing" && nfeStatus !== "Cancelled")
+    || (sapMode === true && sapCancellationInProgress(nfeStatusReason));
 }
 
 /**

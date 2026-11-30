@@ -3,6 +3,8 @@ import {
 	danfeViewerOptions, isValidNfeCancelJustification, canCancelNfe, needsNfeCancellationCompletion, isReversibleNfeStatus,
 	normalizeNfeCorrectionText, invalidNfeCorrectionChars, isValidNfeCorrectionText, canSendNfeCorrection, correctionViewerOptions, pickNfeCorrectionPrefill, canVoidNfeNumber, canTransmitNfe, nfeProcessingText, isIssuedBySiagroInSap,
 	isLinkedToSapInvoice, sefazActionsAvailable, cancelsThroughSefaz, isTransmitNfeVisible, sapStatusRefreshMessage, fiscalComplementUsageFilter,
+	fiscalFilesAvailable, sapCancellationInProgress, cancelsThroughSap, isCancelEnabled,
+	SAP_CANCEL_WAITING_SEFAZ, SAP_CANCEL_WAITING_SAP,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -370,4 +372,56 @@ QUnit.test("Atualizar situação: não transmitida e aguardando o SAP têm texto
 QUnit.test("natureza do Complemento Fiscal: só Saída no STANDALONE, sem filtro de direção em SAPB1", function (assert) {
 	assert.strictEqual(fiscalComplementUsageFilter(false), "Direction eq 'Outgoing'");
 	assert.strictEqual(fiscalComplementUsageFilter(true), undefined);
+});
+
+QUnit.module("NfeHelpers - DANFE/XML e cancelamento em SAPB1 (TaxPlus)");
+
+QUnit.test("DANFE e XML em SAPB1 só da NF-e autorizada com a nota no SAP", function (assert) {
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Authorized", SapDocEntry: 10 }, true), true);
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Cancelled", SapDocEntry: 10 }, true), false, "cancelada");
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Authorized" }, true), false, "sem SapDocEntry");
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Authorized", SapDocEntry: null }, true), false);
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Processing", SapDocEntry: 10 }, true), false);
+});
+
+QUnit.test("DANFE e XML no STANDALONE seguem como antes e modo desconhecido não oferece", function (assert) {
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Cancelled" }, false), true);
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Authorized" }, false), true);
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Rejected" }, false), false);
+	assert.strictEqual(fiscalFilesAvailable({ NfeStatus: "Authorized", SapDocEntry: 10 }, undefined), false);
+});
+
+QUnit.test("cancelamento em andamento no TaxPlus é reconhecido pelos dois textos do servidor", function (assert) {
+	assert.strictEqual(sapCancellationInProgress(SAP_CANCEL_WAITING_SEFAZ), true);
+	assert.strictEqual(sapCancellationInProgress(SAP_CANCEL_WAITING_SAP), true);
+	assert.strictEqual(sapCancellationInProgress("Cancelamento da NF-e solicitado ao TaxPlus. Aguardando a SEFAZ."), true);
+	assert.strictEqual(sapCancellationInProgress("NF-e cancelada na SEFAZ. Aguardando o cancelamento da nota no SAP."), true);
+	assert.strictEqual(sapCancellationInProgress("Autorizado o uso da NF-e"), false);
+	assert.strictEqual(sapCancellationInProgress(undefined), false);
+	assert.strictEqual(sapCancellationInProgress(null), false);
+});
+
+QUnit.test("cancela pelo TaxPlus: SAPB1, esboço e nota no SAP, autorizada ou cancelamento em andamento", function (assert) {
+	const doc = { NfeStatus: "Authorized", InvoiceStatus: "Confirmed", SapDraftEntry: 5, SapDocEntry: 10 };
+	assert.strictEqual(cancelsThroughSap(doc, true), true);
+	assert.strictEqual(cancelsThroughSap(doc, false), false, "STANDALONE");
+	assert.strictEqual(cancelsThroughSap(doc, undefined), false, "modo desconhecido");
+	assert.strictEqual(cancelsThroughSap({ ...doc, SapDraftEntry: null }, true), false, "sem esboço");
+	assert.strictEqual(cancelsThroughSap({ ...doc, SapDocEntry: null }, true), false, "sem nota");
+	assert.strictEqual(cancelsThroughSap({ ...doc, InvoiceStatus: "Cancelled" }, true), false);
+	assert.strictEqual(cancelsThroughSap({ ...doc, NfeStatus: "None" }, true), false);
+	assert.strictEqual(
+		cancelsThroughSap({ ...doc, NfeStatus: "Cancelled", NfeStatusReason: SAP_CANCEL_WAITING_SAP }, true), true,
+		"cancelada na SEFAZ, falta o SAP");
+});
+
+QUnit.test("botão Cancelar: regra de sempre, mais o cancelamento do TaxPlus em andamento", function (assert) {
+	assert.strictEqual(isCancelEnabled("Confirmed", "None", undefined, false), true);
+	assert.strictEqual(isCancelEnabled("Confirmed", "Processing", undefined, false), false);
+	assert.strictEqual(isCancelEnabled("Confirmed", "Cancelled", undefined, false), false);
+	assert.strictEqual(isCancelEnabled("Cancelled", "Authorized", undefined, false), false);
+	assert.strictEqual(isCancelEnabled("Confirmed", "Processing", SAP_CANCEL_WAITING_SEFAZ, true), true, "continua o pedido");
+	assert.strictEqual(isCancelEnabled("Confirmed", "Cancelled", SAP_CANCEL_WAITING_SAP, true), true);
+	assert.strictEqual(isCancelEnabled("Cancelled", "Cancelled", SAP_CANCEL_WAITING_SAP, true), false);
+	assert.strictEqual(isCancelEnabled("Confirmed", "Processing", SAP_CANCEL_WAITING_SEFAZ, false), false, "STANDALONE");
 });

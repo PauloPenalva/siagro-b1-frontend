@@ -22,6 +22,23 @@ export async function openDanfeViewer(printRoute: string, ctx: Context): Promise
   });
 }
 
+/**
+ * DANFE do SAPB1: o PDF é guardado pelo add-on do SAP e o servidor o devolve por GET em
+ * `/odata/SalesInvoicesSapDanfe(Key=...)`, sem passar pelo Reports. Mesmo diálogo e mesmo Baixar.
+ */
+export async function openSapDanfeViewer(sapDanfeRoute: string, ctx: Context): Promise<void> {
+  await openAttachmentViewer({
+    url: `${sapDanfeRoute}(Key=${ctx.getProperty("Key") as string})`,
+    method: "GET",
+    errorMessage: "Falha ao obter o DANFE.",
+    ...danfeViewerOptions({
+      ChaveNFe: ctx.getProperty("ChaveNFe") as string,
+      TaxDocumentNumber: ctx.getProperty("TaxDocumentNumber") as string,
+      TaxDocumentSeries: ctx.getProperty("TaxDocumentSeries") as string,
+    }),
+  });
+}
+
 /** PDF de uma CC-e no mesmo visualizador do DANFE. `printRoute` é a mesma do DANFE do documento. */
 export async function openNfeCorrectionViewer(printRoute: string, ctx: Context, sequence: number): Promise<void> {
   await openAttachmentViewer({
