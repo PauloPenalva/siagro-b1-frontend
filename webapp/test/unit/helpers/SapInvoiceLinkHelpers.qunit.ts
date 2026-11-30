@@ -2,7 +2,7 @@ import {
   canLink, formatMoney, normalizeLinkPreview, releasesForLoad, normalizeLinkedDocuments,
   defaultLinkPeriod, formatDateText, formatLocalDate, isStaleRequest, normalizeLinkableInvoices,
   preselectedReleaseIndex, withReleaseDisplay, canUnlinkSapInvoices, linkTypeText, divergenceStatusText,
-  divergenceConfirmationText,
+  divergenceConfirmationText, SAP_INVOICE_LINK_ENABLED,
 } from "siagrob1/helpers/SapInvoiceLinkHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
@@ -129,9 +129,10 @@ QUnit.test("formatMoney formata em pt-BR e mostra travessão no nulo", function 
   assert.strictEqual(formatMoney(NaN), "—");
 });
 
-QUnit.test("canUnlinkSapInvoices só em SAP e com carga faturada", function (assert) {
-  assert.strictEqual(canUnlinkSapInvoices("Invoiced", true), true);
-  assert.strictEqual(canUnlinkSapInvoices("PartiallyInvoiced", true), true);
+QUnit.test("vínculo de NF do SAP está desligado", function (assert) {
+  assert.strictEqual(SAP_INVOICE_LINK_ENABLED, false);
+  assert.strictEqual(canUnlinkSapInvoices("Invoiced", true), false, "sem botão de desvincular mesmo em SAPB1");
+  assert.strictEqual(canUnlinkSapInvoices("PartiallyInvoiced", true), false);
   assert.strictEqual(canUnlinkSapInvoices("Discharged", true), false);
   assert.strictEqual(canUnlinkSapInvoices("Invoiced", false), false);
 });

@@ -163,6 +163,9 @@
 											<f:FormElement label="Veículo">
 												<f:fields><Text text="{TruckCode}"/></f:fields>
 											</f:FormElement>
+											<f:FormElement label="Placas do reboque" visible="{= !!${path: 'TrailerPlates', targetType: 'any'} }">
+												<f:fields><Text text="{TrailerPlates}"/></f:fields>
+											</f:FormElement>
 											<f:FormElement label="Motorista">
 												<f:fields><Text text="({TruckDriverCode}) {TruckDriverName}"/></f:fields>
 											</f:FormElement>
@@ -459,7 +462,7 @@
 												<ObjectStatus
 													class="sapUiTinyMarginBegin"
 													state="Error"
-													text="Canc. SAP pendente"
+													text="Pendência SAP"
 													tooltip="{SapCancelPendingReason}"
 													visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }"/>
 											</HBox>
@@ -582,7 +585,7 @@
 					     (Invoices tem método dedicado, InvoiceDivergences não): o controller liga as linhas ao
 					     conjunto SalesInvoiceDivergences filtrando pela chave da carga. -->
 					<uxap:ObjectPageSubSection title="Divergências"
-						visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }">
+						visible="{= ${path: 'ui>/sapInvoiceLinkVisible', targetType: 'any'} === true }">
 						<uxap:blocks>
 							<t:Table
 								id="loadDivergencesTable"

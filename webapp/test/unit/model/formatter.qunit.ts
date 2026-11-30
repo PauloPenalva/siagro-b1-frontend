@@ -259,3 +259,11 @@ QUnit.test("formatRefusalReturnWarehouse: romaneio de quebra nao exibe armazem",
 	assert.strictEqual(formatter.formatRefusalReturnWarehouse("TransitLoss", "A1", "Matriz"), "");
 	assert.strictEqual(formatter.formatRefusalReturnWarehouse("SalesReturn", "A1", "Matriz"), "(A1) Matriz");
 });
+
+QUnit.test("formatNfeStatusForMode: Processing depende do modo; demais seguem formatNfeStatus", function (assert) {
+	assert.strictEqual(formatter.formatNfeStatusForMode("Processing", true), "Aguardando autorização do SAP");
+	assert.strictEqual(formatter.formatNfeStatusForMode("Processing", false), "Em processamento");
+	assert.strictEqual(formatter.formatNfeStatusForMode("Processing", undefined), "Em processamento");
+	assert.strictEqual(formatter.formatNfeStatusForMode("Authorized", true), "Autorizada");
+	assert.strictEqual(formatter.formatNfeStatusForMode("None", true), "");
+});

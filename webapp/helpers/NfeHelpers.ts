@@ -147,6 +147,23 @@ export function nfeOutcomeMessage(outcome: NfeOutcome): { type: "success" | "war
     : message;
 }
 
+/** NF-e já emitida (em processamento, autorizada, rejeitada, denegada ou cancelada). Nulo/None = nunca emitida. */
+export function isEmittedNfeStatus(nfeStatus?: string): boolean {
+  return !!nfeStatus && nfeStatus !== "None";
+}
+
+/**
+ * "Informar Nota Fiscal" manual não vale quando a NF-e já foi emitida, no documento Normal do tipo NF-e de filial
+ * que emite pelo Siagro, nem na devolução própria (criada pelo Devolver, sai com NF-e do Siagro). O documento Normal
+ * do tipo Outro (papel/talão) e as demais devoluções seguem manuais.
+ */
+export function isManualTaxDocumentBlocked(
+  nfeStatus: string, taxLocked: boolean, invoiceType: string, isNfeReturn = false, taxDocumentKind = "Nfe"
+): boolean {
+  return isEmittedNfeStatus(nfeStatus) || isNfeReturn === true
+    || (taxLocked === true && invoiceType === "Normal" && taxDocumentKind === "Nfe");
+}
+
 /** Campos do cabeçalho (entrada ou saída) que nomeiam o DANFE. */
 export type DanfeDocument = { ChaveNFe: string; TaxDocumentNumber: string; TaxDocumentSeries: string };
 
@@ -258,4 +275,95 @@ export function correctionViewerOptions(doc: DanfeDocument, sequence: number): {
     title: danfe.title.replace(/^DANFE/, `Carta de Correção nº ${sequence}`),
     fileName: key ? `${key}-cce-${sequence}.pdf` : `cce-${sequence}.pdf`,
   };
+}
+
+/** Campos do documento de saída que decidem se "Transmitir NF-e" é oferecido. */
+export type NfeFlowDocument = {
+  InvoiceStatus?: string; NfeStatus?: string; SapDraftEntry?: number; SapDocEntry?: number;
+};
+
+/**
+ * `sapMode` é tri-state: `true` SAPB1, `false` STANDALONE, `undefined` ainda desconhecido (nada é oferecido).
+ * STANDALONE: documento Confirmado cuja NF-e nunca saiu ou foi rejeitada. SAPB1: Confirmado, com esboço criado no
+ * SAP e ainda sem a nota (a transmissão transforma o esboço em nota; depois disso o SAP é quem manda).
+ */
+export function canTransmitNfe(doc: NfeFlowDocument, sapMode?: boolean): boolean {
+  // Modo ainda desconhecido (a resposta do servidor não chegou): não oferece, para não aplicar a regra errada.
+  if (doc?.InvoiceStatus !== "Confirmed" || typeof sapMode !== "boolean") {
+    return false;
+  }
+  if (sapMode) {
+    return doc.SapDraftEntry != null && doc.SapDocEntry == null;
+  }
+  return doc.NfeStatus === "None" || doc.NfeStatus === "Rejected";
+}
+
+/** Texto da situação "Processing": no SAPB1 quem transmite é o add-on do SAP. */
+export function nfeProcessingText(sapMode: boolean): string {
+  return sapMode ? "Aguardando autorização do SAP" : "Em processamento";
+}
+
+/** Documento cujo esboço foi criado no SAP pelo Siagro: número/série/chave vêm do SAP, não se informa à mão. */
+export function isIssuedBySiagroInSap(sapDraftEntry?: number): boolean {
+  return sapDraftEntry != null;
+}
+
+/** Documento do vínculo antigo com a NF do SAP (nota vinculada sem esboço criado pelo Siagro). */
+export function isLinkedToSapInvoice(sapDocEntry?: number, sapDraftEntry?: number): boolean {
+  return sapDocEntry != null && sapDraftEntry == null;
+}
+
+/**
+ * Ações de SEFAZ do STANDALONE (cancelar NF-e, CC-e, DANFE, XML, concluir confirmação/cancelamento, inutilizar):
+ * em SAPB1 o Siagro nunca transmite à SEFAZ — quem transmite é o add-on do SAP. Tri-state como `canTransmitNfe`:
+ * só o STANDALONE conhecido (`false`) as oferece; modo desconhecido não oferece.
+ */
+export function sefazActionsAvailable(sapMode?: boolean): boolean {
+  return sapMode === false;
+}
+
+/**
+ * "Cancelar" pela SEFAZ (com justificativa): NF-e autorizada no STANDALONE, de documento que não foi emitido pelo
+ * SAP. Fora disso vai pelo cancelamento comum, que o servidor recusa com mensagem própria quando não cabe.
+ */
+export function cancelsThroughSefaz(doc: NfeFlowDocument, sapMode?: boolean): boolean {
+  return sefazActionsAvailable(sapMode) && doc?.SapDraftEntry == null
+    && canCancelNfe(doc?.NfeStatus, doc?.InvoiceStatus);
+}
+
+/**
+ * "Transmitir NF-e" visível: filial que emite pelo Siagro, documento Normal do tipo NF-e que não é devolução própria.
+ * Em SAPB1 exige também o esboço criado no SAP (documento avulso, faturado antes de a filial ser ligada ou com NF
+ * informada à mão não tem o que transmitir). STANDALONE e modo desconhecido seguem a regra de sempre.
+ */
+export function isTransmitNfeVisible(
+  doc: { InvoiceType?: string; IsNfeReturn?: boolean; TaxDocumentKind?: string; SapDraftEntry?: number },
+  nfeFlow?: boolean, sapMode?: boolean
+): boolean {
+  return nfeFlow === true && doc?.InvoiceType === "Normal" && doc?.IsNfeReturn !== true
+    && doc?.TaxDocumentKind === "Nfe" && (sapMode !== true || doc?.SapDraftEntry != null);
+}
+
+/**
+ * Desfecho do "Atualizar situação" (SAPB1): a nota ainda não transmitida ou aguardando o SAP tem texto próprio — a
+ * mensagem genérica diria "NF-e em processamento." para o documento nunca transmitido. Os demais desfechos são os
+ * da transmissão.
+ */
+export function sapStatusRefreshMessage(outcome: NfeOutcome): { type: "success" | "warning" | "error"; text: string } {
+  switch (outcome?.NfeStatus) {
+    case "None":
+      return { type: "success", text: "Situação atualizada: a nota ainda não foi transmitida." };
+    case "Processing":
+      return { type: "success", text: "Situação atualizada: aguardando autorização do SAP." };
+    default:
+      return nfeOutcomeMessage(outcome);
+  }
+}
+
+/**
+ * $filter estático do value help da natureza no Complemento Fiscal do contrato de venda: STANDALONE só as de Saída;
+ * SAPB1 sem filtro de direção (a natureza do SAP, OUSG, não tem direção e o servidor também não valida por ela).
+ */
+export function fiscalComplementUsageFilter(sapMode: boolean): string {
+  return sapMode === true ? undefined : "Direction eq 'Outgoing'";
 }

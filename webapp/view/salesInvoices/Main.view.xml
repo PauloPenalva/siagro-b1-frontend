@@ -45,7 +45,7 @@
 				alternateRowColors="true"
         rows="{
 					path: '/SalesInvoices',
-          parameters: { $select: 'ShipmentLoadKey,NfeStatus,NfeCancelledAt,InvoiceStatus,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapCancelPending,SapCancelPendingReason' },
+          parameters: { $select: 'ShipmentLoadKey,WithoutTaxDocument,BranchCode,IsNfeReturn,NfeStatus,NfeCancelledAt,InvoiceStatus,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapDraftEntry,SapDocEntry,SapCancelPending,SapCancelPendingReason' },
           sorter: [
             { path: 'RowId', descending: true }
           ]
@@ -58,6 +58,7 @@
 						<Button type="Transparent" text="Exportar Excel" press=".onExcel"/>
 						<Button type="Emphasized" icon="sap-icon://add" text="Incluir" press=".onCreate"/>
 						<Button type="Transparent" text="Visualizar" press=".onDetail"/>
+            <Button type="Transparent" text="Informar Nota Fiscal" press=".onNotaFiscal" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }"/>
             <Button type="Transparent" text="Retornar" press=".onReturn"/>
             <ToolbarSeparator />
           	<Button type="Transparent" text="Cancelar Doc." press=".onCancel"/>
@@ -164,7 +165,7 @@
 								<ObjectStatus
 									class="sapUiTinyMarginBegin"
 									state="Error"
-									text="Canc. SAP pendente"
+									text="Pendência SAP"
 									tooltip="{SapCancelPendingReason}"
 									visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }"/>
 							</HBox>

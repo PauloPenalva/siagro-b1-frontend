@@ -54,12 +54,12 @@
         </f:FormContainer>
         <f:FormContainer>
           <f:formElements>
-            <f:FormElement label="Pedido do cliente">
+            <f:FormElement label="Pedido do cliente" visible="{= ${ui>/sapMode} !== true }">
               <f:fields>
                 <Text text="{fiscalComplement>/CustomerOrderNumber}" />
               </f:fields>
             </f:FormElement>
-            <f:FormElement label="Item do pedido">
+            <f:FormElement label="Item do pedido" visible="{= ${ui>/sapMode} !== true }">
               <f:fields>
                 <Text text="{fiscalComplement>/CustomerOrderItem}" />
               </f:fields>

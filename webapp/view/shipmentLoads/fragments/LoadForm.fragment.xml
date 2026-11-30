@@ -95,6 +95,16 @@
 								value="{form>/TruckCode}"/>
 						</f:fields>
 					</f:FormElement>
+					<!-- GAC-1226: placas do reboque, separadas por barra (ex. AAA1B23/CCC4D56). Nos dois modos. -->
+					<f:FormElement label="Placas do reboque">
+						<f:fields>
+							<Input
+								maxLength="60"
+								placeholder="AAA1B23/CCC4D56"
+								value="{form>/TrailerPlates}"
+								change=".onTrailerPlatesChange"/>
+						</f:fields>
+					</f:FormElement>
 					<f:FormElement label="Motorista">
 						<f:fields>
 							<Input

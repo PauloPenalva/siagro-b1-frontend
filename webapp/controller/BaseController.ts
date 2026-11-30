@@ -309,6 +309,9 @@ export default abstract class BaseController extends Controller {
 
     const systemInfo = await this.getSystemInfo();
     uiModel.setProperty("/standalone", systemInfo?.erp !== "SAPB1");
+    // Só depois da resposta (nunca pisca true antes): seções SAPB1-only dependem disto, e o binding
+    // as mostra quando a resposta chega.
+    uiModel.setProperty("/sapMode", systemInfo?.erp === "SAPB1");
   }
 
   async getSystemInfo(): Promise<SystemInfo> {

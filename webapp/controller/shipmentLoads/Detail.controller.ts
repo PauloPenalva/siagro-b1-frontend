@@ -21,7 +21,7 @@ import { closedLoadWarning } from "siagrob1/helpers/TransshipmentHelpers";
 import { BaseController } from "./BaseController";
 import ShipmentBillingDialog, { BillingLoad } from "siagrob1/helpers/ShipmentBillingDialog";
 import SapInvoiceLinkDialog, { SapLinkLoad } from "siagrob1/helpers/SapInvoiceLinkDialog";
-import { canUnlinkSapInvoices, formatMoney, linkTypeText, divergenceStatusText } from "siagrob1/helpers/SapInvoiceLinkHelpers";
+import { SAP_INVOICE_LINK_ENABLED, canUnlinkSapInvoices, formatMoney, linkTypeText, divergenceStatusText } from "siagrob1/helpers/SapInvoiceLinkHelpers";
 import { sendJson, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   destinationParameters, RefusalSuccessKind, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
@@ -207,6 +207,7 @@ export default class Detail extends BaseController {
       validateForm: (formId) => this.validateForm(formId),
       registerTableLayouts: (root) => this.registerTableLayouts(root),
       isTaxCalculationActive: (branchCode) => this.isTaxCalculationActive(branchCode),
+      isNfeIssuanceActive: (branchCode) => this.isNfeIssuanceActive(branchCode),
       // Faturou: leva o usuário direto ao documento de saída, onde está o "Transmitir NF-e". No erro, fica na carga
       // e atualiza (o romaneio pode já ter mudado de situação).
       onBilled: (created) => {
@@ -260,7 +261,7 @@ export default class Detail extends BaseController {
 
     const systemInfo = await this.getSystemInfo();
     const sapMode = systemInfo?.erp === "SAPB1";
-    uiModel.setProperty("/sapInvoiceLinkVisible", sapMode);
+    uiModel.setProperty("/sapInvoiceLinkVisible", sapMode && SAP_INVOICE_LINK_ENABLED);
     uiModel.setProperty("/sapMode", sapMode);
     return sapMode;
   }
@@ -274,13 +275,13 @@ export default class Detail extends BaseController {
     // recarregar, no refreshAll) as divergências da carga anterior. Modo SAP já conhecido: liga na hora; senão desliga.
     // Desconhecido, o modo chega depois: as divergências são ligadas (e requisitadas) só se ele valer true e a carga
     // da rota ainda for a mesma.
-    if ((this.getModel("ui") as JSONModel)?.getProperty("/sapMode") === true) {
+    if (SAP_INVOICE_LINK_ENABLED && (this.getModel("ui") as JSONModel)?.getProperty("/sapMode") === true) {
       this.bindDivergences(id);
     } else {
       this.unbindDivergences();
     }
     this.applySapLinkVisibility().then(sapMode => {
-      if (sapMode && this._loadKey === id && this._divergencesKey !== id) {
+      if (SAP_INVOICE_LINK_ENABLED && sapMode && this._loadKey === id && this._divergencesKey !== id) {
         this.bindDivergences(id);
       }
     }).catch((e: unknown) => Log.error("Não foi possível obter o modo de integração do sistema.", (e as Error)?.message));

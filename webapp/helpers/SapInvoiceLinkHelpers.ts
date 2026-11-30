@@ -1,3 +1,10 @@
+/**
+ * GAC-1226: o vínculo de NF do SAP (Vincular, Desvincular, divergências) está desligado; em SAPB1 o usuário
+ * informa a nota em "Informar Nota Fiscal". O código segue no repositório: religar é trocar para `true`
+ * (e o backend tem a chave correspondente).
+ */
+export const SAP_INVOICE_LINK_ENABLED = false;
+
 /** Linha da lista de NF do SAP vinculáveis, já normalizada (a function devolve objetos simples, não entidades). */
 export type LinkableSapInvoice = {
   DocEntry: number,
@@ -217,7 +224,7 @@ export function normalizeLinkedDocuments(data: unknown): LinkedDocument[] {
 
 /** "Desvincular NFs do SAP" só em modo SAP e com a carga já faturada (total ou parcialmente). */
 export function canUnlinkSapInvoices(status: string, sapMode: boolean): boolean {
-  return sapMode === true && (status === "Invoiced" || status === "PartiallyInvoiced");
+  return SAP_INVOICE_LINK_ENABLED && sapMode === true && (status === "Invoiced" || status === "PartiallyInvoiced");
 }
 
 const LINK_TYPE_TEXTS: Record<string, string> = {

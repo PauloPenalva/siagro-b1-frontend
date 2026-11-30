@@ -35,31 +35,48 @@
             visible="{= (${ui>/taxLocked} !== true || ${IsNfeReturn} !== true) &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" />
           <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
-            visible="{= ${ui>/taxLocked} === true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} === 'Normal' &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'TaxDocumentKind', targetType: 'any'} === 'Nfe' }"
-            enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'None' || ${path: 'NfeStatus', targetType: 'any'} === 'Rejected') }" />
+            visible="{ parts: [
+              { path: 'ui>/nfeFlow', targetType: 'any' },
+              { path: 'InvoiceType', targetType: 'any' },
+              { path: 'IsNfeReturn', targetType: 'any' },
+              { path: 'TaxDocumentKind', targetType: 'any' },
+              { path: 'SapDraftEntry', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isTransmitNfeVisible' }"
+            enabled="{ parts: [
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'SapDraftEntry', targetType: 'any' },
+              { path: 'SapDocEntry', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isNfeTransmittable' }" />
           <Button text="Emitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
             visible="{= ${ui>/taxLocked} === true &amp;&amp; (${IsNfeReturn} === true || ${path: 'InvoiceType', targetType: 'any'} === 'IcmsComplement') }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'None' || ${path: 'NfeStatus', targetType: 'any'} === 'Rejected') }" />
           <Button text="Consultar situação" icon="sap-icon://synchronize" press=".onConsultNfe"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' }" />
+            visible="{= ${ui>/sapMode} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized') }" />
+          <Button text="Atualizar situação" icon="sap-icon://synchronize" press=".onRefreshSapStatus"
+            visible="{= ${ui>/sapMode} === true &amp;&amp; ${path: 'SapDraftEntry', targetType: 'any'} !== null &amp;&amp; ${path: 'SapDraftEntry', targetType: 'any'} !== undefined &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
+          <!-- Ações de SEFAZ do STANDALONE: só com o modo conhecido e diferente de SAPB1 (sefazActionsAvailable em
+               NfeHelpers); em SAPB1 quem transmite à SEFAZ é o add-on do SAP. -->
           <Button text="Carta de Correção" icon="sap-icon://edit-outside" press=".onNfeCorrection"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
           <Button text="Concluir confirmação" type="Attention" press=".onCompleteNfeConfirmation"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' }" />
           <Button text="Concluir cancelamento" type="Attention" press=".onCompleteNfeCancellation"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
           <Button text="DANFE" icon="sap-icon://pdf-attachment" press=".onDanfe"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' || ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Authorized' || ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled') }" />
           <Button text="XML" icon="sap-icon://download" press=".onNfeXml"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' || ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Authorized' || ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled') }" />
           <Button text="Enviar e-mail" icon="sap-icon://email" press=".onSendNfeEmail"
             visible="{= ${ui>/standalone} === true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Authorized' || ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled') }" />
           <Button text="XML do cancelamento" icon="sap-icon://download" press=".onNfeCancellationXml"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' }" />
           <Button text="Inutilizar numeração" icon="sap-icon://locked" press=".onVoidNfeNumber"
-            visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Rejected' &amp;&amp; !!${path: 'TaxDocumentNumber', targetType: 'any'} }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Rejected' &amp;&amp; !!${path: 'TaxDocumentNumber', targetType: 'any'} }" />
           <Button text="XML da inutilização" icon="sap-icon://download" press=".onNfeVoidNumberXml"
-            visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Voided' &amp;&amp; ${path: 'NfeStatusCode', targetType: 'any'} === '102' }" />
+            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Voided' &amp;&amp; ${path: 'NfeStatusCode', targetType: 'any'} === '102' }" />
           <!-- NF-e de devolução: a venda autorizada (sem carga) gera a devolução própria, que é
                emitida pelo mesmo "Emitir NF-e". -->
           <Button text="Devolver" icon="sap-icon://undo" press=".onNfeReturn"
@@ -114,6 +131,13 @@
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
       </HBox>
+      <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
+        text="{ui>/sapLastError}" visible="{= !!${ui>/sapLastError} }" />
+      <!-- Pendência SAP (GAC-1226): o motivo diz qual é (cancelamento recusado, esboço sumido ou fechado fora do
+           Siagro, NF-e cancelada só no add-on, total divergente). targetType any: Boolean OData chega como texto. -->
+      <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
+        text="{SapCancelPendingReason}"
+        visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }" />
    	</uxap:headerContent> 
     
     <uxap:sections>

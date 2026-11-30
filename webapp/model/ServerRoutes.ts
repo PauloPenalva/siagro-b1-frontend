@@ -69,6 +69,8 @@ export default {
 
   // Regra de ativação da tributação da NF-e STANDALONE (Erp STANDALONE + filial que emite NF-e).
   taxCalculationIsActive: '/TaxCalculationIsActive(...)',
+  // A filial emite NF-e pelo fluxo do Siagro (STANDALONE: motor próprio; SAPB1: esboço + nota pela Service Layer)?
+  nfeIssuanceIsActive: '/NfeIssuanceIsActive(...)',
 
   // Espelhamento do cadastro de usuários do SAP (só responde quando Erp = SAPB1).
   usersSyncFromSap: '/UsersSyncFromSap(...)',
@@ -324,6 +326,9 @@ export default {
   // NF-e STANDALONE no documento de saída: emitir, consultar, concluir a confirmação, XML e DANFE.
   salesInvoicesIssueNfe: '/odata/SalesInvoicesIssueNfe',
   salesInvoicesConsultNfe: '/odata/SalesInvoicesConsultNfe',
+  // SAPB1: relê no SAP a situação da nota transmitida pelo add-on.
+  salesInvoicesRefreshSapStatus: '/odata/SalesInvoicesRefreshSapStatus',
+  salesInvoicesSapLastError: (key: string): string => `/odata/SalesInvoicesSapLastError(Key=${key})`,
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
   danfeReport: '/reports/Danfe',
@@ -487,6 +492,13 @@ export default {
 
   // NF-e STANDALONE (sub-projeto 2a).
   paymentConditions: '/odata/PaymentConditions',
+  // GAC-1226 (Parte B): FUNCTIONS de opções do SAP, lidas por fetch com envelope `{ value: [...] }`.
+  // paymentConditionOptions: `{ Code: texto (pode ser "0" ou NEGATIVO), Name }`, nos dois modos (só o SAPB1 usa).
+  // sapNfSequencesOfBranch e sapWarehouses (`(BranchCode='...')`): `{ Code: string, Name }`; só SAPB1 (400 em STANDALONE).
+  // As sequências da filial incluem as da empresa toda; o servidor só aceita gravar uma delas.
+  paymentConditionOptions: '/odata/PaymentConditionOptions',
+  sapNfSequencesOfBranch: '/odata/SapNfSequencesOfBranch',
+  sapWarehouses: '/odata/SapWarehouses',
   // Manifestação do destinatário (DF-e recebidos da SEFAZ).
   receivedDfes: '/odata/ReceivedDfes',
   receivedDfesSync: '/odata/ReceivedDfesSync',

@@ -1,4 +1,4 @@
-import { isValidPlate, normalizePlate } from "siagrob1/helpers/PlateHelpers";
+import { isValidPlate, normalizePlate, normalizeTrailerPlates } from "siagrob1/helpers/PlateHelpers";
 
 QUnit.module("PlateHelpers - placa do veículo (GAC-1190)");
 
@@ -26,4 +26,14 @@ QUnit.test("isValidPlate recusa a placa cortada do GAC-1190 e o que não é plac
 	assert.strictEqual(isValidPlate("ABC1DD3"), false);
 	assert.strictEqual(isValidPlate(""), false);
 	assert.strictEqual(isValidPlate(null), false);
+});
+
+QUnit.test("normalizeTrailerPlates normaliza cada placa e mantém a barra como separador", function (assert) {
+	assert.strictEqual(normalizeTrailerPlates(" aaa1b23 / ccc4d56 "), "AAA1B23/CCC4D56");
+	assert.strictEqual(normalizeTrailerPlates("aaa1b23"), "AAA1B23");
+	assert.strictEqual(normalizeTrailerPlates("aaa1b23//ccc4d56/"), "AAA1B23/CCC4D56");
+	assert.strictEqual(normalizeTrailerPlates("a b c"), "ABC");
+	assert.strictEqual(normalizeTrailerPlates(" / "), "");
+	assert.strictEqual(normalizeTrailerPlates(""), "");
+	assert.strictEqual(normalizeTrailerPlates(null), "");
 });
