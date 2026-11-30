@@ -17,7 +17,8 @@ import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import {
-  canTransmitNfe, cancelsThroughSefaz, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
+  canTransmitNfe, cancelsThroughSefaz, cancelsThroughSap, fiscalFilesAvailable, isCancelEnabled,
+  sapCancellationInProgress, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
   isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
 } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
@@ -26,7 +27,7 @@ import { NfeReturnRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeRetur
 import { IcmsComplementRow, complementRowsFrom, buildIcmsComplementPayload, canComplementIcms } from "siagrob1/helpers/SalesIcmsComplementHelpers";
 import { TAX_TOTALS_SELECT } from "siagrob1/helpers/InvoiceTaxTotalsHelpers";
 import { LINE_CHARGES_SELECT, summarizeInvoiceCharges } from "siagrob1/helpers/InvoiceChargeTotalsHelpers";
-import { openDanfeViewer, openNfeCorrectionViewer } from "siagrob1/dialogs/DanfeViewer";
+import { openDanfeViewer, openSapDanfeViewer, openNfeCorrectionViewer } from "siagrob1/dialogs/DanfeViewer";
 import { openNfeCorrectionDialog } from "siagrob1/dialogs/NfeCorrectionDialog";
 import { Button$PressEvent } from "sap/m/Button";
 import Control from "sap/ui/core/Control";
@@ -270,7 +271,23 @@ export default class Detail extends BaseController {
 
   /** DANFE num diálogo, com Baixar no rodapé (DanfeViewer). */
   async onDanfe() {
-    await openDanfeViewer(ServerRoutes.danfeReport, this.getView().getBindingContext() as Context);
+    const ctx = this.getView().getBindingContext() as Context;
+    // SAPB1: o PDF vem do add-on do SAP (GET); STANDALONE segue gerando pelo Reports.
+    if ((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true) {
+      await openSapDanfeViewer(ServerRoutes.salesInvoicesSapDanfe, ctx);
+      return;
+    }
+    await openDanfeViewer(ServerRoutes.danfeReport, ctx);
+  }
+
+  /** Formatter do DANFE/XML: regra em `fiscalFilesAvailable`. */
+  areFiscalFilesAvailable(nfeStatus: string, sapDocEntry: number, sapMode?: boolean): boolean {
+    return fiscalFilesAvailable({ NfeStatus: nfeStatus, SapDocEntry: sapDocEntry }, sapMode);
+  }
+
+  /** Formatter do "Cancelar": regra em `isCancelEnabled`. */
+  isCancelAvailable(invoiceStatus: string, nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): boolean {
+    return isCancelEnabled(invoiceStatus, nfeStatus, nfeStatusReason, sapMode);
   }
 
   async onNfeXml() {
@@ -605,6 +622,28 @@ export default class Detail extends BaseController {
       InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
       SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
     }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
+      const justification = await openNfeCancelDialog(this.getView());
+      if (justification !== null) {
+        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
+      }
+      return;
+    }
+
+    // SAPB1: o cancelamento da NF-e vai pelo TaxPlus. Com um pedido já aberto o servidor só o continua e ignora a
+    // justificativa, então não se pergunta de novo.
+    const sapMode = (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
+    const nfeStatusReason = ctx.getProperty("NfeStatusReason") as string;
+    if (cancelsThroughSap({
+      NfeStatus: ctx.getProperty("NfeStatus") as string,
+      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
+      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
+      SapDocEntry: ctx.getProperty("SapDocEntry") as number,
+      NfeStatusReason: nfeStatusReason,
+    }, sapMode)) {
+      if (sapCancellationInProgress(nfeStatusReason)) {
+        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
+        return;
+      }
       const justification = await openNfeCancelDialog(this.getView());
       if (justification !== null) {
         await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });

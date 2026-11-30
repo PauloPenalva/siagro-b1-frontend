@@ -331,6 +331,7 @@ export default {
   salesInvoicesSapLastError: (key: string): string => `/odata/SalesInvoicesSapLastError(Key=${key})`,
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
+  salesInvoicesSapDanfe: '/odata/SalesInvoicesSapDanfe',
   danfeReport: '/reports/Danfe',
   // NF-e de devolução: "Devolver" cria a devolução própria (bindContext); os itens devolvíveis vêm por fetch.
   salesInvoicesCreateNfeReturn: '/SalesInvoicesCreateNfeReturn(...)',
