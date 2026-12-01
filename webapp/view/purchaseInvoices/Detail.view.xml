@@ -70,8 +70,8 @@
            documento (SapPendingReason), que vale no Pendente e no Confirmado. Regras em sapPurchaseErrorText e
            sapPurchasePendingWarning; no STANDALONE as duas ficam escondidas. -->
       <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
-        text="{ parts: [ { path: 'ui>/sapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapErrorText' }"
-        visible="{ parts: [ { path: 'ui>/sapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapErrorVisible' }" />
+        text="{ parts: [ { path: 'ui>/purchaseSapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapErrorText' }"
+        visible="{ parts: [ { path: 'ui>/purchaseSapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapErrorVisible' }" />
       <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
         text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
         visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />

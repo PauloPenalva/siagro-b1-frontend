@@ -114,7 +114,7 @@ export default class Detail extends BaseController {
     uiModel.setProperty("/cteFreightCount", 0);
     uiModel.setProperty("/cteIcmsWarning", "");
     // Erro do SAP do documento anterior não pode aparecer neste (SAPB1, GAC-1226).
-    uiModel.setProperty("/sapLastError", "");
+    uiModel.setProperty("/purchaseSapLastError", "");
     this.resetStorageReturn();
     uiModel.setProperty("/counterNote", { ...NO_LINK });
     uiModel.setProperty("/producerInvoice", { ...NO_LINK });
@@ -595,7 +595,7 @@ export default class Detail extends BaseController {
   private async refreshSapLastError(ctx: Context, doc: PurchaseSapFields): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
     if (!ctx || !doc || !isSapTrackedPurchase(doc, this.readSapMode())) {
-      uiModel.setProperty("/sapLastError", "");
+      uiModel.setProperty("/purchaseSapLastError", "");
       return;
     }
 
@@ -608,7 +608,7 @@ export default class Detail extends BaseController {
     }
     // O usuário pode ter trocado de documento enquanto a resposta vinha.
     if (this.getView().getBindingContext() === ctx) {
-      uiModel.setProperty("/sapLastError", error);
+      uiModel.setProperty("/purchaseSapLastError", error);
     }
   }
 
@@ -678,11 +678,8 @@ export default class Detail extends BaseController {
         MessageToast.show(message.text);
       }
     } finally {
-      try {
-        await ctx.requestRefresh();
-      } catch {
-        // a releitura falhar não pode deixar a tela ocupada
-      }
+      // Também na recusa (400): o documento e as duas faixas são relidos.
+      await this.requestRefreshQuietly(ctx);
       void this.refreshDetailNfe(false);
       this.setBusy(false);
     }
@@ -952,7 +949,7 @@ export default class Detail extends BaseController {
       return;
     }
 
-    // SAPB1, documento acompanhado: a pergunta avisa que a nota será lançada no SAP; o número vem do documento relido.
+    // SAPB1, documento acompanhado: a pergunta avisa (condicional) do lançamento no SAP; o número vem do documento relido.
     const sapMode = this.readSapMode();
     if (!await confirmDialog(purchaseConfirmQuestion(this.sapFieldsOf(ctx), sapMode), "Confirmar documento")) {
       return;
@@ -1018,7 +1015,9 @@ export default class Detail extends BaseController {
    * bloco da NF-e dependem dele —, como já faz o runNfeAction.
    *
    * `messageOf` roda depois da releitura: a mensagem do Confirmar diz o número da nota que o SAP deu (GAC-1226). Na
-   * falha o servidor já mostrou a mensagem (handler global do OData, como sempre) e a faixa de erro do SAP é relida.
+   * falha o servidor já mostrou a mensagem (handler global do OData, como sempre); o documento e a faixa de erro do
+   * SAP são relidos assim mesmo: o servidor pode ter gravado o aviso (`SapPendingReason`) justamente nesse caso (nota
+   * cancelada no SAP e gravação do Siagro falhou), e sem a releitura a faixa de aviso só apareceria recarregando.
    */
   private async invokeAction(path: string, ctx: Context, messageOf: () => string) {
     const action = (ctx.getModel() as ODataModel).bindContext(path);
@@ -1029,19 +1028,25 @@ export default class Detail extends BaseController {
       try {
         await action.invoke();
       } catch (error) {
+        await this.requestRefreshQuietly(ctx);
         void this.refreshSapLastError(ctx, this.sapFieldsOf(ctx));
         throw error;
       }
 
-      try {
-        await ctx.requestRefresh();
-      } catch {
-        // a releitura falhar não pode deixar a tela ocupada
-      }
+      await this.requestRefreshQuietly(ctx);
       MessageToast.show(messageOf());
       void this.refreshDetailNfe(false);
     } finally {
       this.setBusy(false);
+    }
+  }
+
+  /** Relê o documento; a releitura falhar não pode deixar a tela ocupada nem esconder o erro original. */
+  private async requestRefreshQuietly(ctx: Context): Promise<void> {
+    try {
+      await ctx.requestRefresh();
+    } catch {
+      // segue com o que já está na tela
     }
   }
 

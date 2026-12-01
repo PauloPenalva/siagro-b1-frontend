@@ -473,11 +473,11 @@ export abstract class BaseController extends CommonController {
     try {
       await this.loadErpMode();
     } catch {
-      // Sem resposta: sem a coluna e sem nada do SAP (modo desconhecido); a próxima chamada tenta de novo.
+      // Sem resposta: sem a coluna; a próxima chamada tenta de novo. `/sapMode` fica como está: o `ui` é do
+      // componente e outras telas (venda) gravam nele de propósito.
       if (isCurrent()) {
         uiModel.setProperty("/storageDepositMode", false);
         uiModel.setProperty("/standalone", false);
-        uiModel.setProperty("/sapMode", undefined);
       }
       return;
     }

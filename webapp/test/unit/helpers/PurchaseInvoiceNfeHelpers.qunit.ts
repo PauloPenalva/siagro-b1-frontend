@@ -328,10 +328,13 @@ QUnit.test("acompanhado só em SAPB1 com terceiro, Normal e NF-e", function (ass
 	}
 });
 
-QUnit.test("nota no SAP: só no acompanhado com a nota gravada", function (assert) {
+QUnit.test("nota no SAP: só no acompanhado Confirmado com a nota gravada", function (assert) {
 	assert.strictEqual(hasSapPurchaseNote(booked, true), true);
 	assert.strictEqual(hasSapPurchaseNote(tracked, true), false, "pendente sem nota");
 	assert.strictEqual(hasSapPurchaseNote({ ...booked, SapDocEntry: null }, true), false, "DocEntry nulo");
+	assert.strictEqual(hasSapPurchaseNote({ ...booked, InvoiceStatus: "Pending" }, true), false,
+		"Pendente com SapDocEntry: o servidor não cancela nada no SAP");
+	assert.strictEqual(hasSapPurchaseNote({ ...booked, InvoiceStatus: "Cancelled" }, true), false, "cancelado");
 	for (const c of outOfScope) {
 		assert.strictEqual(hasSapPurchaseNote(c.doc, c.sapMode), false, c.name);
 	}
@@ -341,6 +344,8 @@ QUnit.test("texto do cabeçalho: \"Nota no SAP: 139120\" ou vazio", function (as
 	assert.strictEqual(sapPurchaseNoteText(booked, true), "Nota no SAP: 139120");
 	assert.strictEqual(sapPurchaseNoteText(tracked, true), "", "pendente sem nota");
 	assert.strictEqual(sapPurchaseNoteText({ ...booked, SapDocNum: null }, true), "", "sem número");
+	assert.strictEqual(sapPurchaseNoteText({ ...booked, InvoiceStatus: "Pending" }, true), "Nota no SAP: 139120",
+		"o cabeçalho mostra a nota gravada em qualquer situação");
 	for (const c of outOfScope) {
 		assert.strictEqual(sapPurchaseNoteText(c.doc, c.sapMode), "", c.name);
 	}
@@ -374,8 +379,9 @@ QUnit.test("faixa de erro do SAP só em SAPB1", function (assert) {
 });
 
 QUnit.test("pergunta do Confirmar", function (assert) {
+	// A tela não sabe se a filial lança pelo Siagro: a pergunta fica condicional.
 	assert.strictEqual(purchaseConfirmQuestion(tracked, true),
-		"Confirmar este documento de entrada ? A nota de entrada será lançada no SAP.");
+		"Confirmar o documento? Se a filial lança pelo Siagro, a nota de entrada será lançada no SAP.");
 	for (const c of outOfScope) {
 		assert.strictEqual(purchaseConfirmQuestion({ ...c.doc, InvoiceStatus: "Pending" }, c.sapMode),
 			"Confirmar este documento de entrada ?", c.name);

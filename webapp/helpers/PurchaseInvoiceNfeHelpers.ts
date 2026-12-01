@@ -266,14 +266,19 @@ export function isSapTrackedPurchase(doc: PurchaseSapFields, sapMode?: boolean):
 		doc?.TaxDocumentKind === "Nfe";
 }
 
-/** O documento acompanhado tem a nota de entrada gravada (`SapDocEntry`): o Estornar/Cancelar a cancela no SAP. */
+/**
+ * O Estornar/Cancelar cancela a nota no SAP: documento acompanhado, Confirmado e com `SapDocEntry` (o servidor só
+ * cancela nesse caso; um Pendente com DocEntry não toca o SAP).
+ */
 export function hasSapPurchaseNote(doc: PurchaseSapFields, sapMode?: boolean): boolean {
-	return isSapTrackedPurchase(doc, sapMode) && present(doc.SapDocEntry);
+	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus === "Confirmed" && present(doc.SapDocEntry);
 }
 
 /** Cabeçalho: "Nota no SAP: 139120"; vazio sem nota ou fora do acompanhado. */
 export function sapPurchaseNoteText(doc: PurchaseSapFields, sapMode?: boolean): string {
-	return hasSapPurchaseNote(doc, sapMode) && present(doc.SapDocNum) ? `Nota no SAP: ${doc.SapDocNum}` : "";
+	// Sem filtro de situação: o cabeçalho mostra a nota gravada, seja qual for a situação do documento.
+	return isSapTrackedPurchase(doc, sapMode) && present(doc.SapDocEntry) && present(doc.SapDocNum)
+		? `Nota no SAP: ${doc.SapDocNum}` : "";
 }
 
 /** "Atualizar situação": acompanhado e não cancelado (Pendente adota a nota existente; Confirmado confere a nota). */
@@ -286,15 +291,18 @@ export function sapPurchasePendingWarning(doc: PurchaseSapFields, sapMode?: bool
 	return sapMode === true ? (doc?.SapPendingReason ?? "") : "";
 }
 
-/** Faixa de erro: o último erro do SAP (`ui>/sapLastError`) só em SAPB1; vazio no STANDALONE ou modo desconhecido. */
+/**
+ * Faixa de erro: o último erro do SAP só em SAPB1; vazio no STANDALONE ou modo desconhecido. Mora em
+ * `ui>/purchaseSapLastError`, só desta tela: o `ui` é do componente e a venda usa `/sapLastError`.
+ */
 export function sapPurchaseErrorText(lastError: string, sapMode?: boolean): string {
 	return sapMode === true ? (lastError ?? "") : "";
 }
 
-/** Pergunta do Confirmar: o acompanhado avisa que a nota será lançada no SAP. */
+/** Pergunta do Confirmar: no acompanhado, condicional (a filial ligada só o servidor sabe). */
 export function purchaseConfirmQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
 	return isSapTrackedPurchase(doc, sapMode)
-		? "Confirmar este documento de entrada ? A nota de entrada será lançada no SAP."
+		? "Confirmar o documento? Se a filial lança pelo Siagro, a nota de entrada será lançada no SAP."
 		: "Confirmar este documento de entrada ?";
 }
 
