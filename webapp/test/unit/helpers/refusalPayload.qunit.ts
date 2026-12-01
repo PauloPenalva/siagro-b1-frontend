@@ -1,6 +1,6 @@
 import {
 	destinationFromIndex, destinationParameters, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
-	refusalReturnsPendingNote,
+	refusalReturnsPendingNote, refusalConfirmText,
 } from "siagrob1/helpers/refusalPayload";
 
 QUnit.module("refusalPayload - destino e validação da recusa de carga");
@@ -63,7 +63,7 @@ QUnit.test("confirmação da quebra: texto base sem NF-e; com NF-e a quebra é l
 	assert.strictEqual(transitLossConfirmText(false), base);
 	assert.strictEqual(
 		transitLossConfirmText(true),
-		base + " As devoluções são confirmadas agora e a nota fiscal de cada uma fica pendente.");
+		base + " As devoluções são confirmadas agora.", "A-M6: não promete nota pendente (pode ser documento Outro)");
 });
 
 QUnit.test("mensagem de sucesso: recusa concluída com devoluções de nota pendente x destino", function (assert) {
@@ -81,4 +81,15 @@ QUnit.test("resposta da recusa: só a RefusalKey (camelCase ou PascalCase) indic
 	assert.strictEqual(refusalReturnsPendingNote({ refusalKey: null }), false, "recusa de documentos sem nota acompanhada");
 	assert.strictEqual(refusalReturnsPendingNote({ key: key } as { refusalKey?: string }), false, "chave da carga não conta");
 	assert.strictEqual(refusalReturnsPendingNote(undefined), false);
+});
+
+QUnit.test("A-M6: confirmação da recusa na filial com NF-e é neutra quanto à nota", function (assert) {
+	const withNfe = refusalConfirmText("Rebilling", true);
+	assert.strictEqual(withNfe, "Confirma a recusa? As devoluções serão criadas e confirmadas agora.");
+	assert.strictEqual(refusalConfirmText("Warehouse", true), withNfe);
+	assert.notOk(withNfe.includes("pendente"));
+	assert.strictEqual(refusalConfirmText("Transshipment", false),
+		"Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado.");
+	assert.strictEqual(refusalConfirmText("Warehouse", false), "Confirma a recusa, devolvendo a mercadoria ao armazém informado ?");
+	assert.strictEqual(refusalConfirmText("Rebilling", false), "Confirma a recusa ? A carga voltará a ficar disponível para faturamento.");
 });

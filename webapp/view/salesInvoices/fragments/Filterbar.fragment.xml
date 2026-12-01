@@ -98,6 +98,8 @@
               <core:ListItem key="Denied" text="Denegada"/>
               <core:ListItem key="Cancelled" text="Cancelada"/>
               <core:ListItem key="Voided" text="Inutilizada"/>
+              <core:ListItem key="ReturnNotePending" text="Nota pendente"/>
+              <core:ListItem key="ReturnNoteInformed" text="Nota do cliente informada"/>
             </Select>
         </fb:control>
       </fb:FilterGroupItem>

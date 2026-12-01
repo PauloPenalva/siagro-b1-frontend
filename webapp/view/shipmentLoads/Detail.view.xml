@@ -809,7 +809,10 @@
 										</t:template>
 									</t:Column>
 									<t:Column label="Nota / Série" width="10rem">
-										<t:template><Text text="{TaxDocumentNumber} / {TaxDocumentSeries}" wrapping="false"/></t:template>
+										<t:template><Text text="{ parts: [
+											{ path: 'TaxDocumentNumber', targetType: 'any' },
+											{ path: 'TaxDocumentSeries', targetType: 'any' }
+										], formatter: '.formatter.formatTaxDocumentNumberSeries' }" wrapping="false"/></t:template>
 									</t:Column>
 								</t:columns>
 							</t:Table>

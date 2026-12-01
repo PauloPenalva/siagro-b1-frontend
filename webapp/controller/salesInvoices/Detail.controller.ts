@@ -21,7 +21,8 @@ import {
   canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
   isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
   isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument, canRemoveSalesReturnTaxDocument,
-  canCompleteNfeConfirmation, salesReturnTaxDocumentState, accessKeyCounterText, normalizeAccessKeyInput,
+  canCompleteNfeConfirmation, salesReturnTaxDocumentLabel, accessKeyCounterText, normalizeAccessKeyInput,
+  isSalesInvoiceReverseVisible,
   numberAndSeriesFromAccessKey,
   isReturnTaxDocumentFormComplete, SalesReturnTaxDocumentFields,
 } from "siagrob1/helpers/NfeHelpers";
@@ -158,11 +159,20 @@ export default class Detail extends BaseController {
     };
   }
 
-  /** Selo da situação da nota no cabeçalho: só na devolução acompanhada pela nota (GAC-1226). */
+  /**
+   * Selo da situação da nota no cabeçalho: só na devolução acompanhada pela nota que tem rótulo (a ainda Pendente não
+   * tem — revisão final A-M6/N5).
+   */
   isSalesReturnTaxDocumentTracked(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
     issuedByThirdParty: boolean): boolean {
-    return salesReturnTaxDocumentState(Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty))
-      !== "NotTracked";
+    return salesReturnTaxDocumentLabel(Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty)) !== "";
+  }
+
+  /** "Estornar" visível: regra em `isSalesInvoiceReverseVisible` (teste no navegador N2). */
+  isReverseVisible(isNfeReturn: boolean, shipmentLoadRefusalKey: string, shipmentLoadKey: string): boolean {
+    return isSalesInvoiceReverseVisible({
+      IsNfeReturn: isNfeReturn, ShipmentLoadRefusalKey: shipmentLoadRefusalKey, ShipmentLoadKey: shipmentLoadKey,
+    });
   }
 
   /** "Transmitir NF-e" da devolução confirmada com nota pendente: regra em `canTransmitSalesReturnNfe`. */
@@ -741,7 +751,7 @@ export default class Detail extends BaseController {
   /** "Remover nota informada" (STANDALONE): a devolução volta a "Nota pendente". */
   async onRemoveReturnTaxDocument() {
     const ctx = this.getView().getBindingContext() as Context;
-    if (!ctx || !(await confirmDialog("Remover a nota do cliente informada nesta devolução ?", "Remover nota informada"))) {
+    if (!ctx || !(await confirmDialog("Remover a nota do cliente informada nesta devolução?", "Remover nota informada"))) {
       return;
     }
 

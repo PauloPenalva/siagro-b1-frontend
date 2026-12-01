@@ -609,3 +609,103 @@ export function isReturnTaxDocumentFormComplete(form: ReturnTaxDocumentForm): bo
 export function fiscalComplementUsageFilter(sapMode: boolean): string {
   return sapMode === true ? undefined : "Direction eq 'Outgoing'";
 }
+
+/* ------------------------------------------------------------------ */
+/* Revisão final da devolução de venda (GAC-1226)                       */
+/* ------------------------------------------------------------------ */
+
+const NFE_STATUS_TEXT: Record<string, string> = {
+  Processing: "Em processamento", Authorized: "Autorizada", Rejected: "Rejeitada", Denied: "Denegada",
+  Cancelled: "Cancelada", Voided: "Inutilizada",
+};
+
+const NFE_STATUS_STATE: Record<string, "None" | "Warning" | "Success" | "Error"> = {
+  Processing: "Warning", Authorized: "Success", Rejected: "Error", Denied: "Error", Cancelled: "Error", Voided: "None",
+};
+
+/** Texto da situação da NF-e (vazio sem NF-e). É o de `formatter.formatNfeStatus`. */
+export function nfeStatusText(nfeStatus: string): string {
+  return NFE_STATUS_TEXT[nfeStatus] ?? "";
+}
+
+/** Cor (ObjectStatus) da situação da NF-e. É a de `formatter.stateNfeStatus`. */
+export function nfeStatusState(nfeStatus: string): "None" | "Warning" | "Success" | "Error" {
+  return NFE_STATUS_STATE[nfeStatus] ?? "None";
+}
+
+/** NF-e própria que não volta mais (denegada, cancelada, inutilizada): a tela mostra a situação dela, não a nota. */
+function isFinalOwnNfe(nfeStatus: string): boolean {
+  return nfeStatus === "Denied" || nfeStatus === "Cancelled" || nfeStatus === "Voided";
+}
+
+/**
+ * Rótulo da nota da devolução acompanhada nas telas (revisão final A-M6/N5). "Nota pendente" só na devolução
+ * Confirmada — a ainda Pendente (antes da confirmação ou depois de um estorno) não tem rótulo de nota, salvo a NF-e
+ * rejeitada, que aparece como tal. NF-e própria cancelada, inutilizada ou denegada: a situação real da NF-e. Vazio
+ * fora da devolução acompanhada.
+ */
+export function salesReturnTaxDocumentLabel(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): string {
+  const state = salesReturnTaxDocumentState(doc);
+  if (state === "NotTracked") {
+    return "";
+  }
+  if (isFinalOwnNfe(doc.NfeStatus)) {
+    return nfeStatusText(doc.NfeStatus);
+  }
+  if ((state === "Pending" || state === "Rejected") && doc.InvoiceStatus !== "Confirmed") {
+    return nfeStatusText(doc.NfeStatus);
+  }
+  return salesReturnTaxDocumentText(state, sapMode);
+}
+
+/** Cor do rótulo acima, pela mesma regra. */
+export function salesReturnTaxDocumentLabelState(doc: SalesReturnTaxDocumentFields): "None" | "Warning" | "Success" | "Error" {
+  const state = salesReturnTaxDocumentState(doc);
+  if (state === "NotTracked") {
+    return "None";
+  }
+  if (isFinalOwnNfe(doc.NfeStatus)
+    || ((state === "Pending" || state === "Rejected") && doc.InvoiceStatus !== "Confirmed")) {
+    return nfeStatusState(doc.NfeStatus);
+  }
+  return salesReturnTaxDocumentStatusState(state);
+}
+
+/**
+ * "Estornar" visível (teste no navegador N2): a devolução marcada para nota que pertence a uma recusa de carga não
+ * estorna (o servidor recusa; a saída é Cancelar). A do "Devolver", sem carga, estorna como sempre.
+ */
+export function isSalesInvoiceReverseVisible(
+  doc: { IsNfeReturn?: boolean; ShipmentLoadRefusalKey?: string; ShipmentLoadKey?: string }
+): boolean {
+  return !(doc?.IsNfeReturn === true && (doc.ShipmentLoadRefusalKey != null || doc.ShipmentLoadKey != null));
+}
+
+/**
+ * $filter da "Situação NF-e" da lista de documentos de saída (teste no navegador N3). Situações da NF-e: filtro estático
+ * do enum (string crua — o UI5 não monta literal de enum). As duas da devolução acompanhada pelos campos reais: nota
+ * pendente (= `IsPending` do servidor, sem a rejeitada/denegada de fora) e nota do cliente informada. Vazio = sem filtro.
+ */
+export function salesInvoiceNfeStatusFilter(key: string): string {
+  switch (key) {
+    case "":
+    case undefined:
+    case null:
+      return null;
+    case "ReturnNotePending":
+      return "(IsNfeReturn eq true and InvoiceStatus eq 'Confirmed' and TaxDocumentIssuedByThirdParty eq false"
+        + " and NfeStatus ne 'Authorized' and NfeStatus ne 'Processing')";
+    case "ReturnNoteInformed":
+      return "TaxDocumentIssuedByThirdParty eq true";
+    default:
+      return `NfeStatus eq '${String(key).replace(/'/g, "''")}'`;
+  }
+}
+
+/** "Nota / Série" da grade de devoluções da carga (N5): vazio sem nota, só o número sem série. */
+export function taxDocumentNumberSeriesText(number: string, series: string): string {
+  if (!number) {
+    return "";
+  }
+  return series ? `${number} / ${series}` : number;
+}

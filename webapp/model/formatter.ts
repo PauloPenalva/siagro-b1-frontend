@@ -1,5 +1,6 @@
 import {
-  nfeProcessingText, salesReturnTaxDocumentState, salesReturnTaxDocumentStatusState, salesReturnTaxDocumentText,
+  nfeProcessingText, salesReturnTaxDocumentState, nfeStatusText, nfeStatusState, salesReturnTaxDocumentLabel,
+  salesReturnTaxDocumentLabelState, taxDocumentNumberSeriesText,
 } from "siagrob1/helpers/NfeHelpers";
 import { licenseState, trailersText, truckBodyTypeText, truckKindText, truckWheelTypeText } from "siagrob1/helpers/TransportHelpers";
 import {
@@ -1152,18 +1153,7 @@ const formatter = {
   },
 
   /** Situação da NF-e STANDALONE. "None" (nunca emitida) fica em branco. */
-  formatNfeStatus: (value: string): string => {
-    const m = new Map<string, string>([
-      ["Processing", "Em processamento"],
-      ["Authorized", "Autorizada"],
-      ["Rejected", "Rejeitada"],
-      ["Denied", "Denegada"],
-      ["Cancelled", "Cancelada"],
-      ["Voided", "Inutilizada"],
-    ]);
-
-    return m.get(value) ?? "";
-  },
+  formatNfeStatus: (value: string): string => nfeStatusText(value),
 
   /** Situação da NF-e conforme o modo: no SAPB1 "em processamento" é a espera pelo add-on do SAP. */
   formatNfeStatusForMode: (value: string, sapMode: boolean): string => {
@@ -1180,7 +1170,12 @@ const formatter = {
     const state = salesReturnTaxDocumentState({
       NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
     });
-    return state === "NotTracked" ? formatter.formatNfeStatus(nfeStatus) : salesReturnTaxDocumentText(state, sapMode);
+    return state === "NotTracked"
+      ? formatter.formatNfeStatus(nfeStatus)
+      : salesReturnTaxDocumentLabel({
+        NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus,
+        TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+      }, sapMode);
   },
 
   /** Cor da coluna acima, pela mesma regra. */
@@ -1189,36 +1184,36 @@ const formatter = {
     const state = salesReturnTaxDocumentState({
       NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
     });
-    return state === "NotTracked" ? formatter.stateNfeStatus(nfeStatus) : salesReturnTaxDocumentStatusState(state);
+    return state === "NotTracked"
+      ? formatter.stateNfeStatus(nfeStatus)
+      : salesReturnTaxDocumentLabelState({
+        NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus,
+        TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+      });
   },
 
-  /** Situação da nota da devolução (vazio quando o documento não é devolução acompanhada pela nota). */
+  /**
+   * Situação da nota da devolução (vazio quando o documento não é devolução acompanhada pela nota, e na devolução ainda
+   * Pendente — revisão final A-M6): regra em `salesReturnTaxDocumentLabel`.
+   */
   formatSalesReturnTaxDocument: (isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
     issuedByThirdParty: boolean, sapMode?: boolean): string => {
-    return salesReturnTaxDocumentText(salesReturnTaxDocumentState({
+    return salesReturnTaxDocumentLabel({
       IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
-    }), sapMode);
+    }, sapMode);
   },
 
   stateSalesReturnTaxDocument: (isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
     issuedByThirdParty: boolean): string => {
-    return salesReturnTaxDocumentStatusState(salesReturnTaxDocumentState({
+    return salesReturnTaxDocumentLabelState({
       IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
-    }));
+    });
   },
 
-  stateNfeStatus: (value: string): string => {
-    const m = new Map<string, string>([
-      ["Processing", "Warning"],
-      ["Authorized", "Success"],
-      ["Rejected", "Error"],
-      ["Denied", "Error"],
-      ["Cancelled", "Error"],
-      ["Voided", "None"],
-    ]);
+  /** "Nota / Série" (vazio sem nota; teste no navegador N5). */
+  formatTaxDocumentNumberSeries: (number: string, series: string): string => taxDocumentNumberSeriesText(number, series),
 
-    return m.get(value) ?? "None";
-  },
+  stateNfeStatus: (value: string): string => nfeStatusState(value),
 
   stateSalesInvoiceStatus: (value: string) => {
     const m = new Map<string, string>();

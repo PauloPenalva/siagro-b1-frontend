@@ -25,7 +25,7 @@ import { SAP_INVOICE_LINK_ENABLED, canUnlinkSapInvoices, formatMoney, linkTypeTe
 import { sendJson, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   destinationParameters, RefusalSuccessKind, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
-  refusalReturnsPendingNote,
+  refusalReturnsPendingNote, refusalConfirmText,
 } from "siagrob1/helpers/refusalPayload";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -1115,8 +1115,6 @@ export default class Detail extends BaseController {
       }
 
       const params = destinationParameters(form);
-      const toWarehouse = params.Destination === "Warehouse";
-      const toTransshipment = params.Destination === "Transshipment";
       const toTransitLoss = params.Destination === "TransitLoss";
 
       // Na filial que emite NF-e pelo Siagro as devoluções nascem marcadas para nota: a recusa conclui na hora, com
@@ -1128,14 +1126,7 @@ export default class Detail extends BaseController {
 
       const confirmed = toTransitLoss
         ? await this.confirmTransitLoss(withNfe)
-        : await DialogHelper.confirmDialog(
-        withNfe
-          ? "Confirma a recusa ? As devoluções serão criadas e confirmadas agora; a nota fiscal de cada uma fica pendente (transmita a NF-e ou informe a nota do cliente na devolução)."
-          : toTransshipment
-          ? "Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado."
-          : toWarehouse
-            ? "Confirma a recusa, devolvendo a mercadoria ao armazém informado ?"
-            : "Confirma a recusa ? A carga voltará a ficar disponível para faturamento.");
+        : await DialogHelper.confirmDialog(refusalConfirmText(params.Destination, withNfe));
 
       if (!confirmed) return;
 

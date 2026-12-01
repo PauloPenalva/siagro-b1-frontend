@@ -14,7 +14,7 @@ import { Input$LiveChangeEvent } from "sap/m/Input";
 import Fragment from "sap/ui/core/Fragment";
 import {
   isEmittedNfeStatus, isIssuedBySiagroInSap, isLinkedToSapInvoice, isManualTaxDocumentBlocked, cancelsThroughSefaz,
-  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome,
+  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome, salesInvoiceNfeStatusFilter,
 } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
@@ -174,8 +174,11 @@ export default class Main extends BaseController {
       // formatar enum: estoura "Unsupported type: SIAGROB1.SalesInvoiceType" num diálogo, com a
       // lista sem filtrar nada. Cair no `else` seria pior ainda — `contains(InvoiceType,'Return')`
       // é recusado pelo backend.
-      if (filterKey == "InvoiceType" || filterKey == "NfeStatus"
-        || filterKey == "TaxDocumentKind") {
+      if (filterKey == "NfeStatus") {
+        // Situação da NF-e ou as duas da devolução acompanhada (nota pendente / informada): regra no helper.
+        const nfeFilter = salesInvoiceNfeStatusFilter(value);
+        if (nfeFilter) filters.push(nfeFilter);
+      } else if (filterKey == "InvoiceType" || filterKey == "TaxDocumentKind") {
         filters.push(`${filterKey} eq '${esc(value)}'`)
       } else if (filterKey == "DateFrom") {
         filters.push(`InvoiceDate ge ${value}`)

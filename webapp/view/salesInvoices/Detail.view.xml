@@ -139,7 +139,13 @@
               { path: 'TaxDocumentKind', targetType: 'any' },
               { path: 'ui>/taxLocked' }
             ], formatter: '.isIcmsComplementAvailable' }" />
-          <Button text="Estornar" enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' }" type="Critical" press=".onReverse"/>
+          <Button text="Estornar"
+                  visible="{ parts: [
+                    { path: 'IsNfeReturn', targetType: 'any' },
+                    { path: 'ShipmentLoadRefusalKey', targetType: 'any' },
+                    { path: 'ShipmentLoadKey', targetType: 'any' }
+                  ], formatter: '.isReverseVisible' }"
+                  enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' }" type="Critical" press=".onReverse"/>
           <!-- Cancelar: o caminho (SEFAZ, TaxPlus com ou sem justificativa, comum) é decidido no controller por
                salesInvoiceCancelRoute; IsNfeReturn e TaxDocumentIssuedByThirdParty vêm dos botões da nota acima. -->
           <Button text="Cancelar" enabled="{ parts: [
