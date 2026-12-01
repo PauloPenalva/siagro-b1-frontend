@@ -11,7 +11,7 @@ import FilterOperator from "sap/ui/model/FilterOperator";
 import { Input$ValueHelpRequestEvent } from "sap/m/Input";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import CommonController from "siagrob1/controller/common/CommonController";
-import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, mustFallBackToNormal, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
+import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, mustFallBackToNormal, purchaseUsageDirectionFilter, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { PurchasePurpose, summarizeInvoiceTaxes, TaxLine, Withholdings } from "siagrob1/helpers/InvoiceTaxTotalsHelpers";
 import { formatAmount, lineFunrural, purchaseChargeLineOf, summarizeInvoiceCharges } from "siagrob1/helpers/InvoiceChargeTotalsHelpers";
 import {
@@ -463,8 +463,10 @@ export abstract class BaseController extends CommonController {
   /** Lê o modo do ERP uma vez (cache de módulo): STANDALONE e SAPB1 saem da mesma resposta. Falha = continua sem ler. */
   private async loadErpMode(): Promise<void> {
     if (isStandaloneErp === undefined) {
-      const erp = (await this.getSystemInfo())?.erp?.trim().toUpperCase();
-      isStandaloneErp = erp === "STANDALONE";
+      const erp = (await this.getSystemInfo())?.erp;
+      // STANDALONE com a comparação de sempre destas telas (nada muda nele).
+      isStandaloneErp = erp?.trim().toUpperCase() === "STANDALONE";
+      // SAPB1 com a MESMA comparação do `refreshStandaloneFlag` comum (venda): `ui>/sapMode` não diverge entre telas.
       isSapErp = erp === "SAPB1";
     }
   }
@@ -602,14 +604,18 @@ export abstract class BaseController extends CommonController {
    * Natureza da LINHA da entrada que calcula tributos (própria e terceiro Normal): só naturezas de Entrada ativas ($filter estático do enum). O Input
    * mostra o nome (`UsageName`) e quem vale para o servidor é o `UsageCode`; os tributos aparecem depois de
    * salvar (o cálculo é do servidor). setProperty sem await: o grupo é diferido.
+   *
+   * Em SAPB1 (tipo acompanhado, GAC-1226) as naturezas vêm do OUSG pela mesma entidade `Usages`, sem filtro de direção
+   * (regra em purchaseUsageDirectionFilter). O nome vai para `UsageName` pelo binding de duas vias do Input.
    */
   async openPurchaseUsageValueHelp(ev: Input$ValueHelpRequestEvent) {
     const oInput = ev.getSource();
     const oTarget = oInput.getBindingContext() as Context;
+    const sapMode = (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
 
     const oSelected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
-      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, "Direction eq 'Incoming'");
+      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, purchaseUsageDirectionFilter(sapMode));
 
     if (!oSelected) {
       return;

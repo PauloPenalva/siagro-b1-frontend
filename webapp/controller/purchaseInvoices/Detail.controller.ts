@@ -29,9 +29,10 @@ import { ReturnableRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeRetu
 import {
   PURCHASE_ITEM_SELECT, PurchaseNfeState, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe,
   allUsagesAllowCounterNote, canReturnPurchase, canReturnThirdPartyPurchase, counterNoteText, isValidCounterNote, PurchaseReturnItemRow,
-  canRefreshPurchaseSapStatus, hasSapPurchaseNote, isSapTrackedPurchase, normalizePurchaseSapStatus, purchaseCancelledMessage,
+  canRefreshPurchaseSapStatus, hasSapPurchaseNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
   purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
-  sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning,
+  sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
+  purchaseCancelQuestion,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
@@ -589,12 +590,12 @@ export default class Detail extends BaseController {
   }
 
   /**
-   * Faixa de erro: último pedido do SAP recusado ou incerto. Só o documento acompanhado consulta (no STANDALONE e no
-   * documento fora do alcance a faixa fica vazia, sem chamada). Falha na leitura = sem faixa.
+   * Faixa de erro: último pedido do SAP recusado ou incerto. Só o documento acompanhado e não cancelado consulta (no
+   * STANDALONE, fora do alcance ou cancelado a faixa fica vazia, sem chamada). Falha na leitura = sem faixa.
    */
   private async refreshSapLastError(ctx: Context, doc: PurchaseSapFields): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
-    if (!ctx || !doc || !isSapTrackedPurchase(doc, this.readSapMode())) {
+    if (!ctx || !doc || !shouldReadPurchaseSapLastError(doc, this.readSapMode())) {
       uiModel.setProperty("/purchaseSapLastError", "");
       return;
     }
@@ -626,13 +627,13 @@ export default class Detail extends BaseController {
     return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum, sapMode) !== "";
   }
 
-  /** Faixa de erro do SAP: regra em sapPurchaseErrorText. */
-  sapErrorText(lastError: string, sapMode?: boolean): string {
-    return sapPurchaseErrorText(lastError, sapMode);
+  /** Faixa de erro do SAP: regra em sapPurchaseErrorText (nunca no documento cancelado). */
+  sapErrorText(lastError: string, sapMode?: boolean, invoiceStatus?: string): string {
+    return sapPurchaseErrorText(lastError, sapMode, invoiceStatus);
   }
 
-  isSapErrorVisible(lastError: string, sapMode?: boolean): boolean {
-    return sapPurchaseErrorText(lastError, sapMode) !== "";
+  isSapErrorVisible(lastError: string, sapMode?: boolean, invoiceStatus?: string): boolean {
+    return sapPurchaseErrorText(lastError, sapMode, invoiceStatus) !== "";
   }
 
   /** Faixa de aviso (SapPendingReason, no Pendente e no Confirmado): regra em sapPurchasePendingWarning. */
@@ -646,10 +647,11 @@ export default class Detail extends BaseController {
 
   /** "Atualizar situação": regra em canRefreshPurchaseSapStatus. */
   isSapRefreshVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
-    sapMode?: boolean): boolean {
+    sapDocEntry: number, sapPendingReason: string, lastError: string, sapMode?: boolean): boolean {
     return canRefreshPurchaseSapStatus({
       InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
-    }, sapMode);
+      SapDocEntry: sapDocEntry, SapPendingReason: sapPendingReason,
+    }, sapMode, lastError);
   }
 
   /**
@@ -968,14 +970,15 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog(
-      "Estornar a confirmação ? O documento volta a pendente e pode ser alterado.",
-      "Estornar confirmação")) {
+    // SAPB1: a pergunta diz que a nota será cancelada no SAP. A nota é lida ANTES da ação: depois do estorno os campos
+    // do SAP vêm limpos.
+    const doc = this.sapFieldsOf(ctx);
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseReverseQuestion(doc, sapMode), "Estornar confirmação")) {
       return;
     }
 
-    // A nota é lida ANTES da ação: depois do estorno os campos do SAP vêm limpos.
-    const hadSapNote = hasSapPurchaseNote(this.sapFieldsOf(ctx), this.readSapMode());
+    const hadSapNote = hasSapPurchaseNote(doc, sapMode);
     await this.invokeAction("/PurchaseInvoicesReverseConfirm(...)", ctx, () => purchaseReversedMessage(hadSapNote));
   }
 
@@ -995,14 +998,14 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog(
-      "Cancelar este documento ? A chave da NF-e de terceiro volta a ficar livre.",
-      "Cancelar documento")) {
+    // Mesma regra do estorno: a pergunta avisa do cancelamento no SAP e a nota é lida antes da ação.
+    const doc = this.sapFieldsOf(ctx);
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseCancelQuestion(doc, sapMode), "Cancelar documento")) {
       return;
     }
 
-    // Mesma regra do estorno: a nota é lida antes da ação.
-    const hadSapNote = hasSapPurchaseNote(this.sapFieldsOf(ctx), this.readSapMode());
+    const hadSapNote = hasSapPurchaseNote(doc, sapMode);
     await this.invokeAction("/PurchaseInvoicesCancel(...)", ctx, () => purchaseCancelledMessage(hadSapNote));
   }
 

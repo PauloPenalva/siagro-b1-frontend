@@ -281,8 +281,23 @@ export function sapPurchaseNoteText(doc: PurchaseSapFields, sapMode?: boolean): 
 		? `Nota no SAP: ${doc.SapDocNum}` : "";
 }
 
-/** "Atualizar situação": acompanhado e não cancelado (Pendente adota a nota existente; Confirmado confere a nota). */
-export function canRefreshPurchaseSapStatus(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+/**
+ * "Atualizar situação", só onde o servidor tem o que fazer: Confirmado com a nota (confere a nota no SAP) ou Pendente
+ * com aviso do SAP ou erro na faixa (adota a nota de um lançamento que não terminou). Pendente que nunca tentou lançar
+ * e Confirmado sem nota (filial desligada) dariam sempre 400. `lastError` = `ui>/purchaseSapLastError`.
+ */
+export function canRefreshPurchaseSapStatus(doc: PurchaseSapFields, sapMode?: boolean, lastError?: string): boolean {
+	if (!isSapTrackedPurchase(doc, sapMode)) {
+		return false;
+	}
+	if (doc.InvoiceStatus === "Confirmed") {
+		return present(doc.SapDocEntry);
+	}
+	return doc.InvoiceStatus === "Pending" && (!!doc.SapPendingReason || !!lastError);
+}
+
+/** O último erro do SAP só é consultado no documento acompanhado que não está cancelado. */
+export function shouldReadPurchaseSapLastError(doc: PurchaseSapFields, sapMode?: boolean): boolean {
 	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
 }
 
@@ -295,8 +310,9 @@ export function sapPurchasePendingWarning(doc: PurchaseSapFields, sapMode?: bool
  * Faixa de erro: o último erro do SAP só em SAPB1; vazio no STANDALONE ou modo desconhecido. Mora em
  * `ui>/purchaseSapLastError`, só desta tela: o `ui` é do componente e a venda usa `/sapLastError`.
  */
-export function sapPurchaseErrorText(lastError: string, sapMode?: boolean): string {
-	return sapMode === true ? (lastError ?? "") : "";
+export function sapPurchaseErrorText(lastError: string, sapMode?: boolean, invoiceStatus?: string): string {
+	// Documento cancelado nunca mostra o erro: um Confirmar recusado antes do cancelamento ficaria para sempre na faixa.
+	return sapMode === true && invoiceStatus !== "Cancelled" ? (lastError ?? "") : "";
 }
 
 /** Pergunta do Confirmar: no acompanhado, condicional (a filial ligada só o servidor sabe). */
@@ -304,6 +320,26 @@ export function purchaseConfirmQuestion(doc: PurchaseSapFields, sapMode?: boolea
 	return isSapTrackedPurchase(doc, sapMode)
 		? "Confirmar o documento? Se a filial lança pelo Siagro, a nota de entrada será lançada no SAP."
 		: "Confirmar este documento de entrada ?";
+}
+
+/** Complemento das perguntas de Estornar/Cancelar quando o servidor vai cancelar a nota no SAP; vazio fora disso. */
+function sapNoteCancelWarning(doc: PurchaseSapFields, sapMode?: boolean): string {
+	if (!hasSapPurchaseNote(doc, sapMode)) {
+		return "";
+	}
+	return present(doc.SapDocNum)
+		? ` A nota de entrada ${doc.SapDocNum} será cancelada no SAP.`
+		: " A nota de entrada será cancelada no SAP.";
+}
+
+/** Pergunta do Estornar: avisa que a nota será cancelada no SAP (ação irreversível, com efeito contábil lá). */
+export function purchaseReverseQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return "Estornar a confirmação ? O documento volta a pendente e pode ser alterado." + sapNoteCancelWarning(doc, sapMode);
+}
+
+/** Pergunta do Cancelar (caminho comum, não SEFAZ): mesma regra do Estornar. */
+export function purchaseCancelQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return "Cancelar este documento ? A chave da NF-e de terceiro volta a ficar livre." + sapNoteCancelWarning(doc, sapMode);
 }
 
 /** Depois de confirmar: o número da nota vem do documento relido (sem nota = confirmação sem SAP). */
@@ -354,4 +390,42 @@ export function purchaseSapRefreshMessage(outcome: PurchaseSapStatusOutcome): { 
 		return { type: "success", text: "Situação atualizada: o documento está pendente." };
 	}
 	return { type: "success", text: "Situação atualizada." };
+}
+
+/* ------------------------------------------------------------------ */
+/* Natureza da linha em SAPB1 (GAC-1226)                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Coluna "Natureza" da grade (formatter posicional, partes na mesma ordem). A regra de sempre (modo de tributos,
+ * complementos, natureza de outra compra no Normal) mais o tipo acompanhado em SAPB1, onde o Confirmar exige a
+ * natureza e o modo de tributos é sempre falso. Não liga `ui>/taxMode`: é uma condição à parte.
+ */
+export function isPurchaseUsageColumnVisible(taxMode: unknown, invoiceType: unknown, hasOtherPurchaseUsages: unknown,
+	sapMode: unknown, issuerType: unknown, taxDocumentKind: unknown): boolean {
+	const before = taxMode === true || invoiceType === "ValueComplement" || invoiceType === "IcmsComplement" ||
+		(invoiceType === "Normal" && hasOtherPurchaseUsages === true);
+	return before || isSapTrackedPurchase({
+		IssuerType: issuerType as string, InvoiceType: invoiceType as string, TaxDocumentKind: taxDocumentKind as string,
+	}, sapMode === true);
+}
+
+/**
+ * Botão "Tributos do item" (formatter posicional): modo de tributos como sempre, ou o tipo acompanhado em SAPB1 só no
+ * Detalhe (`editable` falso), para ler CFOP, CST, bases e valores vindos do SAP e o código de imposto. O diálogo é
+ * somente leitura; nada de tributo é editado nem calculado pelo Siagro.
+ */
+export function isItemFiscalButtonVisible(taxMode: unknown, editable: unknown, sapMode: unknown, issuerType: unknown,
+	invoiceType: unknown, taxDocumentKind: unknown): boolean {
+	return taxMode === true || (editable !== true && isSapTrackedPurchase({
+		IssuerType: issuerType as string, InvoiceType: invoiceType as string, TaxDocumentKind: taxDocumentKind as string,
+	}, sapMode === true));
+}
+
+/**
+ * Filtro de direção da ajuda de pesquisa da natureza da linha: em SAPB1 nenhum (o OUSG não tem tipo e a direção vem
+ * nula: filtrar esconderia todas, como já trata o documento de saída); fora dele, só naturezas de Entrada, como antes.
+ */
+export function purchaseUsageDirectionFilter(sapMode?: boolean): string {
+	return sapMode === true ? undefined : "Direction eq 'Incoming'";
 }

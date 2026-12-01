@@ -66,15 +66,6 @@
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.isSapNoteVisible' }" />
       </HBox>
-      <!-- SAPB1: último pedido do SAP recusado ou incerto (lido de PurchaseInvoicesSapLastError) e o aviso gravado no
-           documento (SapPendingReason), que vale no Pendente e no Confirmado. Regras em sapPurchaseErrorText e
-           sapPurchasePendingWarning; no STANDALONE as duas ficam escondidas. -->
-      <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
-        text="{ parts: [ { path: 'ui>/purchaseSapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapErrorText' }"
-        visible="{ parts: [ { path: 'ui>/purchaseSapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapErrorVisible' }" />
-      <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
-        text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
-        visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />
     </uxap:headerContent>
 
     <uxap:sections>
@@ -88,6 +79,24 @@
               showIcon="true"
               class="sapUiTinyMarginBottom"
               visible="{= !!${ui>/cteIcmsWarning} }" />
+            <!-- SAPB1 (GAC-1226), aqui e não no cabeçalho para continuar visíveis com ele recolhido: último pedido do SAP
+                 recusado ou incerto (lido de PurchaseInvoicesSapLastError; nunca no documento cancelado) e o aviso
+                 gravado no documento (SapPendingReason), que vale no Pendente e no Confirmado. Regras em
+                 sapPurchaseErrorText e sapPurchasePendingWarning; no STANDALONE as duas ficam escondidas. -->
+            <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
+              text="{ parts: [
+                { path: 'ui>/purchaseSapLastError' },
+                { path: 'ui>/sapMode', targetType: 'any' },
+                { path: 'InvoiceStatus', targetType: 'any' }
+              ], formatter: '.sapErrorText' }"
+              visible="{ parts: [
+                { path: 'ui>/purchaseSapLastError' },
+                { path: 'ui>/sapMode', targetType: 'any' },
+                { path: 'InvoiceStatus', targetType: 'any' }
+              ], formatter: '.isSapErrorVisible' }" />
+            <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
+              text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
+              visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />
             <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.Form" type="XML" />
           </uxap:ObjectPageSubSection>
         </uxap:subSections>
@@ -206,13 +215,17 @@
                 visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Voided' &amp;&amp; ${path: 'NfeStatusCode', targetType: 'any'} === '102' }"
                 press=".onNfeVoidNumberXml" />
         <!-- SAPB1 (GAC-1226): relê a nota de entrada no SAP; adota a existente ou estorna o documento cuja nota foi
-             cancelada lá, nunca lança. Regra em canRefreshPurchaseSapStatus. -->
+             cancelada lá, nunca lança. Só no Confirmado com nota ou no Pendente com aviso ou erro do SAP. Regra em
+             canRefreshPurchaseSapStatus. -->
         <Button text="Atualizar situação" icon="sap-icon://synchronize" press=".onRefreshSapStatus"
                 visible="{ parts: [
                   { path: 'InvoiceStatus', targetType: 'any' },
                   { path: 'IssuerType', targetType: 'any' },
                   { path: 'InvoiceType', targetType: 'any' },
                   { path: 'TaxDocumentKind', targetType: 'any' },
+                  { path: 'SapDocEntry', targetType: 'any' },
+                  { path: 'SapPendingReason', targetType: 'any' },
+                  { path: 'ui>/purchaseSapLastError' },
                   { path: 'ui>/sapMode', targetType: 'any' }
                 ], formatter: '.isSapRefreshVisible' }" />
         <Button text="Reconciliar romaneios" icon="sap-icon://accept" visible="{storageReturn>/canReconcile}" press=".onOpenReconcileDialog" />
