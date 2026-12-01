@@ -615,7 +615,9 @@ export abstract class BaseController extends CommonController {
 
     const oSelected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
-      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, purchaseUsageDirectionFilter(sapMode));
+      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, purchaseUsageDirectionFilter(sapMode), false,
+      // A busca também acha pelo código (digitar "47" traz a natureza 47): `eq` no número, nunca `contains`.
+      ["Code"]);
 
     if (!oSelected) {
       return;

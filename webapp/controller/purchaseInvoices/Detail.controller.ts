@@ -32,7 +32,7 @@ import {
   canRefreshPurchaseSapStatus, hasSapPurchaseNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
   purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
   sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
-  purchaseCancelQuestion,
+  purchaseCancelQuestion, actionErrorMessageToShow,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
@@ -1033,7 +1033,13 @@ export default class Detail extends BaseController {
       } catch (error) {
         await this.requestRefreshQuietly(ctx);
         void this.refreshSapLastError(ctx, this.sapFieldsOf(ctx));
-        throw error;
+        // Não relança: a recusa do servidor já foi mostrada pelo handler global, e relançar só gerava "Event Listener
+        // for event 'press' failed" no console. O erro inesperado (sem resposta, exceção) continua aparecendo.
+        const message = actionErrorMessageToShow(error);
+        if (message) {
+          MessageBox.error(message);
+        }
+        return;
       }
 
       await this.requestRefreshQuietly(ctx);

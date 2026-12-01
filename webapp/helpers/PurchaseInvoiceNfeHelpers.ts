@@ -429,3 +429,18 @@ export function isItemFiscalButtonVisible(taxMode: unknown, editable: unknown, s
 export function purchaseUsageDirectionFilter(sapMode?: boolean): string {
 	return sapMode === true ? undefined : "Direction eq 'Incoming'";
 }
+
+/**
+ * Erro de Confirmar/Estornar/Cancelar (`action.invoke()`): o que precisa ser mostrado AQUI, ou `null` quando já foi.
+ * Resposta HTTP de erro do servidor (4xx/5xx, `status` numérico) já vira mensagem técnica e o handler global de mensagens
+ * do OData (Component) mostra o diálogo; pedido cancelado pela própria tela não é erro para o usuário. O resto (sem
+ * resposta, exceção de código) é inesperado e não pode sumir.
+ */
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; null = já mostrado
+export function actionErrorMessageToShow(error: unknown): string | null {
+	const e = error as { status?: unknown; canceled?: unknown; message?: unknown };
+	if (e?.canceled === true || (typeof e?.status === "number" && e.status >= 400)) {
+		return null;
+	}
+	return (typeof e?.message === "string" && e.message) || "Não foi possível concluir a operação.";
+}

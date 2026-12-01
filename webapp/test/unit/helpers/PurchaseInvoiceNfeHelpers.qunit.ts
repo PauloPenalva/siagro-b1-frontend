@@ -5,7 +5,8 @@ import {
 	canRefreshPurchaseSapStatus, hasSapPurchaseNote, isSapTrackedPurchase, normalizePurchaseSapStatus, purchaseCancelledMessage,
 	purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
 	sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
-	purchaseCancelQuestion, isPurchaseUsageColumnVisible, isItemFiscalButtonVisible, purchaseUsageDirectionFilter
+	purchaseCancelQuestion, isPurchaseUsageColumnVisible, isItemFiscalButtonVisible, purchaseUsageDirectionFilter,
+	actionErrorMessageToShow
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 
 QUnit.module("PurchaseInvoiceNfeHelpers - NF-e do documento de entrada");
@@ -511,4 +512,29 @@ QUnit.test("ajuda de pesquisa da natureza: em SAPB1 sem filtro de direção (o O
 	assert.strictEqual(purchaseUsageDirectionFilter(true), undefined, "SAPB1");
 	assert.strictEqual(purchaseUsageDirectionFilter(false), "Direction eq 'Incoming'", "STANDALONE como antes");
 	assert.strictEqual(purchaseUsageDirectionFilter(undefined), "Direction eq 'Incoming'", "modo desconhecido como antes");
+});
+
+QUnit.module("PurchaseInvoiceNfeHelpers - rodada residual (GAC-1226)");
+
+QUnit.test("Atualizar situação do documento que o monitor devolveu a Pendente: mostra o próprio aviso", function (assert) {
+	const reason = "A nota de entrada foi cancelada no SAP em 01/12/2026: confira e confirme de novo, ou cancele o documento.";
+	// Resposta do servidor nesse caso (PascalCase, confirmado no navegador).
+	const response = { InvoiceStatus: "Pending", SapDocEntry: null as number, SapDocNum: null as number, SapPendingReason: reason };
+	assert.deepEqual(purchaseSapRefreshMessage(normalizePurchaseSapStatus(response)), { type: "warning", text: reason });
+	assert.deepEqual(purchaseSapRefreshMessage(normalizePurchaseSapStatus({ ...response, InvoiceStatus: undefined as string, SapPendingReason: null as string })),
+		{ type: "success", text: "Situação atualizada." }, "sem aviso e sem situação reconhecida");
+});
+
+QUnit.test("erro de ação do ciclo de vida: o que o servidor recusou já foi mostrado; o resto ainda precisa aparecer", function (assert) {
+	const refused = Object.assign(new Error("Linha 1: informe a natureza de operação."), { status: 400 });
+	const serverDown = Object.assign(new Error("Internal Server Error"), { status: 500 });
+	const canceled = Object.assign(new Error("Request canceled"), { canceled: true });
+
+	assert.strictEqual(actionErrorMessageToShow(refused), null, "400: o handler global de mensagens do OData já mostrou");
+	assert.strictEqual(actionErrorMessageToShow(serverDown), null, "5xx também passa pelo handler global");
+	assert.strictEqual(actionErrorMessageToShow(canceled), null, "pedido cancelado pela própria tela");
+	assert.strictEqual(actionErrorMessageToShow(new TypeError("x is undefined")), "x is undefined", "erro inesperado aparece");
+	assert.strictEqual(actionErrorMessageToShow(Object.assign(new Error(""), { status: 0 })),
+		"Não foi possível concluir a operação.", "sem resposta do servidor, sem texto");
+	assert.strictEqual(actionErrorMessageToShow(undefined), "Não foi possível concluir a operação.", "nada lançado com sentido");
 });
