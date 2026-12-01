@@ -56,19 +56,19 @@ QUnit.test("quebra sem motivo da recusa devolve a mensagem do motivo", function 
 		validateRefusalForm({ DestinationIndex: 3, TransitLossReason: "Theft" }), "Informe o motivo da recusa.");
 });
 
-QUnit.test("confirmação da quebra: texto base sem NF-e, com sentença extra com NF-e", function (assert) {
+QUnit.test("confirmação da quebra: texto base sem NF-e; com NF-e a quebra é lançada já e a nota fica pendente", function (assert) {
 	const base = "A quebra de trajeto devolve os documentos selecionados e retira o volume da carga. " +
 		"A mercadoria não retorna a nenhum armazém e não fica disponível para faturamento. Confirmar?";
 	assert.strictEqual(transitLossConfirmText(false), base);
 	assert.strictEqual(
 		transitLossConfirmText(true),
-		base + " A quebra só é lançada depois que as NF-e de entrada das devoluções forem autorizadas.");
+		base + " As devoluções são confirmadas agora e a nota fiscal de cada uma fica pendente.");
 });
 
-QUnit.test("mensagem de sucesso: quebra x NF-e", function (assert) {
+QUnit.test("mensagem de sucesso: recusa concluída com devoluções de nota pendente x destino", function (assert) {
 	assert.strictEqual(refusalSuccessKind("TransitLoss", false), "TransitLoss");
-	assert.strictEqual(refusalSuccessKind("TransitLoss", true), "PendingNfe");
-	assert.strictEqual(refusalSuccessKind("Warehouse", true), "PendingNfe");
+	assert.strictEqual(refusalSuccessKind("TransitLoss", true), "ReturnsPendingNote");
+	assert.strictEqual(refusalSuccessKind("Warehouse", true), "ReturnsPendingNote");
 	assert.strictEqual(refusalSuccessKind("Transshipment", false), "Transshipment");
 	assert.strictEqual(refusalSuccessKind("Rebilling", false), "Rebilling");
 });

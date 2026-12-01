@@ -406,6 +406,155 @@ export function sapStatusRefreshMessage(outcome: NfeOutcome): { type: "success" 
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Nota da devolução de venda (GAC-1226, spec 2026-11-30 §6.4)          */
+/* ------------------------------------------------------------------ */
+
+/** Estado da nota da devolução. Espelha `SalesReturnTaxDocumentState` do servidor: mudar lá exige mudar aqui. */
+export type SalesReturnTaxDocumentState = "NotTracked" | "Pending" | "Processing" | "Rejected" | "Issued" | "Informed";
+
+/** Campos do documento de saída que decidem a nota da devolução e os botões dela. */
+export type SalesReturnTaxDocumentFields = {
+  IsNfeReturn?: boolean; InvoiceStatus?: string; NfeStatus?: string; TaxDocumentIssuedByThirdParty?: boolean;
+  SapDraftEntry?: number; SapDocEntry?: number; NfeConfirmationError?: string;
+};
+
+/**
+ * Espelho de `SalesReturnTaxDocument.StateOf` (backend): o estado não é coluna, é derivado. NotTracked = não é
+ * devolução marcada para nota (IsNfeReturn) ou está cancelada.
+ */
+export function salesReturnTaxDocumentState(doc: SalesReturnTaxDocumentFields): SalesReturnTaxDocumentState {
+  if (doc?.IsNfeReturn !== true || doc.InvoiceStatus === "Cancelled") {
+    return "NotTracked";
+  }
+  if (doc.TaxDocumentIssuedByThirdParty === true) {
+    return "Informed";
+  }
+  switch (doc.NfeStatus) {
+    case "Authorized":
+      return "Issued";
+    case "Processing":
+      return "Processing";
+    case "Rejected":
+    case "Denied":
+      return "Rejected";
+    default:
+      return "Pending";
+  }
+}
+
+/** Nota pendente (acionável): devolução Confirmada, com a nota Pendente ou Rejeitada — `IsPending` do servidor. */
+export function isSalesReturnTaxDocumentPending(doc: SalesReturnTaxDocumentFields): boolean {
+  const state = salesReturnTaxDocumentState(doc);
+  return doc?.InvoiceStatus === "Confirmed" && (state === "Pending" || state === "Rejected");
+}
+
+/** Texto da situação da nota. "Autorizada" é o mesmo texto de `formatter.formatNfeStatus`. */
+export function salesReturnTaxDocumentText(state: SalesReturnTaxDocumentState, sapMode?: boolean): string {
+  switch (state) {
+    case "Pending":
+      return "Nota pendente";
+    case "Rejected":
+      return "Nota pendente (NF-e rejeitada)";
+    case "Processing":
+      return nfeProcessingText(sapMode === true);
+    case "Issued":
+      return "Autorizada";
+    case "Informed":
+      return "Nota do cliente informada";
+    default:
+      return "";
+  }
+}
+
+/** Cor (ObjectStatus) da situação da nota. */
+export function salesReturnTaxDocumentStatusState(state: SalesReturnTaxDocumentState): "None" | "Warning" | "Success" | "Error" {
+  switch (state) {
+    case "Pending":
+    case "Processing":
+      return "Warning";
+    case "Rejected":
+      return "Error";
+    case "Issued":
+    case "Informed":
+      return "Success";
+    default:
+      return "None";
+  }
+}
+
+/**
+ * "Confirmar" visível: todo documento, inclusive a devolução própria (que agora confirma primeiro e recebe a nota
+ * depois). Só o complemento de ICMS não confirma à mão: quem o confirma é a autorização da NF-e.
+ */
+export function isConfirmButtonVisible(invoiceType: string): boolean {
+  return invoiceType !== "IcmsComplement";
+}
+
+/**
+ * "Transmitir NF-e" da devolução Confirmada com nota pendente. A regra da transmissão é a de `canTransmitNfe` nos
+ * dois modos (STANDALONE: NF-e nunca emitida ou rejeitada; SAPB1: esboço no SAP e nota ainda inexistente), sem caso
+ * especial para a devolução. Com nota do cliente informada não se transmite.
+ */
+export function canTransmitSalesReturnNfe(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
+  return isSalesReturnTaxDocumentPending(doc) && canTransmitNfe(doc, sapMode);
+}
+
+/**
+ * "Informar Nota Fiscal" da devolução (nota emitida pelo cliente), nos dois modos: devolução Confirmada com nota
+ * pendente. NF-e própria denegada, cancelada ou inutilizada não aceita (o servidor manda registrar outra devolução).
+ */
+export function canInformSalesReturnTaxDocument(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
+  return typeof sapMode === "boolean" && isSalesReturnTaxDocumentPending(doc)
+    && doc.NfeStatus !== "Denied" && doc.NfeStatus !== "Cancelled" && doc.NfeStatus !== "Voided";
+}
+
+/** "Remover nota informada": só no STANDALONE (em SAPB1 cancela-se a nota de crédito no SAP). */
+export function canRemoveSalesReturnTaxDocument(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
+  return sapMode === false && salesReturnTaxDocumentState(doc) === "Informed";
+}
+
+/**
+ * "Concluir confirmação" (ação de SEFAZ do STANDALONE): o documento Pendente com NF-e autorizada, como sempre, e a
+ * devolução já Confirmada cuja contabilização falhou na autorização (`NfeConfirmationError` preenchido).
+ */
+export function canCompleteNfeConfirmation(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
+  if (!sefazActionsAvailable(sapMode) || doc?.NfeStatus !== "Authorized") {
+    return false;
+  }
+  return doc.InvoiceStatus === "Pending"
+    || (doc.InvoiceStatus === "Confirmed" && doc.IsNfeReturn === true && !!doc.NfeConfirmationError);
+}
+
+export const NFE_ACCESS_KEY_LENGTH = 44;
+
+/** Só os dígitos do texto (a chave colada da consulta da SEFAZ vem com espaços e pontos). */
+export function onlyDigits(text: string): string {
+  return (text ?? "").replace(/\D/g, "");
+}
+
+/** Contador do campo da chave de acesso: "dígitos/44". */
+export function accessKeyCounterText(accessKey: string): string {
+  return `${onlyDigits(accessKey).length}/${NFE_ACCESS_KEY_LENGTH}`;
+}
+
+/** Número (posições 26–34) e série (23–25) da chave completa, sem zeros à esquerda; chave incompleta = null. */
+export function numberAndSeriesFromAccessKey(accessKey: string): { number: string; series: string } {
+  const key = onlyDigits(accessKey);
+  if (key.length !== NFE_ACCESS_KEY_LENGTH) {
+    return null;
+  }
+  return { number: String(Number(key.slice(25, 34))), series: String(Number(key.slice(22, 25))) };
+}
+
+export type ReturnTaxDocumentForm = { Number?: string; Series?: string; AccessKey?: string; IssueDate?: string };
+
+/** Confirmar do diálogo da nota do cliente: os quatro campos preenchidos e a chave com 44 dígitos (só dígitos). */
+export function isReturnTaxDocumentFormComplete(form: ReturnTaxDocumentForm): boolean {
+  return !!form?.Number?.trim() && !!form.Series?.trim() && !!form.IssueDate
+    && new RegExp(`^\\d{${NFE_ACCESS_KEY_LENGTH}}$`).test(form.AccessKey ?? "");
+}
+
 /**
  * $filter estático do value help da natureza no Complemento Fiscal do contrato de venda: STANDALONE só as de Saída;
  * SAPB1 sem filtro de direção (a natureza do SAP, OUSG, não tem direção e o servidor também não valida por ela).

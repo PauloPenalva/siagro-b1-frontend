@@ -29,10 +29,11 @@
         <uxap:actions>
           <Button text="Editar" enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" type="Emphasized" press=".onEdit"/>
           <!-- Na filial com a regra ativa (ui>/taxLocked), o documento Normal confirma e depois transmite a NF-e (spec
-               2026-10-06 D1); a devolução própria segue "emitir é o que confirma". O complemento de ICMS nunca
-               confirma à mão: o servidor só aceita depois da NF-e autorizada, e quem confirma é a emissão. -->
+               2026-10-06 D1). A devolução própria também confirma primeiro e recebe a nota depois (GAC-1226); emitir
+               a partir de Pendente continua aceito. O complemento de ICMS nunca confirma à mão: o servidor só aceita
+               depois da NF-e autorizada, e quem confirma é a emissão. Regra em isConfirmButtonVisible (NfeHelpers). -->
           <Button text="Confirmar" type="Success" press=".onConfirm"
-            visible="{= (${ui>/taxLocked} !== true || ${IsNfeReturn} !== true) &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' }"
+            visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.isConfirmVisible' }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" />
           <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
             visible="{ parts: [
@@ -50,8 +51,37 @@
               { path: 'SapDocEntry', targetType: 'any' },
               { path: 'ui>/sapMode', targetType: 'any' }
             ], formatter: '.isNfeTransmittable' }" />
+          <!-- Devolução própria confirmada com nota pendente (GAC-1226): transmite a NF-e (STANDALONE com a escolha
+               de série; SAPB1 pela regra de sempre) ou recebe a nota do cliente. Regras em NfeHelpers. -->
+          <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
+            visible="{ parts: [
+              { path: 'IsNfeReturn', targetType: 'any' },
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+              { path: 'SapDraftEntry', targetType: 'any' },
+              { path: 'SapDocEntry', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isSalesReturnTransmitVisible' }" />
+          <Button text="Informar Nota Fiscal" icon="sap-icon://write-new-document" press=".onInformReturnTaxDocument"
+            visible="{ parts: [
+              { path: 'IsNfeReturn', targetType: 'any' },
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isSalesReturnInformVisible' }" />
+          <Button text="Remover nota informada" icon="sap-icon://delete" press=".onRemoveReturnTaxDocument"
+            visible="{ parts: [
+              { path: 'IsNfeReturn', targetType: 'any' },
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isSalesReturnRemoveVisible' }" />
+          <!-- "Emitir NF-e" da devolução só enquanto ela está Pendente; confirmada, vale o "Transmitir NF-e" acima. -->
           <Button text="Emitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
-            visible="{= ${ui>/taxLocked} === true &amp;&amp; (${IsNfeReturn} === true || ${path: 'InvoiceType', targetType: 'any'} === 'IcmsComplement') }"
+            visible="{= ${ui>/taxLocked} === true &amp;&amp; ((${IsNfeReturn} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending') || ${path: 'InvoiceType', targetType: 'any'} === 'IcmsComplement') }"
             enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'None' || ${path: 'NfeStatus', targetType: 'any'} === 'Rejected') }" />
           <Button text="Consultar situação" icon="sap-icon://synchronize" press=".onConsultNfe"
             visible="{= ${ui>/sapMode} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized') }" />
@@ -61,8 +91,15 @@
                NfeHelpers); em SAPB1 quem transmite à SEFAZ é o add-on do SAP. -->
           <Button text="Carta de Correção" icon="sap-icon://edit-outside" press=".onNfeCorrection"
             visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
+          <!-- Também na devolução já confirmada cuja contabilização falhou na autorização (GAC-1226). -->
           <Button text="Concluir confirmação" type="Attention" press=".onCompleteNfeConfirmation"
-            visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' }" />
+            visible="{ parts: [
+              { path: 'InvoiceStatus', targetType: 'any' },
+              { path: 'NfeStatus', targetType: 'any' },
+              { path: 'IsNfeReturn', targetType: 'any' },
+              { path: 'NfeConfirmationError', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' }
+            ], formatter: '.isCompleteNfeConfirmationVisible' }" />
           <Button text="Concluir cancelamento" type="Attention" press=".onCompleteNfeCancellation"
             visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' }" />
           <Button text="DANFE" icon="sap-icon://pdf-attachment" press=".onDanfe"
@@ -85,8 +122,8 @@
             visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Rejected' &amp;&amp; !!${path: 'TaxDocumentNumber', targetType: 'any'} }" />
           <Button text="XML da inutilização" icon="sap-icon://download" press=".onNfeVoidNumberXml"
             visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === false &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Voided' &amp;&amp; ${path: 'NfeStatusCode', targetType: 'any'} === '102' }" />
-          <!-- NF-e de devolução: a venda autorizada (sem carga) gera a devolução própria, que é
-               emitida pelo mesmo "Emitir NF-e". -->
+          <!-- NF-e de devolução: a venda autorizada (sem carga) gera a devolução própria, Pendente: o usuário
+               confere, confirma e depois transmite a NF-e ou informa a nota do cliente (GAC-1226). -->
           <Button text="Devolver" icon="sap-icon://undo" press=".onNfeReturn"
             visible="{= ${ui>/taxLocked} === true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} === 'Normal' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; !${path: 'ShipmentLoadKey', targetType: 'any'} }" />
           <!-- Complemento de ICMS (spec 2026-10-18): a venda autorizada gera o documento de complemento, emitido
@@ -133,6 +170,29 @@
           inverted="true"
           text="{ path: 'ReturnedQuantity', targetType: 'any', formatter: '.formatter.formatPartialReturn' }"
           visible="{ parts: [ { path: 'InvoiceStatus', targetType: 'any' }, { path: 'ReturnedQuantity', targetType: 'any' } ], formatter: '.formatter.isPartiallyReturned' }"/>
+        <!-- Devolução acompanhada pela nota (GAC-1226): Nota pendente, emitida ou informada pelo cliente. -->
+        <ObjectStatus
+          class="sapUiSmallMarginBegin"
+          inverted="true"
+          text="{ parts: [
+            { path: 'IsNfeReturn', targetType: 'any' },
+            { path: 'InvoiceStatus', targetType: 'any' },
+            { path: 'NfeStatus', targetType: 'any' },
+            { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+            { path: 'ui>/sapMode', targetType: 'any' }
+          ], formatter: '.formatter.formatSalesReturnTaxDocument' }"
+          state="{ parts: [
+            { path: 'IsNfeReturn', targetType: 'any' },
+            { path: 'InvoiceStatus', targetType: 'any' },
+            { path: 'NfeStatus', targetType: 'any' },
+            { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
+          ], formatter: '.formatter.stateSalesReturnTaxDocument' }"
+          visible="{ parts: [
+            { path: 'IsNfeReturn', targetType: 'any' },
+            { path: 'InvoiceStatus', targetType: 'any' },
+            { path: 'NfeStatus', targetType: 'any' },
+            { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
+          ], formatter: '.isSalesReturnTaxDocumentTracked' }"/>
         <!-- Remessa para depósito (spec backend 2026-10-10 §5.2): volta para a liberação de origem. -->
         <Link class="sapUiSmallMarginBegin" text="Liberação da remessa para depósito"
               visible="{= !!${path: 'ShipmentReleaseKey', targetType: 'any'} }" press=".onOpenShipmentRelease" />
@@ -143,6 +203,12 @@
       <HBox class="sapUiTinyMarginBottom" wrap="Wrap">
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
+        <!-- Nota emitida pelo cliente e informada aqui (GAC-1226). -->
+        <ObjectAttribute class="sapUiMediumMarginBegin" title="Emissão da nota do cliente"
+          text="{ path: 'TaxDocumentIssueDate', targetType: 'any', formatter: '.formatter.formatDate' }"
+          visible="{= ${path: 'TaxDocumentIssuedByThirdParty', targetType: 'any'} === true }"/>
+        <ObjectAttribute class="sapUiMediumMarginBegin" title="Chave de acesso" text="{ChaveNFe}"
+          visible="{= ${path: 'TaxDocumentIssuedByThirdParty', targetType: 'any'} === true }"/>
       </HBox>
       <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
         text="{ui>/sapLastError}" visible="{= !!${ui>/sapLastError} }" />

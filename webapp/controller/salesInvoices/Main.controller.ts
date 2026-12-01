@@ -348,6 +348,15 @@ export default class Main extends BaseController {
     // Fora do STANDALONE (SAPB1) a regra de tributação nem é consultada.
     const nfeStatus = ctx.getProperty("NfeStatus") as string;
     const invoiceType = ctx.getProperty("InvoiceType") as string;
+
+    // Devolução própria sem NF-e emitida (GAC-1226): a nota do cliente é informada no documento da devolução, com
+    // chave e data de emissão, e não por este diálogo.
+    if (ctx.getProperty("IsNfeReturn") === true && !isEmittedNfeStatus(nfeStatus)) {
+      MessageBox.information(
+        "A nota desta devolução é informada no próprio documento: abra a devolução e use \"Informar Nota Fiscal\".");
+      return;
+    }
+
     const standalone = (this.getModel("ui") as JSONModel).getProperty("/standalone") === true;
     const taxLocked = standalone && !isEmittedNfeStatus(nfeStatus)
       ? await this.refreshTaxLock(ctx.getProperty("BranchCode") as string)

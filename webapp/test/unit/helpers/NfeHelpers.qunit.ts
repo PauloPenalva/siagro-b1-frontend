@@ -5,6 +5,10 @@ import {
 	isLinkedToSapInvoice, sefazActionsAvailable, cancelsThroughSefaz, isTransmitNfeVisible, sapStatusRefreshMessage, fiscalComplementUsageFilter,
 	fiscalFilesAvailable, sapCancellationInProgress, cancelsThroughSap, isCancelEnabled,
 	SAP_CANCEL_WAITING_SEFAZ, SAP_CANCEL_WAITING_SAP,
+	salesReturnTaxDocumentState, salesReturnTaxDocumentText, salesReturnTaxDocumentStatusState,
+	isSalesReturnTaxDocumentPending, isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument,
+	canRemoveSalesReturnTaxDocument, canCompleteNfeConfirmation, onlyDigits, accessKeyCounterText,
+	numberAndSeriesFromAccessKey, isReturnTaxDocumentFormComplete, NFE_ACCESS_KEY_LENGTH,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -424,4 +428,139 @@ QUnit.test("botão Cancelar: regra de sempre, mais o cancelamento do TaxPlus em 
 	assert.strictEqual(isCancelEnabled("Confirmed", "Cancelled", SAP_CANCEL_WAITING_SAP, true), true);
 	assert.strictEqual(isCancelEnabled("Cancelled", "Cancelled", SAP_CANCEL_WAITING_SAP, true), false);
 	assert.strictEqual(isCancelEnabled("Confirmed", "Processing", SAP_CANCEL_WAITING_SEFAZ, false), false, "STANDALONE");
+});
+
+QUnit.module("NfeHelpers - nota da devolução de venda (GAC-1226)");
+
+const RETURN_DOC = {
+	IsNfeReturn: true, InvoiceStatus: "Confirmed", NfeStatus: "None", TaxDocumentIssuedByThirdParty: false,
+	SapDraftEntry: null as number, SapDocEntry: null as number, NfeConfirmationError: null as string,
+};
+
+QUnit.test("estado espelha SalesReturnTaxDocument.StateOf do servidor", function (assert) {
+	assert.strictEqual(salesReturnTaxDocumentState(RETURN_DOC), "Pending");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, NfeStatus: undefined }), "Pending", "sem NF-e");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, NfeStatus: "Authorized" }), "Issued");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, NfeStatus: "Processing" }), "Processing");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, NfeStatus: "Rejected" }), "Rejected");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, NfeStatus: "Denied" }), "Rejected");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true }), "Informed");
+	assert.strictEqual(
+		salesReturnTaxDocumentState({ ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true, NfeStatus: "Rejected" }), "Informed",
+		"nota informada vence a situação da NF-e");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, InvoiceStatus: "Pending" }), "Pending",
+		"devolução ainda não confirmada também está com nota pendente");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, InvoiceStatus: "Cancelled" }), "NotTracked");
+	assert.strictEqual(salesReturnTaxDocumentState({ ...RETURN_DOC, IsNfeReturn: false }), "NotTracked");
+	assert.strictEqual(salesReturnTaxDocumentState(undefined), "NotTracked");
+});
+
+QUnit.test("nota pendente (acionável) = confirmada e pendente ou rejeitada", function (assert) {
+	assert.strictEqual(isSalesReturnTaxDocumentPending(RETURN_DOC), true);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, NfeStatus: "Rejected" }), true);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, InvoiceStatus: "Pending" }), false);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, NfeStatus: "Processing" }), false);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, NfeStatus: "Authorized" }), false);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true }), false);
+	assert.strictEqual(isSalesReturnTaxDocumentPending({ ...RETURN_DOC, IsNfeReturn: false }), false);
+});
+
+QUnit.test("texto e cor da situação da nota", function (assert) {
+	assert.strictEqual(salesReturnTaxDocumentText("Pending", false), "Nota pendente");
+	assert.strictEqual(salesReturnTaxDocumentText("Rejected", false), "Nota pendente (NF-e rejeitada)");
+	assert.strictEqual(salesReturnTaxDocumentText("Processing", false), nfeProcessingText(false));
+	assert.strictEqual(salesReturnTaxDocumentText("Processing", true), nfeProcessingText(true));
+	assert.strictEqual(salesReturnTaxDocumentText("Issued", false), "Autorizada");
+	assert.strictEqual(salesReturnTaxDocumentText("Informed", true), "Nota do cliente informada");
+	assert.strictEqual(salesReturnTaxDocumentText("NotTracked", false), "");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("Pending"), "Warning");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("Rejected"), "Error");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("Processing"), "Warning");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("Issued"), "Success");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("Informed"), "Success");
+	assert.strictEqual(salesReturnTaxDocumentStatusState("NotTracked"), "None");
+});
+
+QUnit.test("Confirmar: visível também na devolução própria; só o complemento de ICMS não confirma à mão", function (assert) {
+	assert.strictEqual(isConfirmButtonVisible("Normal"), true);
+	assert.strictEqual(isConfirmButtonVisible("Return"), true);
+	assert.strictEqual(isConfirmButtonVisible("IcmsComplement"), false);
+});
+
+QUnit.test("Transmitir NF-e da devolução: STANDALONE com nota pendente; SAPB1 pela regra atual; modo desconhecido nada", function (assert) {
+	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, false), true);
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, NfeStatus: "Rejected" }, false), true, "rejeitada: corrige e transmite");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, NfeStatus: "Denied" }, false), false, "denegada não retransmite");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, InvoiceStatus: "Pending" }, false), false,
+		"pendente segue no Emitir NF-e");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true }, false), false,
+		"com nota informada some");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, NfeStatus: "Authorized" }, false), false);
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, IsNfeReturn: false }, false), false);
+	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, undefined), false, "modo desconhecido");
+	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, true), false, "SAPB1 sem esboço: regra atual não oferece");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, SapDraftEntry: 7 }, true), true, "SAPB1 com esboço");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, SapDraftEntry: 7, SapDocEntry: 9 }, true), false);
+});
+
+QUnit.test("Informar Nota Fiscal: nota pendente nos dois modos, nunca com NF-e denegada/cancelada/inutilizada", function (assert) {
+	assert.strictEqual(canInformSalesReturnTaxDocument(RETURN_DOC, false), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument(RETURN_DOC, true), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument(RETURN_DOC, undefined), false, "modo desconhecido");
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Rejected" }, false), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Denied" }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Cancelled" }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Voided" }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Processing" }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, NfeStatus: "Authorized" }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, InvoiceStatus: "Pending" }, false), false,
+		"confirma antes de informar");
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, IsNfeReturn: false }, false), false);
+});
+
+QUnit.test("Remover nota informada: só STANDALONE, só com nota informada", function (assert) {
+	const informed = { ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true };
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(informed, false), true);
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(informed, true), false, "SAPB1");
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(informed, undefined), false, "modo desconhecido");
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(RETURN_DOC, false), false, "sem nota informada");
+	assert.strictEqual(canRemoveSalesReturnTaxDocument({ ...informed, InvoiceStatus: "Cancelled" }, false), false);
+});
+
+QUnit.test("Concluir confirmação: pendente autorizada como hoje, mais a devolução confirmada com erro de confirmação", function (assert) {
+	const pending = { InvoiceStatus: "Pending", NfeStatus: "Authorized", IsNfeReturn: false, NfeConfirmationError: null as string };
+	assert.strictEqual(canCompleteNfeConfirmation(pending, false), true, "regra de hoje");
+	assert.strictEqual(canCompleteNfeConfirmation(pending, true), false, "SAPB1");
+	assert.strictEqual(canCompleteNfeConfirmation(pending, undefined), false, "modo desconhecido");
+	assert.strictEqual(canCompleteNfeConfirmation({ ...pending, NfeStatus: "Rejected" }, false), false);
+
+	const failed = { ...RETURN_DOC, NfeStatus: "Authorized", NfeConfirmationError: "Lançamento padrão 610 sem conta." };
+	assert.strictEqual(canCompleteNfeConfirmation(failed, false), true);
+	assert.strictEqual(canCompleteNfeConfirmation(failed, true), false, "SAPB1");
+	assert.strictEqual(canCompleteNfeConfirmation({ ...failed, NfeConfirmationError: "" }, false), false, "sem erro");
+	assert.strictEqual(canCompleteNfeConfirmation({ ...failed, IsNfeReturn: false }, false), false, "venda confirmada");
+	assert.strictEqual(canCompleteNfeConfirmation({ ...failed, NfeStatus: "Processing" }, false), false);
+});
+
+QUnit.test("diálogo da nota do cliente: chave só com dígitos, contador e número/série tirados da chave", function (assert) {
+	const key = "35261112345678000195550010000001231123456789";
+	assert.strictEqual(key.length, NFE_ACCESS_KEY_LENGTH);
+	assert.strictEqual(onlyDigits("3526 1112.3456-78"), "35261112345678");
+	assert.strictEqual(onlyDigits(undefined), "");
+	assert.strictEqual(accessKeyCounterText("123"), "3/44");
+	assert.strictEqual(accessKeyCounterText(undefined), "0/44");
+	assert.deepEqual(numberAndSeriesFromAccessKey(key), { number: "123", series: "1" });
+	assert.strictEqual(numberAndSeriesFromAccessKey("123"), null, "chave incompleta");
+});
+
+QUnit.test("diálogo da nota do cliente: Confirmar só com os quatro campos e a chave de 44 dígitos", function (assert) {
+	const form = { Number: "123", Series: "1", AccessKey: "35261112345678000195550010000001231123456789", IssueDate: "2026-11-30" };
+	assert.strictEqual(isReturnTaxDocumentFormComplete(form), true);
+	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, Number: " " }), false);
+	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, Series: "" }), false);
+	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, IssueDate: null }), false);
+	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, AccessKey: form.AccessKey.slice(1) }), false, "43 dígitos");
+	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, AccessKey: form.AccessKey.slice(1) + "x" }), false, "não dígito");
+	assert.strictEqual(isReturnTaxDocumentFormComplete(undefined), false);
 });

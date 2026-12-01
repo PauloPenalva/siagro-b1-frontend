@@ -297,10 +297,40 @@ export default class Detail extends BaseController {
       () => MessageBox.error("Erro ao carregar a situação dos transbordos."));
     this.refreshRemovalPurchaseLegs(id).catch(
       () => MessageBox.error("Erro ao carregar os romaneios de compra da carga."));
+    this.bindRefusalSalesReturns(id);
     // A view sobrevive à troca de carga: o painel da carga anterior não pode aparecer até a resposta chegar.
     (this.getView().getModel("pendingRefusal") as JSONModel).setData({ visible: false, Rows: [] });
     this.refreshPendingRefusal(id).catch(
       () => MessageBox.error("Erro ao carregar a recusa aguardando NF-e."));
+  }
+
+  /**
+   * Documentos de devolução da carga (GAC-1226), com a situação da nota de cada um. As devoluções levam o
+   * `ShipmentLoadKey` da venda de origem. `$filter` estático: `InvoiceType` é enum e o `sap.ui.model.Filter` não sabe
+   * formatá-lo. Os campos lidos pelos formatters vão no `$select` explícito, para não dependerem de coluna visível.
+   */
+  private bindRefusalSalesReturns(loadKey: string): void {
+    const table = this.byId("loadRefusalSalesReturnsTable") as Table;
+    if (!table) {
+      Log.error("Tabela das devoluções da recusa (loadRefusalSalesReturnsTable) não encontrada.");
+      return;
+    }
+    table.bindRows({
+      path: "/SalesInvoices",
+      sorter: new Sorter("RowId", true),
+      parameters: {
+        $filter: `ShipmentLoadKey eq ${loadKey} and InvoiceType eq 'Return'`,
+        $select: "Key,InvoiceNumber,InvoiceDate,CardCode,CardName,InvoiceStatus,IsNfeReturn,NfeStatus,"
+          + "TaxDocumentIssuedByThirdParty,TaxDocumentNumber,TaxDocumentSeries",
+        $$ownRequest: true,
+      },
+    });
+  }
+
+  /** Abre o documento da devolução da linha. */
+  onOpenRefusalSalesReturn(ev: Link$PressEvent): void {
+    const key = (ev.getSource().getBindingContext() as Context)?.getProperty("Key") as string;
+    if (key) this.navTo("salesInvoicesDetail", { id: key });
   }
 
   /** Desliga a tabela de divergências (fora do modo SAP, ou enquanto o modo não é conhecido). */
@@ -1088,8 +1118,9 @@ export default class Detail extends BaseController {
       const toTransshipment = params.Destination === "Transshipment";
       const toTransitLoss = params.Destination === "TransitLoss";
 
-      // Spec 2026-10-09: na filial que emite NF-e pelo Siagro a recusa nasce pendente, aguardando as
-      // NF-e de entrada das devoluções. Falha na consulta = false, como no faturamento.
+      // Na filial que emite NF-e pelo Siagro as devoluções nascem marcadas para nota: a recusa conclui na hora, com
+      // elas confirmadas e a nota pendente (GAC-1226). Falha na consulta = false, como no faturamento: só muda o texto
+      // da confirmação; a mensagem de sucesso segue a resposta do servidor.
       const ctx = this.getView().getBindingContext() as Context;
       const branchCode = (await ctx?.requestProperty("BranchCode")) as string;
       const withNfe = await this.isTaxCalculationActive(branchCode);
@@ -1098,7 +1129,7 @@ export default class Detail extends BaseController {
         ? await this.confirmTransitLoss(withNfe)
         : await DialogHelper.confirmDialog(
         withNfe
-          ? "Confirma a recusa ? Serão criadas as devoluções com NF-e de entrada; a recusa só é concluída depois que todas forem autorizadas."
+          ? "Confirma a recusa ? As devoluções serão criadas e confirmadas agora; a nota fiscal de cada uma fica pendente (transmita a NF-e ou informe a nota do cliente na devolução)."
           : toTransshipment
           ? "Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado."
           : toWarehouse
@@ -1126,17 +1157,22 @@ export default class Detail extends BaseController {
         refusalModel.setProperty("/busy", false);
       }
 
+      // A resposta traz `RefusalKey` quando as devoluções nasceram marcadas para nota: a recusa já está concluída, com
+      // elas confirmadas e a nota pendente (GAC-1226). Sem a chave, segue a mensagem do destino.
+      const refusalKey = (action.getBoundContext()?.getObject() as { RefusalKey?: string })?.RefusalKey;
+
       this._refusalDialog.close();
       this.refreshAll();
 
       const successMessages: Record<RefusalSuccessKind, string> = {
-        PendingNfe: "Recusa registrada. Emita as NF-e de entrada no painel \"Recusa aguardando NF-e\".",
+        ReturnsPendingNote: "Recusa registrada e devoluções confirmadas. A nota fiscal de cada devolução está pendente: " +
+          "transmita a NF-e ou informe a nota do cliente no documento da devolução.",
         TransitLoss: "Recusa registrada. Quebra de trajeto lançada.",
         Transshipment: "Recusa registrada. Mercadoria seguirá para transbordo no armazém informado.",
         Warehouse: "Recusa registrada. Mercadoria devolvida ao armazém.",
         Rebilling: "Recusa registrada. Carga disponível para novo faturamento.",
       };
-      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, withNfe)]);
+      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, !!refusalKey)], { duration: 6000 });
     } catch (e) {
       MessageBox.error((e as Error).message);
     } finally {
@@ -1591,6 +1627,7 @@ export default class Detail extends BaseController {
       "loadInvoicesTable",
       "loadMovementsTable",
       "loadRefusalReturnsTable",
+      "loadRefusalSalesReturnsTable",
       "loadDivergencesTable",
       "loadDischargesTable",
       "loadTransshipmentsTable",
