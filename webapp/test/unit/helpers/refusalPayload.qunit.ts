@@ -1,5 +1,6 @@
 import {
 	destinationFromIndex, destinationParameters, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
+	refusalReturnsPendingNote, refusalConfirmText,
 } from "siagrob1/helpers/refusalPayload";
 
 QUnit.module("refusalPayload - destino e validação da recusa de carga");
@@ -56,19 +57,39 @@ QUnit.test("quebra sem motivo da recusa devolve a mensagem do motivo", function 
 		validateRefusalForm({ DestinationIndex: 3, TransitLossReason: "Theft" }), "Informe o motivo da recusa.");
 });
 
-QUnit.test("confirmação da quebra: texto base sem NF-e, com sentença extra com NF-e", function (assert) {
+QUnit.test("confirmação da quebra: texto base sem NF-e; com NF-e a quebra é lançada já e a nota fica pendente", function (assert) {
 	const base = "A quebra de trajeto devolve os documentos selecionados e retira o volume da carga. " +
 		"A mercadoria não retorna a nenhum armazém e não fica disponível para faturamento. Confirmar?";
 	assert.strictEqual(transitLossConfirmText(false), base);
 	assert.strictEqual(
 		transitLossConfirmText(true),
-		base + " A quebra só é lançada depois que as NF-e de entrada das devoluções forem autorizadas.");
+		base + " As devoluções são confirmadas agora.", "A-M6: não promete nota pendente (pode ser documento Outro)");
 });
 
-QUnit.test("mensagem de sucesso: quebra x NF-e", function (assert) {
+QUnit.test("mensagem de sucesso: recusa concluída com devoluções de nota pendente x destino", function (assert) {
 	assert.strictEqual(refusalSuccessKind("TransitLoss", false), "TransitLoss");
-	assert.strictEqual(refusalSuccessKind("TransitLoss", true), "PendingNfe");
-	assert.strictEqual(refusalSuccessKind("Warehouse", true), "PendingNfe");
+	assert.strictEqual(refusalSuccessKind("TransitLoss", true), "ReturnsPendingNote");
+	assert.strictEqual(refusalSuccessKind("Warehouse", true), "ReturnsPendingNote");
 	assert.strictEqual(refusalSuccessKind("Transshipment", false), "Transshipment");
 	assert.strictEqual(refusalSuccessKind("Rebilling", false), "Rebilling");
+});
+
+QUnit.test("resposta da recusa: só a RefusalKey (camelCase ou PascalCase) indica devoluções com nota pendente", function (assert) {
+	const key = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+	assert.strictEqual(refusalReturnsPendingNote({ refusalKey: key }), true, "Ok(new { ... }) sai em camelCase");
+	assert.strictEqual(refusalReturnsPendingNote({ RefusalKey: key }), true);
+	assert.strictEqual(refusalReturnsPendingNote({ refusalKey: null }), false, "recusa de documentos sem nota acompanhada");
+	assert.strictEqual(refusalReturnsPendingNote({ key: key } as { refusalKey?: string }), false, "chave da carga não conta");
+	assert.strictEqual(refusalReturnsPendingNote(undefined), false);
+});
+
+QUnit.test("A-M6: confirmação da recusa na filial com NF-e é neutra quanto à nota", function (assert) {
+	const withNfe = refusalConfirmText("Rebilling", true);
+	assert.strictEqual(withNfe, "Confirma a recusa? As devoluções serão criadas e confirmadas agora.");
+	assert.strictEqual(refusalConfirmText("Warehouse", true), withNfe);
+	assert.notOk(withNfe.includes("pendente"));
+	assert.strictEqual(refusalConfirmText("Transshipment", false),
+		"Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado.");
+	assert.strictEqual(refusalConfirmText("Warehouse", false), "Confirma a recusa, devolvendo a mercadoria ao armazém informado ?");
+	assert.strictEqual(refusalConfirmText("Rebilling", false), "Confirma a recusa ? A carga voltará a ficar disponível para faturamento.");
 });

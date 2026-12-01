@@ -14,7 +14,7 @@ import { Input$LiveChangeEvent } from "sap/m/Input";
 import Fragment from "sap/ui/core/Fragment";
 import {
   isEmittedNfeStatus, isIssuedBySiagroInSap, isLinkedToSapInvoice, isManualTaxDocumentBlocked, cancelsThroughSefaz,
-  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome,
+  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome, salesInvoiceNfeStatusFilter,
 } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
@@ -174,8 +174,11 @@ export default class Main extends BaseController {
       // formatar enum: estoura "Unsupported type: SIAGROB1.SalesInvoiceType" num diálogo, com a
       // lista sem filtrar nada. Cair no `else` seria pior ainda — `contains(InvoiceType,'Return')`
       // é recusado pelo backend.
-      if (filterKey == "InvoiceType" || filterKey == "NfeStatus"
-        || filterKey == "TaxDocumentKind") {
+      if (filterKey == "NfeStatus") {
+        // Situação da NF-e ou as duas da devolução acompanhada (nota pendente / informada): regra no helper.
+        const nfeFilter = salesInvoiceNfeStatusFilter(value);
+        if (nfeFilter) filters.push(nfeFilter);
+      } else if (filterKey == "InvoiceType" || filterKey == "TaxDocumentKind") {
         filters.push(`${filterKey} eq '${esc(value)}'`)
       } else if (filterKey == "DateFrom") {
         filters.push(`InvoiceDate ge ${value}`)
@@ -348,6 +351,15 @@ export default class Main extends BaseController {
     // Fora do STANDALONE (SAPB1) a regra de tributação nem é consultada.
     const nfeStatus = ctx.getProperty("NfeStatus") as string;
     const invoiceType = ctx.getProperty("InvoiceType") as string;
+
+    // Devolução própria sem NF-e emitida (GAC-1226): a nota do cliente é informada no documento da devolução, com
+    // chave e data de emissão, e não por este diálogo.
+    if (ctx.getProperty("IsNfeReturn") === true && !isEmittedNfeStatus(nfeStatus)) {
+      MessageBox.information(
+        "A nota desta devolução é informada no próprio documento: abra a devolução e use \"Informar Nota Fiscal\".");
+      return;
+    }
+
     const standalone = (this.getModel("ui") as JSONModel).getProperty("/standalone") === true;
     const taxLocked = standalone && !isEmittedNfeStatus(nfeStatus)
       ? await this.refreshTaxLock(ctx.getProperty("BranchCode") as string)

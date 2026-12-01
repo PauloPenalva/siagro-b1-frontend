@@ -1430,6 +1430,11 @@
           "target": "salesReturnsReport"
         },
         {
+          "pattern": "sales-returns/pending-tax-document-report",
+          "name": "salesReturnsPendingTaxDocumentReport",
+          "target": "salesReturnsPendingTaxDocumentReport"
+        },
+        {
           "pattern": "shipment-loads/report",
           "name": "shipmentLoadsReport",
           "target": "shipmentLoadsReport"
@@ -3301,6 +3306,12 @@
           "id": "salesReturnsReport",
           "level": 1,
           "name": "siagrob1.view.reports.salesReturns.Main",
+          "clearControlAggregation": true
+        },
+        "salesReturnsPendingTaxDocumentReport": {
+          "id": "salesReturnsPendingTaxDocumentReport",
+          "level": 1,
+          "name": "siagrob1.view.reports.salesReturnsPendingTaxDocument.Main",
           "clearControlAggregation": true
         },
         "shipmentLoadsReport": {

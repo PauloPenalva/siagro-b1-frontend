@@ -60,18 +60,52 @@ const TRANSIT_LOSS_CONFIRM_TEXT =
   "A mercadoria não retorna a nenhum armazém e não fica disponível para faturamento. Confirmar?";
 
 /**
- * Texto da confirmação da quebra. Na filial que emite NF-e pelo Siagro a recusa nasce pendente e a
- * quebra só é gravada quando as NF-e de entrada das devoluções forem autorizadas.
+ * Texto da confirmação da quebra. A recusa conclui na hora (GAC-1226): na filial que emite NF-e pelo Siagro as
+ * devoluções são confirmadas junto com a quebra e a nota fiscal de cada uma fica pendente.
  */
 export function transitLossConfirmText(withNfe: boolean): string {
+  // Neutro quanto à nota (revisão final A-M6): a regra da filial não sabe se o documento é NF-e ou "Outro"; quem diz
+  // se a nota ficou pendente é a mensagem de sucesso, pela resposta do servidor.
   return withNfe
-    ? `${TRANSIT_LOSS_CONFIRM_TEXT} A quebra só é lançada depois que as NF-e de entrada das devoluções forem autorizadas.`
+    ? `${TRANSIT_LOSS_CONFIRM_TEXT} As devoluções são confirmadas agora.`
     : TRANSIT_LOSS_CONFIRM_TEXT;
 }
 
-export type RefusalSuccessKind = "PendingNfe" | "TransitLoss" | "Transshipment" | "Warehouse" | "Rebilling";
+/**
+ * Texto da confirmação da recusa (fora a quebra de trajeto). Na filial que emite NF-e pelo Siagro a recusa conclui na
+ * hora com as devoluções confirmadas; o texto não promete "nota pendente" (revisão final A-M6) — a mensagem de sucesso,
+ * pela resposta do servidor, é quem diz.
+ */
+export function refusalConfirmText(destination: RefusalDestinationKey, withNfe: boolean): string {
+  if (withNfe) {
+    return "Confirma a recusa? As devoluções serão criadas e confirmadas agora.";
+  }
+  switch (destination) {
+    case "Transshipment":
+      return "Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado.";
+    case "Warehouse":
+      return "Confirma a recusa, devolvendo a mercadoria ao armazém informado ?";
+    default:
+      return "Confirma a recusa ? A carga voltará a ficar disponível para faturamento.";
+  }
+}
 
-/** Qual mensagem de sucesso mostrar: com NF-e pelo Siagro toda recusa fica pendente, qualquer destino. */
-export function refusalSuccessKind(destination: RefusalDestinationKey, withNfe: boolean): RefusalSuccessKind {
-  return withNfe ? "PendingNfe" : destination;
+export type RefusalSuccessKind = "ReturnsPendingNote" | "TransitLoss" | "Transshipment" | "Warehouse" | "Rebilling";
+
+/**
+ * Qual mensagem de sucesso mostrar. `returnsPendingNote`: o servidor devolveu a `RefusalKey`, ou seja, as devoluções
+ * nasceram marcadas para nota e a recusa já foi concluída com elas confirmadas e a nota pendente (GAC-1226).
+ */
+export function refusalSuccessKind(destination: RefusalDestinationKey, returnsPendingNote: boolean): RefusalSuccessKind {
+  return returnsPendingNote ? "ReturnsPendingNote" : destination;
+}
+
+/**
+ * A recusa gerou devoluções acompanhadas pela nota? O servidor só preenche `RefusalKey` quando grava o registro da
+ * recusa, o que acontece só para devoluções marcadas para nota; a recusa de documentos sem esse acompanhamento (papel,
+ * venda do SAP não emitida pelo Siagro) também conclui na hora, mas sem a chave. A resposta é `Ok(new { ... })`, fora
+ * do EDM: sai em camelCase (`refusalKey`); o PascalCase fica como reserva, como no FormController da carga.
+ */
+export function refusalReturnsPendingNote(result: { refusalKey?: string; RefusalKey?: string }): boolean {
+  return !!(result?.refusalKey ?? result?.RefusalKey);
 }

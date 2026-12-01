@@ -758,6 +758,66 @@
 							</t:Table>
 						</uxap:blocks>
 					</uxap:ObjectPageSubSection>
+					<!-- Documentos de devolução da carga e a situação da nota de cada um (GAC-1226). Ligada no
+					     controller (bindRefusalSalesReturns): o filtro depende da chave da carga. -->
+					<uxap:ObjectPageSubSection title="Documentos de devolução" titleUppercase="false">
+						<uxap:blocks>
+							<t:Table
+								id="loadRefusalSalesReturnsTable"
+								selectionMode="None"
+								class="sapUiSizeCondensed"
+								visibleRowCount="5">
+								<t:columns>
+									<t:Column label="Devolução" width="10rem">
+										<t:template>
+											<Link text="{InvoiceNumber}" press=".onOpenRefusalSalesReturn"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Data" width="8rem">
+										<t:template>
+											<Text wrapping="false" text="{ path: 'InvoiceDate', targetType: 'any', formatter: '.formatter.formatDate' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Cliente" width="22rem">
+										<t:template><Text text="{CardCode} - {CardName}" wrapping="false"/></t:template>
+									</t:Column>
+									<t:Column label="Status" hAlign="Center" width="9rem">
+										<t:template>
+											<ObjectStatus
+												inverted="true"
+												state="{ path: 'InvoiceStatus', targetType: 'any', formatter: '.formatter.stateSalesInvoiceStatus' }"
+												text="{ path: 'InvoiceStatus', targetType: 'any', formatter: '.formatter.formatSalesInvoiceStatus' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Situação da nota" hAlign="Center" width="16rem">
+										<t:template>
+											<!-- Devolução sem acompanhamento da nota cai na situação da NF-e, como na lista. -->
+											<ObjectStatus
+												text="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
+													{ path: 'IsNfeReturn', targetType: 'any' },
+													{ path: 'InvoiceStatus', targetType: 'any' },
+													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+													{ path: 'ui>/sapMode', targetType: 'any' }
+												], formatter: '.formatter.formatSalesInvoiceNfeStatus' }"
+												state="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
+													{ path: 'IsNfeReturn', targetType: 'any' },
+													{ path: 'InvoiceStatus', targetType: 'any' },
+													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
+												], formatter: '.formatter.stateSalesInvoiceNfeStatus' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Nota / Série" width="10rem">
+										<t:template><Text text="{ parts: [
+											{ path: 'TaxDocumentNumber', targetType: 'any' },
+											{ path: 'TaxDocumentSeries', targetType: 'any' }
+										], formatter: '.formatter.formatTaxDocumentNumberSeries' }" wrapping="false"/></t:template>
+									</t:Column>
+								</t:columns>
+							</t:Table>
+						</uxap:blocks>
+					</uxap:ObjectPageSubSection>
 				</uxap:subSections>
 			</uxap:ObjectPageSection>
 

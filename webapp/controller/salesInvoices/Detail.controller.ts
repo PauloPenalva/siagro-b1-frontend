@@ -7,7 +7,7 @@ import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import MessageToast from "sap/m/MessageToast";
 import MessageBox from "sap/m/MessageBox";
 import Dialog from "sap/m/Dialog";
-import Input from "sap/m/Input";
+import Input, { Input$LiveChangeEvent } from "sap/m/Input";
 import { ValueState } from "sap/ui/core/library";
 import Table from "sap/ui/table/Table";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
@@ -17,10 +17,16 @@ import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import {
-  canTransmitNfe, cancelsThroughSefaz, cancelsThroughSap, fiscalFilesAvailable, isCancelEnabled,
-  sapCancellationInProgress, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
+  canTransmitNfe, salesInvoiceCancelRoute, fiscalFilesAvailable, isCancelEnabled,
+  canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
   isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
+  isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument, canRemoveSalesReturnTaxDocument,
+  canCompleteNfeConfirmation, salesReturnTaxDocumentLabel, accessKeyCounterText, normalizeAccessKeyInput,
+  isSalesInvoiceReverseVisible,
+  numberAndSeriesFromAccessKey,
+  isReturnTaxDocumentFormComplete, SalesReturnTaxDocumentFields,
 } from "siagrob1/helpers/NfeHelpers";
+import { localIsoDate } from "siagrob1/helpers/DateHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { NfeReturnRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeReturnPayload } from "siagrob1/helpers/NfeReturnHelpers";
@@ -139,6 +145,67 @@ export default class Detail extends BaseController {
     }, sapMode);
   }
 
+  /** Formatter do "Confirmar": regra em `isConfirmButtonVisible` (a devolução própria também confirma primeiro). */
+  isConfirmVisible(invoiceType: string): boolean {
+    return isConfirmButtonVisible(invoiceType);
+  }
+
+  /** Documento da view como os campos que os formatters da nota da devolução recebem (todos targetType any). */
+  private static returnFields(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean): SalesReturnTaxDocumentFields {
+    return {
+      IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus,
+      TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    };
+  }
+
+  /**
+   * Selo da situação da nota no cabeçalho: só na devolução acompanhada pela nota que tem rótulo (a ainda Pendente não
+   * tem — revisão final A-M6/N5).
+   */
+  isSalesReturnTaxDocumentTracked(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean): boolean {
+    return salesReturnTaxDocumentLabel(Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty)) !== "";
+  }
+
+  /** "Estornar" visível: regra em `isSalesInvoiceReverseVisible` (teste no navegador N2). */
+  isReverseVisible(isNfeReturn: boolean, shipmentLoadRefusalKey: string, shipmentLoadKey: string): boolean {
+    return isSalesInvoiceReverseVisible({
+      IsNfeReturn: isNfeReturn, ShipmentLoadRefusalKey: shipmentLoadRefusalKey, ShipmentLoadKey: shipmentLoadKey,
+    });
+  }
+
+  /** "Transmitir NF-e" da devolução confirmada com nota pendente: regra em `canTransmitSalesReturnNfe`. */
+  isSalesReturnTransmitVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
+    sapDraftEntry: number, sapDocEntry: number, sapMode?: boolean): boolean {
+    return canTransmitSalesReturnNfe({
+      ...Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty),
+      SapDraftEntry: sapDraftEntry, SapDocEntry: sapDocEntry,
+    }, sapMode);
+  }
+
+  /** "Informar Nota Fiscal" da devolução: regra em `canInformSalesReturnTaxDocument`. */
+  isSalesReturnInformVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
+    sapMode?: boolean): boolean {
+    return canInformSalesReturnTaxDocument(
+      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty), sapMode);
+  }
+
+  /** "Remover nota informada": regra em `canRemoveSalesReturnTaxDocument` (só STANDALONE). */
+  isSalesReturnRemoveVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
+    sapMode?: boolean): boolean {
+    return canRemoveSalesReturnTaxDocument(
+      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty), sapMode);
+  }
+
+  /** "Concluir confirmação": regra em `canCompleteNfeConfirmation`. */
+  isCompleteNfeConfirmationVisible(invoiceStatus: string, nfeStatus: string, isNfeReturn: boolean,
+    nfeConfirmationError: string, sapMode?: boolean): boolean {
+    return canCompleteNfeConfirmation({
+      InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, NfeConfirmationError: nfeConfirmationError,
+    }, sapMode);
+  }
+
   /** SAPB1: grava o modo e o último erro devolvido pelo SAP (vazio = nenhum) para a tira de erro do cabeçalho. */
   private async refreshSapNfeState(key?: string): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
@@ -187,9 +254,10 @@ export default class Detail extends BaseController {
 
   async onIssueNfe() {
     const ctx = this.getView().getBindingContext() as Context;
-    // Documento Normal: já confirmado, a NF-e é transmitida. Devolução própria e complemento de ICMS: emitir é o que
-    // confirma.
-    const verb = ctx?.getProperty("IsNfeReturn") === true || ctx?.getProperty("InvoiceType") === "IcmsComplement"
+    // Documento já confirmado (Normal ou devolução com nota pendente): a NF-e é transmitida. Devolução própria ainda
+    // Pendente e complemento de ICMS: emitir é o que confirma.
+    const verb = (ctx?.getProperty("IsNfeReturn") === true && ctx?.getProperty("InvoiceStatus") === "Pending")
+      || ctx?.getProperty("InvoiceType") === "IcmsComplement"
       ? "Emitir" : "Transmitir";
     if (!ctx) return;
 
@@ -280,9 +348,11 @@ export default class Detail extends BaseController {
     await openDanfeViewer(ServerRoutes.danfeReport, ctx);
   }
 
-  /** Formatter do DANFE/XML: regra em `fiscalFilesAvailable`. */
-  areFiscalFilesAvailable(nfeStatus: string, sapDocEntry: number, sapMode?: boolean): boolean {
-    return fiscalFilesAvailable({ NfeStatus: nfeStatus, SapDocEntry: sapDocEntry }, sapMode);
+  /** Formatter do DANFE/XML: regra em `fiscalFilesAvailable` (nunca a nota do cliente da devolução em SAPB1). */
+  areFiscalFilesAvailable(nfeStatus: string, sapDocEntry: number, issuedByThirdParty: boolean, sapMode?: boolean): boolean {
+    return fiscalFilesAvailable({
+      NfeStatus: nfeStatus, SapDocEntry: sapDocEntry, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    }, sapMode);
   }
 
   /** Formatter do "Cancelar": regra em `isCancelEnabled`. */
@@ -455,7 +525,7 @@ export default class Detail extends BaseController {
     this._nfeReturnDialog?.close();
   }
 
-  /** Cria a devolução própria e abre a tela dela, onde fica o "Emitir NF-e". */
+  /** Cria a devolução própria e abre a tela dela, onde ficam o "Confirmar" e, depois, a nota (GAC-1226). */
   async onConfirmNfeReturn() {
     // Valor digitado que o tipo Float não leu deixa o número anterior no modelo: o Input fica em
     // Error e o que seria enviado não é o que está na tela.
@@ -488,7 +558,7 @@ export default class Detail extends BaseController {
 
       const key = action.getBoundContext().getProperty("value") as string;
       this._nfeReturnDialog.close();
-      MessageToast.show("Devolução criada. Confira os dados e emita a NF-e.", { closeOnBrowserNavigation: false });
+      MessageToast.show("Devolução criada. Confira os dados e confirme a devolução.", { closeOnBrowserNavigation: false });
       this.navTo("salesInvoicesDetail", { id: key });
     } catch {
       // O handler global de mensagens do OData (Component) já mostrou o erro do servidor.
@@ -588,6 +658,127 @@ export default class Detail extends BaseController {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Nota da devolução emitida pelo cliente (GAC-1226 §6.4)              */
+  /* ------------------------------------------------------------------ */
+
+  private _returnTaxDocumentDialog: Dialog;
+
+  /** Contador do campo da chave de acesso ("dígitos/44"). */
+  accessKeyCounter(accessKey: string): string {
+    return accessKeyCounterText(accessKey);
+  }
+
+  /** Confirmar do diálogo: os quatro campos e a chave com 44 dígitos (o resto o servidor confere). */
+  isReturnTaxDocumentFormComplete(number: string, series: string, accessKey: string, issueDate: string): boolean {
+    return isReturnTaxDocumentFormComplete({ Number: number, Series: series, AccessKey: accessKey, IssueDate: issueDate });
+  }
+
+  /** "Informar Nota Fiscal": diálogo com número, série, chave e data de emissão (hoje, pelo calendário local). */
+  async onInformReturnTaxDocument() {
+    if (!this.getView().getBindingContext()) {
+      return;
+    }
+
+    this.getView().setModel(new JSONModel({
+      Number: "", Series: "", AccessKey: "", IssueDate: localIsoDate(new Date()), busy: false,
+    }), "returnTaxDocument");
+
+    this._returnTaxDocumentDialog ??= await DialogHelper.createDialog(
+      this, "siagrob1.view.salesInvoices.fragments.ReturnTaxDocumentDialog");
+    this._returnTaxDocumentDialog.open();
+  }
+
+  onCloseReturnTaxDocument() {
+    this._returnTaxDocumentDialog?.close();
+  }
+
+  /**
+   * Chave só com dígitos, no máximo 44 (a colada da consulta da SEFAZ vem com espaços e pontos). Completa, preenche
+   * número e série que ainda estiverem vazios.
+   */
+  onReturnAccessKeyLiveChange(ev: Input$LiveChangeEvent) {
+    const model = this.getView().getModel("returnTaxDocument") as JSONModel;
+    const digits = normalizeAccessKeyInput(ev.getParameter("value"));
+    model.setProperty("/AccessKey", digits);
+    if (ev.getSource().getValue() !== digits) {
+      ev.getSource().setValue(digits);
+    }
+
+    const fromKey = numberAndSeriesFromAccessKey(digits);
+    if (fromKey) {
+      if (!(model.getProperty("/Number") as string)?.trim()) model.setProperty("/Number", fromKey.number);
+      if (!(model.getProperty("/Series") as string)?.trim()) model.setProperty("/Series", fromKey.series);
+    }
+  }
+
+  /**
+   * Grava a nota do cliente. As validações (dígito verificador, modelo, número/série, CNPJ do cliente, chave repetida,
+   * situação da devolução) são do servidor e voltam 400 com a mensagem. O desfecho não tem o estado "informada": o
+   * documento é relido.
+   */
+  async onConfirmReturnTaxDocument() {
+    const ctx = this.getView().getBindingContext() as Context;
+    const model = this.getView().getModel("returnTaxDocument") as JSONModel;
+    const form = model.getData() as { Number: string; Series: string; AccessKey: string; IssueDate: string };
+    if (!ctx || !isReturnTaxDocumentFormComplete(form)) {
+      return;
+    }
+
+    model.setProperty("/busy", true);
+    try {
+      const result = await sendJson("POST", ServerRoutes.salesReturnsInformTaxDocument, {
+        Key: ctx.getProperty("Key") as string,
+        Number: form.Number.trim(),
+        Series: form.Series.trim(),
+        AccessKey: form.AccessKey,
+        // Edm.DateTimeOffset: o servidor usa só a data.
+        IssueDate: `${form.IssueDate}T00:00:00Z`,
+      });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return;
+      }
+
+      this._returnTaxDocumentDialog.close();
+      MessageToast.show("Nota do cliente informada.");
+      await this.refreshAfterReturnTaxDocument(ctx);
+    } finally {
+      model.setProperty("/busy", false);
+    }
+  }
+
+  /** "Remover nota informada" (STANDALONE): a devolução volta a "Nota pendente". */
+  async onRemoveReturnTaxDocument() {
+    const ctx = this.getView().getBindingContext() as Context;
+    if (!ctx || !(await confirmDialog("Remover a nota do cliente informada nesta devolução?", "Remover nota informada"))) {
+      return;
+    }
+
+    this.setBusy(true);
+    try {
+      const result = await sendJson("POST", ServerRoutes.salesReturnsRemoveTaxDocument, { Key: ctx.getProperty("Key") as string });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return;
+      }
+
+      MessageToast.show("Nota informada removida. A devolução voltou a ficar com nota pendente.");
+      await this.refreshAfterReturnTaxDocument(ctx);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  private async refreshAfterReturnTaxDocument(ctx: Context) {
+    try {
+      await ctx.requestRefresh();
+    } catch {
+      // a releitura falhar não pode travar a tela
+    }
+    this.refreshCommentsList();
+  }
+
   async onReverse() {
     const ctx = this.getView().getBindingContext() as Context;
     if (!ctx) {
@@ -615,44 +806,35 @@ export default class Detail extends BaseController {
       return;
     }
 
-    // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
-    // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
-    if (cancelsThroughSefaz({
-      NfeStatus: ctx.getProperty("NfeStatus") as string,
-      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
-      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
-    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
-      const justification = await openNfeCancelDialog(this.getView());
-      if (justification !== null) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
-      }
-      return;
-    }
-
-    // SAPB1: o cancelamento da NF-e vai pelo TaxPlus. Com um pedido já aberto o servidor só o continua e ignora a
-    // justificativa, então não se pergunta de novo.
-    const sapMode = (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
-    const nfeStatusReason = ctx.getProperty("NfeStatusReason") as string;
-    if (cancelsThroughSap({
+    // Caminho decidido em `salesInvoiceCancelRoute` (NfeHelpers): SEFAZ no STANDALONE; TaxPlus em SAPB1 (venda ou
+    // devolução de NF-e própria), sem justificativa quando o pedido já está aberto (o servidor só o continua) ou quando
+    // a devolução tem a nota do cliente (o servidor recusa com a mensagem do caso); senão, o cancelamento comum.
+    const route = salesInvoiceCancelRoute({
       NfeStatus: ctx.getProperty("NfeStatus") as string,
       InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
       SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
       SapDocEntry: ctx.getProperty("SapDocEntry") as number,
-      NfeStatusReason: nfeStatusReason,
-    }, sapMode)) {
-      if (sapCancellationInProgress(nfeStatusReason)) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
+      NfeStatusReason: ctx.getProperty("NfeStatusReason") as string,
+      IsNfeReturn: ctx.getProperty("IsNfeReturn") as boolean,
+      TaxDocumentIssuedByThirdParty: ctx.getProperty("TaxDocumentIssuedByThirdParty") as boolean,
+    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean);
+
+    switch (route) {
+      case "SefazWithJustification":
+      case "SapWithJustification": {
+        const justification = await openNfeCancelDialog(this.getView());
+        if (justification !== null) {
+          await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
+        }
         return;
       }
-      const justification = await openNfeCancelDialog(this.getView());
-      if (justification !== null) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
-      }
-      return;
-    }
-
-    if (await DialogHelper.confirmDialog("Cancelar documento de saída ?")) {
-      await this.invokeAction("/SalesInvoicesCancel(...)", ctx, "Documento de saída cancelado com sucesso.");
+      case "SapWithoutJustification":
+        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
+        return;
+      default:
+        if (await DialogHelper.confirmDialog("Cancelar documento de saída ?")) {
+          await this.invokeAction("/SalesInvoicesCancel(...)", ctx, "Documento de saída cancelado com sucesso.");
+        }
     }
   }
 

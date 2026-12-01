@@ -1,0 +1,68 @@
+<core:FragmentDefinition
+    xmlns="sap.m"
+    xmlns:f="sap.ui.layout.form"
+    xmlns:core="sap.ui.core"
+>
+<!-- "Informar Nota Fiscal" da devolução (GAC-1226): a nota que o CLIENTE emitiu. O servidor confere dígito
+     verificador, modelo 55, número e série contra a chave e o CNPJ emitente; aqui só o tamanho da chave.
+     maxLength 60, e não 44: a chave colada com espaços e pontos seria cortada antes de o liveChange tirar os
+     separadores (normalizeAccessKeyInput deixa só os 44 dígitos).
+     Fragmento próprio: o NotaFiscalDialog serve a venda Normal em SAPB1, com "sem nota" e sem data de emissão. -->
+<Dialog id="salesReturnTaxDocumentDialog" title="Informar Nota Fiscal do cliente" busyIndicatorDelay="0"
+  busy="{returnTaxDocument>/busy}" contentWidth="32rem">
+  <content>
+    <f:Form editable="true">
+      <f:layout>
+        <f:ColumnLayout columnsM="1" columnsL="1" columnsXL="1"/>
+      </f:layout>
+      <f:formContainers>
+        <f:FormContainer>
+          <f:formElements>
+            <f:FormElement label="Chave de acesso">
+              <f:fields>
+                <Input
+                  value="{returnTaxDocument>/AccessKey}"
+                  valueLiveUpdate="true"
+                  maxLength="60"
+                  required="true"
+                  placeholder="44 dígitos"
+                  description="{ path: 'returnTaxDocument>/AccessKey', formatter: '.accessKeyCounter' }"
+                  liveChange=".onReturnAccessKeyLiveChange"/>
+              </f:fields>
+            </f:FormElement>
+            <f:FormElement label="Número">
+              <f:fields>
+                <Input value="{returnTaxDocument>/Number}" valueLiveUpdate="true" maxLength="9" required="true"/>
+              </f:fields>
+            </f:FormElement>
+            <f:FormElement label="Série">
+              <f:fields>
+                <Input value="{returnTaxDocument>/Series}" valueLiveUpdate="true" maxLength="3" required="true"/>
+              </f:fields>
+            </f:FormElement>
+            <f:FormElement label="Data de emissão">
+              <f:fields>
+                <DatePicker value="{returnTaxDocument>/IssueDate}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"
+                  required="true"/>
+              </f:fields>
+            </f:FormElement>
+          </f:formElements>
+        </f:FormContainer>
+      </f:formContainers>
+    </f:Form>
+  </content>
+  <footer>
+    <OverflowToolbar>
+      <ToolbarSpacer/>
+      <Button text="Confirmar" type="Emphasized" press=".onConfirmReturnTaxDocument"
+        enabled="{ parts: [
+          { path: 'returnTaxDocument>/Number' },
+          { path: 'returnTaxDocument>/Series' },
+          { path: 'returnTaxDocument>/AccessKey' },
+          { path: 'returnTaxDocument>/IssueDate' }
+        ], formatter: '.isReturnTaxDocumentFormComplete' }"/>
+      <Button text="Fechar" press=".onCloseReturnTaxDocument"/>
+    </OverflowToolbar>
+  </footer>
+</Dialog>
+</core:FragmentDefinition>

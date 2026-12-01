@@ -232,6 +232,9 @@ export default {
   salesInvoiceItemsReport: '/reports/SalesInvoiceItems',
   purchaseInvoiceItemsReport: '/reports/PurchaseInvoiceItems',
   salesReturnsReport: '/reports/SalesReturns',
+  // Devoluções com nota pendente (GAC-1226): PDF e as mesmas linhas em JSON para o Excel no navegador.
+  salesReturnsPendingTaxDocumentReport: '/reports/SalesReturnsPendingTaxDocument',
+  salesReturnsPendingTaxDocumentReportRows: '/reports/SalesReturnsPendingTaxDocument/rows',
   shipmentLoadsByPeriodReport: '/reports/ShipmentLoadsByPeriod',
   salesShipmentReleasesByPeriodReport: '/reports/SalesShipmentReleasesByPeriod',
   shipmentReleasesByPeriodReport: '/reports/ShipmentReleasesByPeriod',
@@ -330,6 +333,9 @@ export default {
   salesInvoicesRefreshSapStatus: '/odata/SalesInvoicesRefreshSapStatus',
   salesInvoicesSapLastError: (key: string): string => `/odata/SalesInvoicesSapLastError(Key=${key})`,
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
+  // Nota da devolução emitida pelo cliente (GAC-1226): informar e remover.
+  salesReturnsInformTaxDocument: '/odata/SalesReturnsInformTaxDocument',
+  salesReturnsRemoveTaxDocument: '/odata/SalesReturnsRemoveTaxDocument',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
   salesInvoicesSapDanfe: '/odata/SalesInvoicesSapDanfe',
   danfeReport: '/reports/Danfe',
