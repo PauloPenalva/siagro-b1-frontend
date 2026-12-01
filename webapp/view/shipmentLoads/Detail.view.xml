@@ -791,20 +791,21 @@
 									</t:Column>
 									<t:Column label="Situação da nota" hAlign="Center" width="16rem">
 										<t:template>
+											<!-- Devolução sem acompanhamento da nota cai na situação da NF-e, como na lista. -->
 											<ObjectStatus
 												text="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
 													{ path: 'IsNfeReturn', targetType: 'any' },
 													{ path: 'InvoiceStatus', targetType: 'any' },
-													{ path: 'NfeStatus', targetType: 'any' },
 													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
 													{ path: 'ui>/sapMode', targetType: 'any' }
-												], formatter: '.formatter.formatSalesReturnTaxDocument' }"
+												], formatter: '.formatter.formatSalesInvoiceNfeStatus' }"
 												state="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
 													{ path: 'IsNfeReturn', targetType: 'any' },
 													{ path: 'InvoiceStatus', targetType: 'any' },
-													{ path: 'NfeStatus', targetType: 'any' },
 													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
-												], formatter: '.formatter.stateSalesReturnTaxDocument' }"/>
+												], formatter: '.formatter.stateSalesInvoiceNfeStatus' }"/>
 										</t:template>
 									</t:Column>
 									<t:Column label="Nota / Série" width="10rem">

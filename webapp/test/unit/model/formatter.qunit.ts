@@ -267,3 +267,15 @@ QUnit.test("formatNfeStatusForMode: Processing depende do modo; demais seguem fo
 	assert.strictEqual(formatter.formatNfeStatusForMode("Authorized", true), "Autorizada");
 	assert.strictEqual(formatter.formatNfeStatusForMode("None", true), "");
 });
+
+QUnit.module("formatter - situação da NF-e x nota da devolução (GAC-1226)");
+
+QUnit.test("devolução acompanhada mostra o estado da nota; as demais, a situação da NF-e", function (assert) {
+	assert.strictEqual(formatter.formatSalesInvoiceNfeStatus("None", true, "Confirmed", false, false), "Nota pendente");
+	assert.strictEqual(formatter.formatSalesInvoiceNfeStatus("None", true, "Confirmed", true, true), "Nota do cliente informada");
+	assert.strictEqual(formatter.formatSalesInvoiceNfeStatus("Authorized", false, "Confirmed", false, false), "Autorizada",
+		"devolução não acompanhada pela nota");
+	assert.strictEqual(formatter.formatSalesInvoiceNfeStatus("None", false, "Confirmed", false, false), "");
+	assert.strictEqual(formatter.stateSalesInvoiceNfeStatus("None", true, "Confirmed", false), "Warning");
+	assert.strictEqual(formatter.stateSalesInvoiceNfeStatus("Rejected", false, "Confirmed", false), "Error");
+});

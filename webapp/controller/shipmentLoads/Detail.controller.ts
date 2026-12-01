@@ -25,6 +25,7 @@ import { SAP_INVOICE_LINK_ENABLED, canUnlinkSapInvoices, formatMoney, linkTypeTe
 import { sendJson, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   destinationParameters, RefusalSuccessKind, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
+  refusalReturnsPendingNote,
 } from "siagrob1/helpers/refusalPayload";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -1157,9 +1158,10 @@ export default class Detail extends BaseController {
         refusalModel.setProperty("/busy", false);
       }
 
-      // A resposta traz `RefusalKey` quando as devoluções nasceram marcadas para nota: a recusa já está concluída, com
-      // elas confirmadas e a nota pendente (GAC-1226). Sem a chave, segue a mensagem do destino.
-      const refusalKey = (action.getBoundContext()?.getObject() as { RefusalKey?: string })?.RefusalKey;
+      // A resposta traz a chave da recusa só quando as devoluções nasceram marcadas para nota: a recusa já está
+      // concluída, com elas confirmadas e a nota pendente (GAC-1226). Sem a chave, segue a mensagem do destino.
+      const returnsPendingNote = refusalReturnsPendingNote(
+        action.getBoundContext()?.getObject() as { refusalKey?: string; RefusalKey?: string });
 
       this._refusalDialog.close();
       this.refreshAll();
@@ -1172,7 +1174,7 @@ export default class Detail extends BaseController {
         Warehouse: "Recusa registrada. Mercadoria devolvida ao armazém.",
         Rebilling: "Recusa registrada. Carga disponível para novo faturamento.",
       };
-      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, !!refusalKey)], { duration: 6000 });
+      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, returnsPendingNote)], { duration: 6000 });
     } catch (e) {
       MessageBox.error((e as Error).message);
     } finally {

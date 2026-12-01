@@ -8,7 +8,7 @@ import {
 	salesReturnTaxDocumentState, salesReturnTaxDocumentText, salesReturnTaxDocumentStatusState,
 	isSalesReturnTaxDocumentPending, isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument,
 	canRemoveSalesReturnTaxDocument, canCompleteNfeConfirmation, onlyDigits, accessKeyCounterText,
-	numberAndSeriesFromAccessKey, isReturnTaxDocumentFormComplete, NFE_ACCESS_KEY_LENGTH,
+	numberAndSeriesFromAccessKey, isReturnTaxDocumentFormComplete, NFE_ACCESS_KEY_LENGTH, normalizeAccessKeyInput,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -563,4 +563,15 @@ QUnit.test("diálogo da nota do cliente: Confirmar só com os quatro campos e a 
 	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, AccessKey: form.AccessKey.slice(1) }), false, "43 dígitos");
 	assert.strictEqual(isReturnTaxDocumentFormComplete({ ...form, AccessKey: form.AccessKey.slice(1) + "x" }), false, "não dígito");
 	assert.strictEqual(isReturnTaxDocumentFormComplete(undefined), false);
+});
+
+QUnit.test("diálogo da nota do cliente: chave colada com espaços e pontos vira os 44 dígitos, sem perder o fim", function (assert) {
+	const key = "35261112345678000195550010000001231123456789";
+	const spaced = "3526 1112 3456 7800 0195 5500 1000 0001 2311 2345 6789";
+	const dotted = "35.2611.12.345.678/0001-95.55.001.000.000.123.1.1234.5678.9";
+	assert.ok(spaced.length > NFE_ACCESS_KEY_LENGTH && dotted.length > NFE_ACCESS_KEY_LENGTH);
+	assert.strictEqual(normalizeAccessKeyInput(spaced), key);
+	assert.strictEqual(normalizeAccessKeyInput(dotted), key);
+	assert.strictEqual(normalizeAccessKeyInput(key + "12"), key, "corta em 44 dígitos");
+	assert.strictEqual(normalizeAccessKeyInput(undefined), "");
 });

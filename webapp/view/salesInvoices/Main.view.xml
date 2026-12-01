@@ -289,7 +289,8 @@
 							<Text text="{ChaveNFe}" wrapping="false" />
 						</t:template>
 					</t:Column>
-          <t:Column label="Situação NF-e" width="9rem" hAlign="Center" visible="{= ${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true }">
+          <!-- Também em SAPB1 (GAC-1226 §6.4): a devolução mostra ali a situação da nota. -->
+          <t:Column label="Situação NF-e" width="9rem" hAlign="Center" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true || (${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true) }">
             <t:template>
               <!-- Devolução marcada para nota: o estado da nota (Nota pendente, Nota do cliente informada...). -->
               <ObjectStatus

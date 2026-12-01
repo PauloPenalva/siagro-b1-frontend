@@ -533,6 +533,14 @@ export function onlyDigits(text: string): string {
   return (text ?? "").replace(/\D/g, "");
 }
 
+/**
+ * Valor do campo da chave depois de digitar/colar: só os dígitos, no máximo 44. O campo aceita mais caracteres que
+ * isso (maxLength 60) para a chave colada com espaços e pontos não ser cortada antes de os separadores saírem.
+ */
+export function normalizeAccessKeyInput(text: string): string {
+  return onlyDigits(text).slice(0, NFE_ACCESS_KEY_LENGTH);
+}
+
 /** Contador do campo da chave de acesso: "dígitos/44". */
 export function accessKeyCounterText(accessKey: string): string {
   return `${onlyDigits(accessKey).length}/${NFE_ACCESS_KEY_LENGTH}`;

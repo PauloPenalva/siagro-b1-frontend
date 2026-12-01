@@ -21,7 +21,8 @@ import {
   sapCancellationInProgress, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
   isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
   isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument, canRemoveSalesReturnTaxDocument,
-  canCompleteNfeConfirmation, salesReturnTaxDocumentState, accessKeyCounterText, onlyDigits, numberAndSeriesFromAccessKey,
+  canCompleteNfeConfirmation, salesReturnTaxDocumentState, accessKeyCounterText, normalizeAccessKeyInput,
+  numberAndSeriesFromAccessKey,
   isReturnTaxDocumentFormComplete, SalesReturnTaxDocumentFields,
 } from "siagrob1/helpers/NfeHelpers";
 import { localIsoDate } from "siagrob1/helpers/DateHelpers";
@@ -681,12 +682,12 @@ export default class Detail extends BaseController {
   }
 
   /**
-   * Chave só com dígitos (a colada da consulta da SEFAZ vem com espaços e pontos). Completa, preenche número e série
-   * que ainda estiverem vazios.
+   * Chave só com dígitos, no máximo 44 (a colada da consulta da SEFAZ vem com espaços e pontos). Completa, preenche
+   * número e série que ainda estiverem vazios.
    */
   onReturnAccessKeyLiveChange(ev: Input$LiveChangeEvent) {
     const model = this.getView().getModel("returnTaxDocument") as JSONModel;
-    const digits = onlyDigits(ev.getParameter("value"));
+    const digits = normalizeAccessKeyInput(ev.getParameter("value"));
     model.setProperty("/AccessKey", digits);
     if (ev.getSource().getValue() !== digits) {
       ev.getSource().setValue(digits);

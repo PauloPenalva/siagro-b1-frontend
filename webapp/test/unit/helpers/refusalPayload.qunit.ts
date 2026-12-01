@@ -1,5 +1,6 @@
 import {
 	destinationFromIndex, destinationParameters, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
+	refusalReturnsPendingNote,
 } from "siagrob1/helpers/refusalPayload";
 
 QUnit.module("refusalPayload - destino e validação da recusa de carga");
@@ -71,4 +72,13 @@ QUnit.test("mensagem de sucesso: recusa concluída com devoluções de nota pend
 	assert.strictEqual(refusalSuccessKind("Warehouse", true), "ReturnsPendingNote");
 	assert.strictEqual(refusalSuccessKind("Transshipment", false), "Transshipment");
 	assert.strictEqual(refusalSuccessKind("Rebilling", false), "Rebilling");
+});
+
+QUnit.test("resposta da recusa: só a RefusalKey (camelCase ou PascalCase) indica devoluções com nota pendente", function (assert) {
+	const key = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+	assert.strictEqual(refusalReturnsPendingNote({ refusalKey: key }), true, "Ok(new { ... }) sai em camelCase");
+	assert.strictEqual(refusalReturnsPendingNote({ RefusalKey: key }), true);
+	assert.strictEqual(refusalReturnsPendingNote({ refusalKey: null }), false, "recusa de documentos sem nota acompanhada");
+	assert.strictEqual(refusalReturnsPendingNote({ key: key } as { refusalKey?: string }), false, "chave da carga não conta");
+	assert.strictEqual(refusalReturnsPendingNote(undefined), false);
 });

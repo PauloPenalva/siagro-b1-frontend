@@ -78,3 +78,13 @@ export type RefusalSuccessKind = "ReturnsPendingNote" | "TransitLoss" | "Transsh
 export function refusalSuccessKind(destination: RefusalDestinationKey, returnsPendingNote: boolean): RefusalSuccessKind {
   return returnsPendingNote ? "ReturnsPendingNote" : destination;
 }
+
+/**
+ * A recusa gerou devoluções acompanhadas pela nota? O servidor só preenche `RefusalKey` quando grava o registro da
+ * recusa, o que acontece só para devoluções marcadas para nota; a recusa de documentos sem esse acompanhamento (papel,
+ * venda do SAP não emitida pelo Siagro) também conclui na hora, mas sem a chave. A resposta é `Ok(new { ... })`, fora
+ * do EDM: sai em camelCase (`refusalKey`); o PascalCase fica como reserva, como no FormController da carga.
+ */
+export function refusalReturnsPendingNote(result: { refusalKey?: string; RefusalKey?: string }): boolean {
+  return !!(result?.refusalKey ?? result?.RefusalKey);
+}
