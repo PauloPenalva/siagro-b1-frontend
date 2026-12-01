@@ -348,6 +348,9 @@ export default {
   purchaseInvoicesIssueNfe: '/odata/PurchaseInvoicesIssueNfe',
   purchaseInvoicesConsultNfe: '/odata/PurchaseInvoicesConsultNfe',
   purchaseInvoicesCompleteNfeConfirmation: '/odata/PurchaseInvoicesCompleteNfeConfirmation',
+  // SAPB1 (GAC-1226): nota de entrada do SAP — relê a situação (adota ou estorna, nunca lança) e o último erro do SAP.
+  purchaseInvoicesRefreshSapStatus: '/odata/PurchaseInvoicesRefreshSapStatus',
+  purchaseInvoicesSapLastError: (key: string): string => `/odata/PurchaseInvoicesSapLastError(Key=${key})`,
   purchaseInvoicesNfeXml: '/odata/PurchaseInvoicesNfeXml',
   purchaseInvoicesDanfeReport: '/reports/Danfe/purchase-invoices',
   purchaseInvoicesCreateNfeReturn: '/PurchaseInvoicesCreateNfeReturn(...)',

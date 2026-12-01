@@ -41,6 +41,10 @@ let nfeModeSequence = 0;
 // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; undefined = ainda não lido
 let isStandaloneErp: boolean | undefined;
 
+/** Modo SAPB1, lido na mesma resposta que `isStandaloneErp` (como `ui>/sapMode` das telas de venda). */
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; undefined = ainda não lido
+let isSapErp: boolean | undefined;
+
 /**
  * Naturezas de entrada que são de "outra compra" (serviço, consumo, ativo): não exigem contrato e geram título.
  * Código → true. Vazio fora do STANDALONE; undefined = ainda não lido (uma falha de leitura não é gravada aqui).
@@ -325,9 +329,7 @@ export abstract class BaseController extends CommonController {
     }
 
     try {
-      if (isStandaloneErp === undefined) {
-        isStandaloneErp = (await this.getSystemInfo())?.erp?.trim().toUpperCase() === "STANDALONE";
-      }
+      await this.loadErpMode();
       if (!isStandaloneErp) {
         otherPurchaseUsagesCache = {};
         usagePurposesCache = {};
@@ -458,23 +460,33 @@ export abstract class BaseController extends CommonController {
     }
   }
 
-  private async refreshStorageDepositMode(uiModel: JSONModel, isCurrent: () => boolean): Promise<void> {
+  /** Lê o modo do ERP uma vez (cache de módulo): STANDALONE e SAPB1 saem da mesma resposta. Falha = continua sem ler. */
+  private async loadErpMode(): Promise<void> {
     if (isStandaloneErp === undefined) {
-      try {
-        isStandaloneErp = (await this.getSystemInfo())?.erp?.trim().toUpperCase() === "STANDALONE";
-      } catch {
-        // Sem resposta: sem a coluna; a próxima chamada tenta de novo.
-        if (isCurrent()) {
-          uiModel.setProperty("/storageDepositMode", false);
-          uiModel.setProperty("/standalone", false);
-        }
-        return;
+      const erp = (await this.getSystemInfo())?.erp?.trim().toUpperCase();
+      isStandaloneErp = erp === "STANDALONE";
+      isSapErp = erp === "SAPB1";
+    }
+  }
+
+  private async refreshStorageDepositMode(uiModel: JSONModel, isCurrent: () => boolean): Promise<void> {
+    try {
+      await this.loadErpMode();
+    } catch {
+      // Sem resposta: sem a coluna e sem nada do SAP (modo desconhecido); a próxima chamada tenta de novo.
+      if (isCurrent()) {
+        uiModel.setProperty("/storageDepositMode", false);
+        uiModel.setProperty("/standalone", false);
+        uiModel.setProperty("/sapMode", undefined);
       }
+      return;
     }
     if (isCurrent()) {
       uiModel.setProperty("/storageDepositMode", isStandaloneErp);
       // O tipo "Complemento de ICMS" só é oferecido em STANDALONE (spec 2026-10-17 D10; o servidor recusa em SAPB1).
       uiModel.setProperty("/standalone", isStandaloneErp);
+      // Nota de entrada no SAP (GAC-1226): só com o modo lido; até lá fica como está (undefined = nada oferecido).
+      uiModel.setProperty("/sapMode", isSapErp);
     }
   }
 

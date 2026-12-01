@@ -235,6 +235,115 @@ export const PURCHASE_ITEM_SELECT =
 	"CstIcms,IcmsBase,IcmsRate,IcmsValue,IcmsBaseReduction,IcmsDeferral,IcmsOperationValue,IcmsDeferredValue," +
 	"IcmsBenefitCode,CstPis,PisBase,PisRate,PisValue,CstCofins,CofinsBase,CofinsRate,CofinsValue,IbsCbsCst," +
 	"IbsCbsClassCode,IbsCbsBase,CbsRate,CbsRateReduction,CbsValue,IbsStateRate,IbsMunicipalRate,IbsRateReduction," +
-	"IbsStateValue,IbsMunicipalValue,NfeItemNumber,FreightValue,InsuranceValue,DiscountValue,OtherExpensesValue,ComplementAmount," +
+	"IbsStateValue,IbsMunicipalValue,NfeItemNumber,SapTaxCode,FreightValue,InsuranceValue,DiscountValue,OtherExpensesValue,ComplementAmount," +
 	"FunruralBase,FunruralInssRate,FunruralInssValue,FunruralRatRate,FunruralRatValue,FunruralSenarRate,FunruralSenarValue," +
 	DIFAL_SELECT;
+
+/* ------------------------------------------------------------------ */
+/* Nota de entrada no SAP (GAC-1226, SAPB1)                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Campos do documento de entrada que decidem a nota no SAP. `sapMode` é tri-state como em NfeHelpers: true = SAPB1,
+ * false = STANDALONE, undefined = modo ainda não lido — nos dois últimos nada é oferecido (no STANDALONE nada muda).
+ */
+export type PurchaseSapFields = {
+	InvoiceStatus?: string; IssuerType?: string; InvoiceType?: string; TaxDocumentKind?: string;
+	SapDocEntry?: number; SapDocNum?: number; SapPendingReason?: string;
+};
+
+/** Desfecho do "Atualizar situação" (`PurchaseInvoiceSapStatusDto`), já com os nomes do OData. */
+export type PurchaseSapStatusOutcome = { InvoiceStatus?: string; SapDocNum?: number; SapPendingReason?: string };
+
+const present = (value: unknown): boolean => value !== null && value !== undefined;
+
+/**
+ * Documento que o Confirmar lança no SAP: SAPB1, terceiro, Normal e NF-e. A filial ligada é a quarta condição, que só o
+ * servidor sabe; a tela oferece pelas três e o servidor recusa com a mensagem dele.
+ */
+export function isSapTrackedPurchase(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return sapMode === true && doc?.IssuerType === "ThirdParty" && doc?.InvoiceType === "Normal" &&
+		doc?.TaxDocumentKind === "Nfe";
+}
+
+/** O documento acompanhado tem a nota de entrada gravada (`SapDocEntry`): o Estornar/Cancelar a cancela no SAP. */
+export function hasSapPurchaseNote(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return isSapTrackedPurchase(doc, sapMode) && present(doc.SapDocEntry);
+}
+
+/** Cabeçalho: "Nota no SAP: 139120"; vazio sem nota ou fora do acompanhado. */
+export function sapPurchaseNoteText(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return hasSapPurchaseNote(doc, sapMode) && present(doc.SapDocNum) ? `Nota no SAP: ${doc.SapDocNum}` : "";
+}
+
+/** "Atualizar situação": acompanhado e não cancelado (Pendente adota a nota existente; Confirmado confere a nota). */
+export function canRefreshPurchaseSapStatus(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
+}
+
+/** Faixa de aviso: `SapPendingReason` em SAPB1, no Pendente e no Confirmado; vazio no STANDALONE ou modo desconhecido. */
+export function sapPurchasePendingWarning(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return sapMode === true ? (doc?.SapPendingReason ?? "") : "";
+}
+
+/** Faixa de erro: o último erro do SAP (`ui>/sapLastError`) só em SAPB1; vazio no STANDALONE ou modo desconhecido. */
+export function sapPurchaseErrorText(lastError: string, sapMode?: boolean): string {
+	return sapMode === true ? (lastError ?? "") : "";
+}
+
+/** Pergunta do Confirmar: o acompanhado avisa que a nota será lançada no SAP. */
+export function purchaseConfirmQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return isSapTrackedPurchase(doc, sapMode)
+		? "Confirmar este documento de entrada ? A nota de entrada será lançada no SAP."
+		: "Confirmar este documento de entrada ?";
+}
+
+/** Depois de confirmar: o número da nota vem do documento relido (sem nota = confirmação sem SAP). */
+export function purchaseConfirmedMessage(sapDocNum?: number): string {
+	return present(sapDocNum) ? `Documento confirmado. Nota de entrada ${sapDocNum} lançada no SAP.` : "Documento confirmado.";
+}
+
+/** Depois de estornar: `hadSapNote` é lido do documento ANTES da ação (depois dela os campos do SAP vêm limpos). */
+export function purchaseReversedMessage(hadSapNote: boolean): string {
+	return hadSapNote === true ? "Confirmação estornada. A nota de entrada foi cancelada no SAP." : "Confirmação estornada.";
+}
+
+/** Depois de cancelar o documento: mesma regra do estorno. */
+export function purchaseCancelledMessage(hadSapNote: boolean): string {
+	return hadSapNote === true ? "Documento cancelado. A nota de entrada foi cancelada no SAP." : "Documento cancelado.";
+}
+
+/**
+ * Resposta do "Atualizar situação" com os nomes do OData. A rota devolve camelCase (`invoiceStatus`); aceita também
+ * PascalCase, e o enum volta com a inicial maiúscula.
+ */
+export function normalizePurchaseSapStatus(data: unknown): PurchaseSapStatusOutcome {
+	const raw = (data ?? {}) as Record<string, unknown>;
+	const pick = (name: string): unknown => raw[name] ?? raw[name.charAt(0).toLowerCase() + name.slice(1)] ?? undefined;
+	const status = pick("InvoiceStatus") as string;
+	const docNum = pick("SapDocNum") as number;
+	const reason = pick("SapPendingReason") as string;
+
+	return {
+		InvoiceStatus: status ? status.charAt(0).toUpperCase() + status.slice(1) : undefined,
+		SapDocNum: present(docNum) ? docNum : undefined,
+		SapPendingReason: reason || undefined,
+	};
+}
+
+/**
+ * Mensagem do "Atualizar situação" (nunca lança nota: adota a existente ou estorna o documento cuja nota foi cancelada
+ * no SAP). Aviso do SAP vence; senão, a situação em que o documento ficou.
+ */
+export function purchaseSapRefreshMessage(outcome: PurchaseSapStatusOutcome): { type: "success" | "warning"; text: string } {
+	if (outcome?.SapPendingReason) {
+		return { type: "warning", text: outcome.SapPendingReason };
+	}
+	if (outcome?.InvoiceStatus === "Confirmed" && present(outcome.SapDocNum)) {
+		return { type: "success", text: `Situação atualizada: nota de entrada ${outcome.SapDocNum} no SAP.` };
+	}
+	if (outcome?.InvoiceStatus === "Pending") {
+		return { type: "success", text: "Situação atualizada: o documento está pendente." };
+	}
+	return { type: "success", text: "Situação atualizada." };
+}

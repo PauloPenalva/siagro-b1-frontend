@@ -29,6 +29,9 @@ import { ReturnableRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeRetu
 import {
   PURCHASE_ITEM_SELECT, PurchaseNfeState, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe,
   allUsagesAllowCounterNote, canReturnPurchase, canReturnThirdPartyPurchase, counterNoteText, isValidCounterNote, PurchaseReturnItemRow,
+  canRefreshPurchaseSapStatus, hasSapPurchaseNote, isSapTrackedPurchase, normalizePurchaseSapStatus, purchaseCancelledMessage,
+  purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
+  sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
@@ -110,6 +113,8 @@ export default class Detail extends BaseController {
     this.suspendTransportedLists();
     uiModel.setProperty("/cteFreightCount", 0);
     uiModel.setProperty("/cteIcmsWarning", "");
+    // Erro do SAP do documento anterior não pode aparecer neste (SAPB1, GAC-1226).
+    uiModel.setProperty("/sapLastError", "");
     this.resetStorageReturn();
     uiModel.setProperty("/counterNote", { ...NO_LINK });
     uiModel.setProperty("/producerInvoice", { ...NO_LINK });
@@ -157,6 +162,9 @@ export default class Detail extends BaseController {
     if (this.getView().getBindingContext() !== oContext) {
       return;
     }
+
+    // `/sapMode` já foi resolvido pelo refreshNfeMode acima.
+    void this.refreshSapLastError(oContext, state);
 
     const nfeMode = uiModel.getProperty("/nfeMode") === true;
     const taxLocked = uiModel.getProperty("/taxLocked") === true;
@@ -558,6 +566,128 @@ export default class Detail extends BaseController {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Nota de entrada no SAP (SAPB1, GAC-1226)                            */
+  /* ------------------------------------------------------------------ */
+
+  /** Campos da nota no SAP do documento da view; todos ligados em algum controle da view (sem late property). */
+  private sapFieldsOf(ctx: Context): PurchaseSapFields {
+    return {
+      InvoiceStatus: ctx?.getProperty("InvoiceStatus") as string,
+      IssuerType: ctx?.getProperty("IssuerType") as string,
+      InvoiceType: ctx?.getProperty("InvoiceType") as string,
+      TaxDocumentKind: ctx?.getProperty("TaxDocumentKind") as string,
+      SapDocEntry: ctx?.getProperty("SapDocEntry") as number,
+      SapDocNum: ctx?.getProperty("SapDocNum") as number,
+      SapPendingReason: ctx?.getProperty("SapPendingReason") as string,
+    };
+  }
+
+  /** `ui>/sapMode`: true = SAPB1, false = STANDALONE, undefined = ainda não lido. */
+  private readSapMode(): boolean {
+    return (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
+  }
+
+  /**
+   * Faixa de erro: último pedido do SAP recusado ou incerto. Só o documento acompanhado consulta (no STANDALONE e no
+   * documento fora do alcance a faixa fica vazia, sem chamada). Falha na leitura = sem faixa.
+   */
+  private async refreshSapLastError(ctx: Context, doc: PurchaseSapFields): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    if (!ctx || !doc || !isSapTrackedPurchase(doc, this.readSapMode())) {
+      uiModel.setProperty("/sapLastError", "");
+      return;
+    }
+
+    let error = "";
+    try {
+      const result = await sendJson("GET", ServerRoutes.purchaseInvoicesSapLastError(ctx.getProperty("Key") as string));
+      error = result.ok ? odataValue<string>(result.data) ?? "" : "";
+    } catch {
+      // sem resposta: sem faixa
+    }
+    // O usuário pode ter trocado de documento enquanto a resposta vinha.
+    if (this.getView().getBindingContext() === ctx) {
+      uiModel.setProperty("/sapLastError", error);
+    }
+  }
+
+  /** Cabeçalho "Nota no SAP: n": regra em sapPurchaseNoteText. */
+  sapNoteText(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapDocEntry: number, sapDocNum: number, sapMode?: boolean): string {
+    return sapPurchaseNoteText({
+      InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
+      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum,
+    }, sapMode);
+  }
+
+  isSapNoteVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapDocEntry: number, sapDocNum: number, sapMode?: boolean): boolean {
+    return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum, sapMode) !== "";
+  }
+
+  /** Faixa de erro do SAP: regra em sapPurchaseErrorText. */
+  sapErrorText(lastError: string, sapMode?: boolean): string {
+    return sapPurchaseErrorText(lastError, sapMode);
+  }
+
+  isSapErrorVisible(lastError: string, sapMode?: boolean): boolean {
+    return sapPurchaseErrorText(lastError, sapMode) !== "";
+  }
+
+  /** Faixa de aviso (SapPendingReason, no Pendente e no Confirmado): regra em sapPurchasePendingWarning. */
+  sapWarningText(sapPendingReason: string, sapMode?: boolean): string {
+    return sapPurchasePendingWarning({ SapPendingReason: sapPendingReason }, sapMode);
+  }
+
+  isSapWarningVisible(sapPendingReason: string, sapMode?: boolean): boolean {
+    return this.sapWarningText(sapPendingReason, sapMode) !== "";
+  }
+
+  /** "Atualizar situação": regra em canRefreshPurchaseSapStatus. */
+  isSapRefreshVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapMode?: boolean): boolean {
+    return canRefreshPurchaseSapStatus({
+      InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
+    }, sapMode);
+  }
+
+  /**
+   * "Atualizar situação" (SAPB1): adota a nota existente ou estorna o documento cuja nota foi cancelada no SAP; nunca
+   * lança. 400 traz a mensagem do servidor; 200 traz a situação em que o documento ficou. Relê o documento e a faixa
+   * de erro nos dois casos.
+   */
+  async onRefreshSapStatus() {
+    const ctx = this.getView().getBindingContext() as Context;
+    if (!ctx) {
+      return;
+    }
+
+    this.setBusy(true);
+    try {
+      const result = await sendJson("POST", ServerRoutes.purchaseInvoicesRefreshSapStatus, { Key: ctx.getProperty("Key") as string });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return;
+      }
+
+      const message = purchaseSapRefreshMessage(normalizePurchaseSapStatus(odataValue<unknown>(result.data)));
+      if (message.type === "warning") {
+        MessageBox.warning(message.text);
+      } else {
+        MessageToast.show(message.text);
+      }
+    } finally {
+      try {
+        await ctx.requestRefresh();
+      } catch {
+        // a releitura falhar não pode deixar a tela ocupada
+      }
+      void this.refreshDetailNfe(false);
+      this.setBusy(false);
+    }
+  }
+
   /** DANFE num diálogo, com Baixar no rodapé (DanfeViewer). */
   async onDanfe() {
     await openDanfeViewer(ServerRoutes.purchaseInvoicesDanfeReport, this.getView().getBindingContext() as Context);
@@ -822,11 +952,16 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog("Confirmar este documento de entrada ?", "Confirmar documento")) {
+    // SAPB1, documento acompanhado: a pergunta avisa que a nota será lançada no SAP; o número vem do documento relido.
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseConfirmQuestion(this.sapFieldsOf(ctx), sapMode), "Confirmar documento")) {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesConfirm(...)", ctx, "Documento confirmado.");
+    await this.invokeAction("/PurchaseInvoicesConfirm(...)", ctx, () => {
+      const doc = this.sapFieldsOf(ctx);
+      return purchaseConfirmedMessage(hasSapPurchaseNote(doc, sapMode) ? doc.SapDocNum : undefined);
+    });
   }
 
   async onReverseConfirm() {
@@ -842,7 +977,9 @@ export default class Detail extends BaseController {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesReverseConfirm(...)", ctx, "Confirmação estornada.");
+    // A nota é lida ANTES da ação: depois do estorno os campos do SAP vêm limpos.
+    const hadSapNote = hasSapPurchaseNote(this.sapFieldsOf(ctx), this.readSapMode());
+    await this.invokeAction("/PurchaseInvoicesReverseConfirm(...)", ctx, () => purchaseReversedMessage(hadSapNote));
   }
 
   async onCancelInvoice() {
@@ -867,7 +1004,9 @@ export default class Detail extends BaseController {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesCancel(...)", ctx, "Documento cancelado.");
+    // Mesma regra do estorno: a nota é lida antes da ação.
+    const hadSapNote = hasSapPurchaseNote(this.sapFieldsOf(ctx), this.readSapMode());
+    await this.invokeAction("/PurchaseInvoicesCancel(...)", ctx, () => purchaseCancelledMessage(hadSapNote));
   }
 
   /**
@@ -877,22 +1016,29 @@ export default class Detail extends BaseController {
    * Confirmar, estornar e cancelar mantêm o operador no detalhe: é dali que ele segue (editar depois
    * do estorno, transmitir depois de confirmar). O documento é relido no lugar — situação, botões e o
    * bloco da NF-e dependem dele —, como já faz o runNfeAction.
+   *
+   * `messageOf` roda depois da releitura: a mensagem do Confirmar diz o número da nota que o SAP deu (GAC-1226). Na
+   * falha o servidor já mostrou a mensagem (handler global do OData, como sempre) e a faixa de erro do SAP é relida.
    */
-  private async invokeAction(path: string, ctx: Context, message: string) {
+  private async invokeAction(path: string, ctx: Context, messageOf: () => string) {
     const action = (ctx.getModel() as ODataModel).bindContext(path);
     action.setParameter("Key", ctx.getProperty("Key"));
 
     try {
       this.setBusy(true);
-      await action.invoke();
-
-      MessageToast.show(message);
+      try {
+        await action.invoke();
+      } catch (error) {
+        void this.refreshSapLastError(ctx, this.sapFieldsOf(ctx));
+        throw error;
+      }
 
       try {
         await ctx.requestRefresh();
       } catch {
         // a releitura falhar não pode deixar a tela ocupada
       }
+      MessageToast.show(messageOf());
       void this.refreshDetailNfe(false);
     } finally {
       this.setBusy(false);

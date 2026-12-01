@@ -43,7 +43,38 @@
       <HBox class="sapUiTinyMarginBottom" wrap="Wrap">
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
+        <!-- SAPB1 (GAC-1226): a nota de entrada lançada no SAP pelo Confirmar. Regra em sapPurchaseNoteText
+             (PurchaseInvoiceNfeHelpers); no STANDALONE fica vazio. Estas partes também põem SapDocEntry e SapDocNum
+             no $select: o controller os lê depois de confirmar e antes de estornar. -->
+        <ObjectStatus class="sapUiMediumMarginBegin" state="Information"
+          text="{ parts: [
+            { path: 'InvoiceStatus', targetType: 'any' },
+            { path: 'IssuerType', targetType: 'any' },
+            { path: 'InvoiceType', targetType: 'any' },
+            { path: 'TaxDocumentKind', targetType: 'any' },
+            { path: 'SapDocEntry', targetType: 'any' },
+            { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ui>/sapMode', targetType: 'any' }
+          ], formatter: '.sapNoteText' }"
+          visible="{ parts: [
+            { path: 'InvoiceStatus', targetType: 'any' },
+            { path: 'IssuerType', targetType: 'any' },
+            { path: 'InvoiceType', targetType: 'any' },
+            { path: 'TaxDocumentKind', targetType: 'any' },
+            { path: 'SapDocEntry', targetType: 'any' },
+            { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ui>/sapMode', targetType: 'any' }
+          ], formatter: '.isSapNoteVisible' }" />
       </HBox>
+      <!-- SAPB1: último pedido do SAP recusado ou incerto (lido de PurchaseInvoicesSapLastError) e o aviso gravado no
+           documento (SapPendingReason), que vale no Pendente e no Confirmado. Regras em sapPurchaseErrorText e
+           sapPurchasePendingWarning; no STANDALONE as duas ficam escondidas. -->
+      <MessageStrip type="Error" showIcon="true" class="sapUiTinyMarginBottom"
+        text="{ parts: [ { path: 'ui>/sapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapErrorText' }"
+        visible="{ parts: [ { path: 'ui>/sapLastError' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapErrorVisible' }" />
+      <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
+        text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
+        visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />
     </uxap:headerContent>
 
     <uxap:sections>
@@ -174,6 +205,16 @@
         <Button text="XML da inutilização" icon="sap-icon://download"
                 visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Voided' &amp;&amp; ${path: 'NfeStatusCode', targetType: 'any'} === '102' }"
                 press=".onNfeVoidNumberXml" />
+        <!-- SAPB1 (GAC-1226): relê a nota de entrada no SAP; adota a existente ou estorna o documento cuja nota foi
+             cancelada lá, nunca lança. Regra em canRefreshPurchaseSapStatus. -->
+        <Button text="Atualizar situação" icon="sap-icon://synchronize" press=".onRefreshSapStatus"
+                visible="{ parts: [
+                  { path: 'InvoiceStatus', targetType: 'any' },
+                  { path: 'IssuerType', targetType: 'any' },
+                  { path: 'InvoiceType', targetType: 'any' },
+                  { path: 'TaxDocumentKind', targetType: 'any' },
+                  { path: 'ui>/sapMode', targetType: 'any' }
+                ], formatter: '.isSapRefreshVisible' }" />
         <Button text="Reconciliar romaneios" icon="sap-icon://accept" visible="{storageReturn>/canReconcile}" press=".onOpenReconcileDialog" />
         <Button text="Gerar contra-nota" icon="sap-icon://create-form" visible="{ui>/canCreateCounterNote}" press=".onCreateCounterNote" />
         <Button text="Devolver" icon="sap-icon://undo" visible="{ui>/canReturn}" press=".onNfeReturn" />

@@ -1,7 +1,10 @@
 import {
 	allUsagesAllowCounterNote, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe, canReturnPurchase, canReturnThirdPartyPurchase,
 	complementCandidatesPath, counterNoteText, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, isValidCounterNote, missingUsageMessage, mustFallBackToNormal,
-	PURCHASE_ITEM_SELECT, PurchaseNfeState, requiresSupplierKey, supplierNfeAuthorizationText
+	PURCHASE_ITEM_SELECT, PurchaseNfeState, requiresSupplierKey, supplierNfeAuthorizationText,
+	canRefreshPurchaseSapStatus, hasSapPurchaseNote, isSapTrackedPurchase, normalizePurchaseSapStatus, purchaseCancelledMessage,
+	purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
+	sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 
 QUnit.module("PurchaseInvoiceNfeHelpers - NF-e do documento de entrada");
@@ -295,4 +298,129 @@ QUnit.test("isComplementType e complemento próprio cobrem valor e ICMS", functi
 	assert.strictEqual(isComplementType("Return"), false);
 	assert.strictEqual(isOwnComplement(true, "IcmsComplement"), true);
 	assert.strictEqual(isOwnComplement(false, "IcmsComplement"), false);
+});
+
+QUnit.module("PurchaseInvoiceNfeHelpers - nota de entrada no SAP (GAC-1226)");
+
+/** Documento acompanhado em SAPB1: terceiro, Normal, NF-e. */
+const tracked: PurchaseSapFields = {
+	InvoiceStatus: "Pending", IssuerType: "ThirdParty", InvoiceType: "Normal", TaxDocumentKind: "Nfe",
+};
+const booked: PurchaseSapFields = { ...tracked, InvoiceStatus: "Confirmed", SapDocEntry: 5001, SapDocNum: 139120 };
+
+/** Cada combinação que tira o documento do alcance da nota no SAP (o modo é passado à parte). */
+const outOfScope: { name: string; doc: PurchaseSapFields; sapMode?: boolean }[] = [
+	{ name: "STANDALONE", doc: booked, sapMode: false },
+	{ name: "modo desconhecido", doc: booked, sapMode: undefined },
+	{ name: "emissão própria", doc: { ...booked, IssuerType: "Own" }, sapMode: true },
+	{ name: "CT-e", doc: { ...booked, TaxDocumentKind: "Cte" }, sapMode: true },
+	{ name: "outro documento", doc: { ...booked, TaxDocumentKind: "Other" }, sapMode: true },
+	{ name: "complemento de valor", doc: { ...booked, InvoiceType: "ValueComplement" }, sapMode: true },
+	{ name: "complemento de ICMS", doc: { ...booked, InvoiceType: "IcmsComplement" }, sapMode: true },
+	{ name: "devolução", doc: { ...booked, InvoiceType: "Return" }, sapMode: true },
+];
+
+QUnit.test("acompanhado só em SAPB1 com terceiro, Normal e NF-e", function (assert) {
+	assert.strictEqual(isSapTrackedPurchase(tracked, true), true, "pendente");
+	assert.strictEqual(isSapTrackedPurchase(booked, true), true, "confirmado com nota");
+	for (const c of outOfScope) {
+		assert.strictEqual(isSapTrackedPurchase(c.doc, c.sapMode), false, c.name);
+	}
+});
+
+QUnit.test("nota no SAP: só no acompanhado com a nota gravada", function (assert) {
+	assert.strictEqual(hasSapPurchaseNote(booked, true), true);
+	assert.strictEqual(hasSapPurchaseNote(tracked, true), false, "pendente sem nota");
+	assert.strictEqual(hasSapPurchaseNote({ ...booked, SapDocEntry: null }, true), false, "DocEntry nulo");
+	for (const c of outOfScope) {
+		assert.strictEqual(hasSapPurchaseNote(c.doc, c.sapMode), false, c.name);
+	}
+});
+
+QUnit.test("texto do cabeçalho: \"Nota no SAP: 139120\" ou vazio", function (assert) {
+	assert.strictEqual(sapPurchaseNoteText(booked, true), "Nota no SAP: 139120");
+	assert.strictEqual(sapPurchaseNoteText(tracked, true), "", "pendente sem nota");
+	assert.strictEqual(sapPurchaseNoteText({ ...booked, SapDocNum: null }, true), "", "sem número");
+	for (const c of outOfScope) {
+		assert.strictEqual(sapPurchaseNoteText(c.doc, c.sapMode), "", c.name);
+	}
+});
+
+QUnit.test("Atualizar situação: acompanhado e não cancelado", function (assert) {
+	assert.strictEqual(canRefreshPurchaseSapStatus(tracked, true), true, "pendente");
+	assert.strictEqual(canRefreshPurchaseSapStatus(booked, true), true, "confirmado");
+	assert.strictEqual(canRefreshPurchaseSapStatus({ ...booked, InvoiceStatus: "Cancelled" }, true), false, "cancelado");
+	for (const c of outOfScope) {
+		assert.strictEqual(canRefreshPurchaseSapStatus(c.doc, c.sapMode), false, c.name);
+	}
+});
+
+QUnit.test("aviso do SAP aparece no Pendente e no Confirmado, só em SAPB1", function (assert) {
+	const reason = "A nota de entrada foi cancelada no SAP em 29/11/2026: confira e confirme de novo, ou cancele o documento.";
+	assert.strictEqual(sapPurchasePendingWarning({ ...tracked, SapPendingReason: reason }, true), reason, "pendente");
+	assert.strictEqual(sapPurchasePendingWarning({ ...booked, SapPendingReason: reason }, true), reason, "confirmado");
+	assert.strictEqual(sapPurchasePendingWarning(booked, true), "", "sem aviso");
+	assert.strictEqual(sapPurchasePendingWarning({ ...booked, SapPendingReason: reason }, false), "", "STANDALONE");
+	assert.strictEqual(sapPurchasePendingWarning({ ...booked, SapPendingReason: reason }, undefined), "", "modo desconhecido");
+});
+
+QUnit.test("faixa de erro do SAP só em SAPB1", function (assert) {
+	const error = "O SAP recusou a nota de entrada: período contábil fechado.";
+	assert.strictEqual(sapPurchaseErrorText(error, true), error);
+	assert.strictEqual(sapPurchaseErrorText("", true), "", "sem erro");
+	assert.strictEqual(sapPurchaseErrorText(undefined, true), "", "ainda não lido");
+	assert.strictEqual(sapPurchaseErrorText(error, false), "", "STANDALONE");
+	assert.strictEqual(sapPurchaseErrorText(error, undefined), "", "modo desconhecido");
+});
+
+QUnit.test("pergunta do Confirmar", function (assert) {
+	assert.strictEqual(purchaseConfirmQuestion(tracked, true),
+		"Confirmar este documento de entrada ? A nota de entrada será lançada no SAP.");
+	for (const c of outOfScope) {
+		assert.strictEqual(purchaseConfirmQuestion({ ...c.doc, InvoiceStatus: "Pending" }, c.sapMode),
+			"Confirmar este documento de entrada ?", c.name);
+	}
+});
+
+QUnit.test("mensagem depois de confirmar", function (assert) {
+	assert.strictEqual(purchaseConfirmedMessage(139120), "Documento confirmado. Nota de entrada 139120 lançada no SAP.");
+	assert.strictEqual(purchaseConfirmedMessage(undefined), "Documento confirmado.");
+	assert.strictEqual(purchaseConfirmedMessage(null), "Documento confirmado.");
+});
+
+QUnit.test("mensagem depois de estornar e de cancelar", function (assert) {
+	assert.strictEqual(purchaseReversedMessage(true), "Confirmação estornada. A nota de entrada foi cancelada no SAP.");
+	assert.strictEqual(purchaseReversedMessage(false), "Confirmação estornada.");
+	assert.strictEqual(purchaseCancelledMessage(true), "Documento cancelado. A nota de entrada foi cancelada no SAP.");
+	assert.strictEqual(purchaseCancelledMessage(false), "Documento cancelado.");
+});
+
+QUnit.test("mensagem do Atualizar situação", function (assert) {
+	const reason = "Há uma nota de entrada lançada no SAP para este documento (nota 5001), mas a confirmação não foi concluída.";
+	assert.deepEqual(purchaseSapRefreshMessage({ InvoiceStatus: "Pending", SapPendingReason: reason }),
+		{ type: "warning", text: reason }, "aviso vence");
+	assert.deepEqual(purchaseSapRefreshMessage({ InvoiceStatus: "Confirmed", SapDocNum: 139120, SapPendingReason: reason }),
+		{ type: "warning", text: reason }, "aviso vence também no confirmado");
+	assert.deepEqual(purchaseSapRefreshMessage({ InvoiceStatus: "Confirmed", SapDocNum: 139120 }),
+		{ type: "success", text: "Situação atualizada: nota de entrada 139120 no SAP." });
+	assert.deepEqual(purchaseSapRefreshMessage({ InvoiceStatus: "Pending" }),
+		{ type: "success", text: "Situação atualizada: o documento está pendente." });
+	assert.deepEqual(purchaseSapRefreshMessage({ InvoiceStatus: "Confirmed" }),
+		{ type: "success", text: "Situação atualizada." }, "confirmado sem nota");
+	assert.deepEqual(purchaseSapRefreshMessage(undefined), { type: "success", text: "Situação atualizada." }, "sem corpo");
+});
+
+QUnit.test("resposta do Atualizar situação em camelCase (REST) ou PascalCase (OData)", function (assert) {
+	assert.deepEqual(normalizePurchaseSapStatus({ invoiceStatus: "Confirmed", sapDocEntry: 5001, sapDocNum: 139120, sapPendingReason: null }),
+		{ InvoiceStatus: "Confirmed", SapDocNum: 139120, SapPendingReason: undefined });
+	assert.deepEqual(normalizePurchaseSapStatus({ InvoiceStatus: "Pending", SapDocNum: null, SapPendingReason: "aviso" }),
+		{ InvoiceStatus: "Pending", SapDocNum: undefined, SapPendingReason: "aviso" });
+	assert.deepEqual(normalizePurchaseSapStatus({ invoiceStatus: "confirmed" }),
+		{ InvoiceStatus: "Confirmed", SapDocNum: undefined, SapPendingReason: undefined }, "enum em camelCase");
+	assert.deepEqual(normalizePurchaseSapStatus(undefined),
+		{ InvoiceStatus: undefined, SapDocNum: undefined, SapPendingReason: undefined });
+});
+
+QUnit.test("as linhas do Detail/Edit trazem o código de imposto do SAP", function (assert) {
+	assert.ok(PURCHASE_ITEM_SELECT.split(",").includes("SapTaxCode"));
 });
