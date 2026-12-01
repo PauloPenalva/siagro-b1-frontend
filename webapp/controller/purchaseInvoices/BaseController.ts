@@ -617,7 +617,8 @@ export abstract class BaseController extends CommonController {
       this, "UsagesSelectDialog", ["Name", "Description"],
       [new Filter("Inactive", FilterOperator.EQ, false)], undefined, purchaseUsageDirectionFilter(sapMode), false,
       // A busca também acha pelo código (digitar "47" traz a natureza 47): `eq` no número, nunca `contains`.
-      ["Code"]);
+      // Busca pelo código só em SAPB1 (GAC-1226): no STANDALONE a ajuda de pesquisa fica como sempre foi.
+      sapMode === true ? ["Code"] : []);
 
     if (!oSelected) {
       return;
