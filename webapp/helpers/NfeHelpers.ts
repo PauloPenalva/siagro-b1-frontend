@@ -519,15 +519,16 @@ export function isConfirmButtonVisible(invoiceType: string): boolean {
 /**
  * "Transmitir NF-e" da devolução Confirmada com nota pendente. Com nota do cliente informada não se transmite.
  * STANDALONE: a regra de `canTransmitNfe` (NF-e nunca emitida ou rejeitada; a tela pede a série). SAPB1 (sem escolha de
- * série: ela vem do esboço): nota própria ainda não transmitida — esboço baseado no SAP, sem nota de crédito e sem NF-e.
- * A NF-e rejeitada em SAPB1 já tem a nota de crédito no SAP: quem a retransmite é o add-on, não o Siagro.
+ * série: ela vem do esboço): nota própria ainda não transmitida — sem nota de crédito e sem NF-e, COM OU SEM esboço: o
+ * servidor recria o esboço baseado de hoje quando ele sumiu (rodada residual R1) e recusa com texto claro quando não
+ * cabe. A NF-e rejeitada em SAPB1 já tem a nota de crédito no SAP: quem a retransmite é o add-on, não o Siagro.
  */
 export function canTransmitSalesReturnNfe(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
   if (!isSalesReturnTaxDocumentPending(doc)) {
     return false;
   }
   if (sapMode === true) {
-    return salesReturnTaxDocumentState(doc) === "Pending" && doc.SapDraftEntry != null && doc.SapDocEntry == null;
+    return salesReturnTaxDocumentState(doc) === "Pending" && doc.SapDocEntry == null;
   }
   return canTransmitNfe(doc, sapMode);
 }

@@ -500,7 +500,8 @@ QUnit.test("Transmitir NF-e da devolução: STANDALONE com nota pendente; SAPB1 
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, NfeStatus: "Authorized" }, false), false);
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, IsNfeReturn: false }, false), false);
 	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, undefined), false, "modo desconhecido");
-	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, true), false, "SAPB1 sem esboço: regra atual não oferece");
+	assert.strictEqual(canTransmitSalesReturnNfe(RETURN_DOC, true), true,
+		"SAPB1 sem esboço: o Transmitir recria o esboço (rodada residual R1)");
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, SapDraftEntry: 7 }, true), true, "SAPB1 com esboço");
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...RETURN_DOC, SapDraftEntry: 7, SapDocEntry: 9 }, true), false);
 });
@@ -654,7 +655,8 @@ QUnit.test("Transmitir NF-e da devolução em SAPB1: nota pendente com o esboço
 	assert.strictEqual(canTransmitSalesReturnNfe(SAP_OWN_AUTHORIZED, true), false);
 	assert.strictEqual(canTransmitSalesReturnNfe(SAP_CUSTOMER_NOTE, true), false);
 	assert.strictEqual(canTransmitSalesReturnNfe(SAP_CANCELLING, true), false);
-	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, SapDraftEntry: null }, true), false, "sem esboço");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, SapDraftEntry: null }, true), true,
+		"sem esboço: o Transmitir recria o baseado de hoje (rodada residual R1)");
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, NfeStatus: "Rejected", SapDocEntry: 18785 }, true), false,
 		"rejeitada: a nota de crédito existe, quem retransmite é o add-on");
 	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, NfeStatus: "Rejected" }, true), false,
