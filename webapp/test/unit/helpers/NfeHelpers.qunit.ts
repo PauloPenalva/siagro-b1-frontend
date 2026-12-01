@@ -9,6 +9,7 @@ import {
 	isSalesReturnTaxDocumentPending, isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument,
 	canRemoveSalesReturnTaxDocument, canCompleteNfeConfirmation, onlyDigits, accessKeyCounterText,
 	numberAndSeriesFromAccessKey, isReturnTaxDocumentFormComplete, NFE_ACCESS_KEY_LENGTH, normalizeAccessKeyInput,
+	salesInvoiceCancelRoute,
 } from "siagrob1/helpers/NfeHelpers";
 import type { NfeOutcome } from "siagrob1/helpers/NfeHelpers";
 
@@ -574,4 +575,114 @@ QUnit.test("diálogo da nota do cliente: chave colada com espaços e pontos vira
 	assert.strictEqual(normalizeAccessKeyInput(dotted), key);
 	assert.strictEqual(normalizeAccessKeyInput(key + "12"), key, "corta em 44 dígitos");
 	assert.strictEqual(normalizeAccessKeyInput(undefined), "");
+});
+
+QUnit.module("NfeHelpers - devolução de venda em SAPB1 (GAC-1226 Task 14)");
+
+// Devoluções por estado, como cada modo as grava. SAPB1: esboço baseado 131500 (nota própria) ou externo 131600 (nota
+// do cliente), nota de crédito 18785/18784. STANDALONE: sem campos do SAP.
+const SAP_PENDING = { ...RETURN_DOC, SapDraftEntry: 131500 };
+const SAP_OWN_AUTHORIZED = {
+	...RETURN_DOC, NfeStatus: "Authorized", SapDraftEntry: 131500, SapDocEntry: 18785,
+	NfeStatusReason: "Autorizado o uso da NF-e.",
+};
+const SAP_CUSTOMER_NOTE = {
+	...RETURN_DOC, TaxDocumentIssuedByThirdParty: true, SapDraftEntry: 131600, SapDocEntry: 18784,
+};
+const SAP_CANCELLING = { ...SAP_OWN_AUTHORIZED, NfeStatusReason: SAP_CANCEL_WAITING_SEFAZ };
+const SAP_CANCELLING_SAP_STEP = { ...SAP_OWN_AUTHORIZED, NfeStatusReason: SAP_CANCEL_WAITING_SAP };
+const STANDALONE_PENDING = { ...RETURN_DOC };
+const STANDALONE_OWN_AUTHORIZED = { ...RETURN_DOC, NfeStatus: "Authorized" };
+const STANDALONE_CUSTOMER_NOTE = { ...RETURN_DOC, TaxDocumentIssuedByThirdParty: true };
+
+QUnit.test("Cancelar da devolução: caminho por estado e modo", function (assert) {
+	// SAPB1
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_PENDING, true), "Plain", "nota pendente: Cancelar comum");
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_OWN_AUTHORIZED, true), "SapWithJustification", "NF-e própria: TaxPlus");
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_CUSTOMER_NOTE, true), "SapWithoutJustification",
+		"nota do cliente: o servidor recusa com a mensagem dele, sem pedir justificativa");
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_CANCELLING, true), "SapWithoutJustification", "continua o pedido");
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_CANCELLING_SAP_STEP, true), "SapWithoutJustification");
+	// STANDALONE (inalterado)
+	assert.strictEqual(salesInvoiceCancelRoute(STANDALONE_PENDING, false), "Plain");
+	assert.strictEqual(salesInvoiceCancelRoute(STANDALONE_OWN_AUTHORIZED, false), "SefazWithJustification");
+	assert.strictEqual(salesInvoiceCancelRoute(STANDALONE_CUSTOMER_NOTE, false), "Plain");
+	assert.strictEqual(salesInvoiceCancelRoute(SAP_CANCELLING, false), "Plain", "texto do TaxPlus não vale no STANDALONE");
+	// modo desconhecido: nunca o caminho de um modo
+	for (const doc of [SAP_PENDING, SAP_OWN_AUTHORIZED, SAP_CUSTOMER_NOTE, SAP_CANCELLING, STANDALONE_OWN_AUTHORIZED]) {
+		assert.strictEqual(salesInvoiceCancelRoute(doc, undefined), "Plain");
+	}
+});
+
+QUnit.test("Cancelar da venda segue os caminhos de antes", function (assert) {
+	const sale = { NfeStatus: "Authorized", InvoiceStatus: "Confirmed", SapDraftEntry: 5, SapDocEntry: 10 };
+	assert.strictEqual(salesInvoiceCancelRoute(sale, true), "SapWithJustification");
+	assert.strictEqual(salesInvoiceCancelRoute({ ...sale, NfeStatusReason: SAP_CANCEL_WAITING_SEFAZ }, true),
+		"SapWithoutJustification");
+	assert.strictEqual(salesInvoiceCancelRoute({ ...sale, NfeStatus: "Processing" }, true), "Plain");
+	assert.strictEqual(salesInvoiceCancelRoute({ NfeStatus: "Authorized", InvoiceStatus: "Confirmed" }, false),
+		"SefazWithJustification");
+	assert.strictEqual(salesInvoiceCancelRoute({ NfeStatus: "None", InvoiceStatus: "Confirmed" }, false), "Plain");
+});
+
+QUnit.test("Cancelar habilitado na devolução em todos os estados acionáveis", function (assert) {
+	for (const [doc, mode] of [
+		[SAP_PENDING, true], [SAP_OWN_AUTHORIZED, true], [SAP_CUSTOMER_NOTE, true], [SAP_CANCELLING, true],
+		[STANDALONE_PENDING, false], [STANDALONE_OWN_AUTHORIZED, false], [STANDALONE_CUSTOMER_NOTE, false],
+	] as const) {
+		assert.strictEqual(isCancelEnabled(doc.InvoiceStatus, doc.NfeStatus, (doc as { NfeStatusReason?: string }).NfeStatusReason,
+			mode), true);
+	}
+});
+
+QUnit.test("DANFE e XML da devolução: NF-e própria autorizada, nunca a nota do cliente", function (assert) {
+	assert.strictEqual(fiscalFilesAvailable(SAP_OWN_AUTHORIZED, true), true);
+	assert.strictEqual(fiscalFilesAvailable(SAP_CANCELLING, true), true, "autorizada enquanto o cancelamento anda");
+	assert.strictEqual(fiscalFilesAvailable(SAP_PENDING, true), false);
+	assert.strictEqual(fiscalFilesAvailable(SAP_CUSTOMER_NOTE, true), false);
+	assert.strictEqual(fiscalFilesAvailable({ ...SAP_CUSTOMER_NOTE, NfeStatus: "Authorized" }, true), false,
+		"nota do cliente nunca tem DANFE/XML em SAPB1");
+	assert.strictEqual(fiscalFilesAvailable(STANDALONE_OWN_AUTHORIZED, false), true);
+	assert.strictEqual(fiscalFilesAvailable(STANDALONE_PENDING, false), false);
+	assert.strictEqual(fiscalFilesAvailable(STANDALONE_CUSTOMER_NOTE, false), false);
+	assert.strictEqual(fiscalFilesAvailable(SAP_OWN_AUTHORIZED, undefined), false);
+});
+
+QUnit.test("Transmitir NF-e da devolução em SAPB1: nota pendente com o esboço baseado, sem nota de crédito", function (assert) {
+	assert.strictEqual(canTransmitSalesReturnNfe(SAP_PENDING, true), true);
+	assert.strictEqual(canTransmitSalesReturnNfe(SAP_OWN_AUTHORIZED, true), false);
+	assert.strictEqual(canTransmitSalesReturnNfe(SAP_CUSTOMER_NOTE, true), false);
+	assert.strictEqual(canTransmitSalesReturnNfe(SAP_CANCELLING, true), false);
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, SapDraftEntry: null }, true), false, "sem esboço");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, NfeStatus: "Rejected", SapDocEntry: 18785 }, true), false,
+		"rejeitada: a nota de crédito existe, quem retransmite é o add-on");
+	assert.strictEqual(canTransmitSalesReturnNfe({ ...SAP_PENDING, NfeStatus: "Rejected" }, true), false,
+		"rejeitada sem nota de crédito não acontece em SAPB1: não oferece");
+	assert.strictEqual(canTransmitSalesReturnNfe(STANDALONE_PENDING, false), true);
+	assert.strictEqual(canTransmitSalesReturnNfe(STANDALONE_OWN_AUTHORIZED, false), false);
+	assert.strictEqual(canTransmitSalesReturnNfe(STANDALONE_CUSTOMER_NOTE, false), false);
+	assert.strictEqual(canTransmitSalesReturnNfe(SAP_PENDING, undefined), false);
+});
+
+QUnit.test("Informar Nota Fiscal da devolução em SAPB1: nota pendente sem NF-e própria no SAP", function (assert) {
+	assert.strictEqual(canInformSalesReturnTaxDocument(SAP_PENDING, true), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...SAP_PENDING, SapDocEntry: 18784 }, true), true,
+		"nota do cliente lançada e não concluída: informa de novo");
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...SAP_PENDING, NfeStatus: "Rejected", SapDocEntry: 18785 }, true),
+		false, "NF-e própria rejeitada: a nota de crédito nossa existe no SAP");
+	assert.strictEqual(canInformSalesReturnTaxDocument(SAP_OWN_AUTHORIZED, true), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument(SAP_CUSTOMER_NOTE, true), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument(SAP_CANCELLING, true), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument(STANDALONE_PENDING, false), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...STANDALONE_PENDING, NfeStatus: "Rejected" }, false), true);
+	assert.strictEqual(canInformSalesReturnTaxDocument(SAP_PENDING, undefined), false);
+});
+
+QUnit.test("Remover nota informada nunca em SAPB1", function (assert) {
+	for (const doc of [SAP_PENDING, SAP_OWN_AUTHORIZED, SAP_CUSTOMER_NOTE, SAP_CANCELLING]) {
+		assert.strictEqual(canRemoveSalesReturnTaxDocument(doc, true), false);
+		assert.strictEqual(canRemoveSalesReturnTaxDocument(doc, undefined), false);
+	}
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(STANDALONE_CUSTOMER_NOTE, false), true);
+	assert.strictEqual(canRemoveSalesReturnTaxDocument(STANDALONE_PENDING, false), false);
 });

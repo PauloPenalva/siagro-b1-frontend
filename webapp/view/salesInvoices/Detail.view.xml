@@ -52,7 +52,8 @@
               { path: 'ui>/sapMode', targetType: 'any' }
             ], formatter: '.isNfeTransmittable' }" />
           <!-- Devolução própria confirmada com nota pendente (GAC-1226): transmite a NF-e (STANDALONE com a escolha
-               de série; SAPB1 pela regra de sempre) ou recebe a nota do cliente. Regras em NfeHelpers. -->
+               de série; SAPB1 sem ela, pelo esboço baseado ainda sem nota de crédito) ou recebe a nota do cliente.
+               Regras em NfeHelpers. -->
           <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
             visible="{ parts: [
               { path: 'IsNfeReturn', targetType: 'any' },
@@ -106,12 +107,14 @@
             visible="{ parts: [
               { path: 'NfeStatus', targetType: 'any' },
               { path: 'SapDocEntry', targetType: 'any' },
+              { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
               { path: 'ui>/sapMode', targetType: 'any' }
             ], formatter: '.areFiscalFilesAvailable' }" />
           <Button text="XML" icon="sap-icon://download" press=".onNfeXml"
             visible="{ parts: [
               { path: 'NfeStatus', targetType: 'any' },
               { path: 'SapDocEntry', targetType: 'any' },
+              { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
               { path: 'ui>/sapMode', targetType: 'any' }
             ], formatter: '.areFiscalFilesAvailable' }" />
           <Button text="Enviar e-mail" icon="sap-icon://email" press=".onSendNfeEmail"
@@ -137,6 +140,8 @@
               { path: 'ui>/taxLocked' }
             ], formatter: '.isIcmsComplementAvailable' }" />
           <Button text="Estornar" enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' }" type="Critical" press=".onReverse"/>
+          <!-- Cancelar: o caminho (SEFAZ, TaxPlus com ou sem justificativa, comum) é decidido no controller por
+               salesInvoiceCancelRoute; IsNfeReturn e TaxDocumentIssuedByThirdParty vêm dos botões da nota acima. -->
           <Button text="Cancelar" enabled="{ parts: [
               { path: 'InvoiceStatus', targetType: 'any' },
               { path: 'NfeStatus', targetType: 'any' },

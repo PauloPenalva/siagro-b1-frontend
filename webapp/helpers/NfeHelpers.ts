@@ -280,6 +280,7 @@ export function correctionViewerOptions(doc: DanfeDocument, sequence: number): {
 /** Campos do documento de saída que decidem se "Transmitir NF-e" é oferecido. */
 export type NfeFlowDocument = {
   InvoiceStatus?: string; NfeStatus?: string; SapDraftEntry?: number; SapDocEntry?: number; NfeStatusReason?: string;
+  IsNfeReturn?: boolean; TaxDocumentIssuedByThirdParty?: boolean;
 };
 
 /**
@@ -333,12 +334,12 @@ export function cancelsThroughSefaz(doc: NfeFlowDocument, sapMode?: boolean): bo
 
 /**
  * DANFE e XML visíveis. SAPB1: só a NF-e autorizada que já virou nota no SAP (o add-on do SAP guarda os arquivos e o
- * servidor só os entrega para a autorizada). STANDALONE: autorizada ou cancelada, como sempre. Modo desconhecido
- * não oferece.
+ * servidor só os entrega para a autorizada), nunca a nota emitida pelo cliente na devolução (não há NF-e nossa no
+ * add-on). STANDALONE: autorizada ou cancelada, como sempre. Modo desconhecido não oferece.
  */
 export function fiscalFilesAvailable(doc: NfeFlowDocument, sapMode?: boolean): boolean {
   if (sapMode === true) {
-    return doc?.NfeStatus === "Authorized" && doc?.SapDocEntry != null;
+    return doc?.NfeStatus === "Authorized" && doc?.SapDocEntry != null && doc?.TaxDocumentIssuedByThirdParty !== true;
   }
   return sapMode === false && (doc?.NfeStatus === "Authorized" || doc?.NfeStatus === "Cancelled");
 }
@@ -361,6 +362,30 @@ export function cancelsThroughSap(doc: NfeFlowDocument, sapMode?: boolean): bool
   return sapMode === true && doc?.SapDraftEntry != null && doc?.SapDocEntry != null
     && doc?.InvoiceStatus !== "Cancelled"
     && (doc?.NfeStatus === "Authorized" || sapCancellationInProgress(doc?.NfeStatusReason));
+}
+
+/**
+ * Caminho do "Cancelar" do documento de saída:
+ * - `SefazWithJustification`: NF-e autorizada no STANDALONE (`cancelsThroughSefaz`);
+ * - `SapWithJustification`: SAPB1, nota emitida pelo Siagro no SAP com NF-e autorizada — venda ou devolução de NF-e
+ *   própria (`cancelsThroughSap`), pedido novo ao TaxPlus;
+ * - `SapWithoutJustification`: SAPB1, cancelamento já em andamento (o servidor só o continua) ou devolução com a nota do
+ *   cliente informada (o servidor recusa com a mensagem dele: cancela-se a nota de crédito no SAP);
+ * - `Plain`: o cancelamento comum (inclusive a devolução com nota pendente, que reabre a recusa) e o modo desconhecido.
+ */
+export type SalesInvoiceCancelRoute = "SefazWithJustification" | "SapWithJustification" | "SapWithoutJustification" | "Plain";
+
+export function salesInvoiceCancelRoute(doc: NfeFlowDocument, sapMode?: boolean): SalesInvoiceCancelRoute {
+  if (cancelsThroughSefaz(doc, sapMode)) {
+    return "SefazWithJustification";
+  }
+  if (cancelsThroughSap(doc, sapMode)) {
+    return sapCancellationInProgress(doc?.NfeStatusReason) ? "SapWithoutJustification" : "SapWithJustification";
+  }
+  if (sapMode === true && salesReturnTaxDocumentState(doc) === "Informed") {
+    return "SapWithoutJustification";
+  }
+  return "Plain";
 }
 
 /**
@@ -492,21 +517,35 @@ export function isConfirmButtonVisible(invoiceType: string): boolean {
 }
 
 /**
- * "Transmitir NF-e" da devolução Confirmada com nota pendente. A regra da transmissão é a de `canTransmitNfe` nos
- * dois modos (STANDALONE: NF-e nunca emitida ou rejeitada; SAPB1: esboço no SAP e nota ainda inexistente), sem caso
- * especial para a devolução. Com nota do cliente informada não se transmite.
+ * "Transmitir NF-e" da devolução Confirmada com nota pendente. Com nota do cliente informada não se transmite.
+ * STANDALONE: a regra de `canTransmitNfe` (NF-e nunca emitida ou rejeitada; a tela pede a série). SAPB1 (sem escolha de
+ * série: ela vem do esboço): nota própria ainda não transmitida — esboço baseado no SAP, sem nota de crédito e sem NF-e.
+ * A NF-e rejeitada em SAPB1 já tem a nota de crédito no SAP: quem a retransmite é o add-on, não o Siagro.
  */
 export function canTransmitSalesReturnNfe(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
-  return isSalesReturnTaxDocumentPending(doc) && canTransmitNfe(doc, sapMode);
+  if (!isSalesReturnTaxDocumentPending(doc)) {
+    return false;
+  }
+  if (sapMode === true) {
+    return salesReturnTaxDocumentState(doc) === "Pending" && doc.SapDraftEntry != null && doc.SapDocEntry == null;
+  }
+  return canTransmitNfe(doc, sapMode);
 }
 
 /**
  * "Informar Nota Fiscal" da devolução (nota emitida pelo cliente), nos dois modos: devolução Confirmada com nota
  * pendente. NF-e própria denegada, cancelada ou inutilizada não aceita (o servidor manda registrar outra devolução).
+ * SAPB1: a NF-e própria rejeitada também não — a nota de crédito nossa existe no SAP e o servidor recusa; a nota do
+ * cliente lançada e não concluída (nota de crédito sem NF-e) aceita, para informar de novo.
  */
 export function canInformSalesReturnTaxDocument(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
-  return typeof sapMode === "boolean" && isSalesReturnTaxDocumentPending(doc)
-    && doc.NfeStatus !== "Denied" && doc.NfeStatus !== "Cancelled" && doc.NfeStatus !== "Voided";
+  if (typeof sapMode !== "boolean" || !isSalesReturnTaxDocumentPending(doc)) {
+    return false;
+  }
+  if (sapMode && salesReturnTaxDocumentState(doc) === "Rejected") {
+    return false;
+  }
+  return doc.NfeStatus !== "Denied" && doc.NfeStatus !== "Cancelled" && doc.NfeStatus !== "Voided";
 }
 
 /** "Remover nota informada": só no STANDALONE (em SAPB1 cancela-se a nota de crédito no SAP). */

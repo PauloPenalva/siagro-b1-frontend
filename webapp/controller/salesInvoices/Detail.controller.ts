@@ -17,8 +17,8 @@ import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import {
-  canTransmitNfe, cancelsThroughSefaz, cancelsThroughSap, fiscalFilesAvailable, isCancelEnabled,
-  sapCancellationInProgress, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
+  canTransmitNfe, salesInvoiceCancelRoute, fiscalFilesAvailable, isCancelEnabled,
+  canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection,
   isTransmitNfeVisible, sapStatusRefreshMessage, NfeOutcome,
   isConfirmButtonVisible, canTransmitSalesReturnNfe, canInformSalesReturnTaxDocument, canRemoveSalesReturnTaxDocument,
   canCompleteNfeConfirmation, salesReturnTaxDocumentState, accessKeyCounterText, normalizeAccessKeyInput,
@@ -338,9 +338,11 @@ export default class Detail extends BaseController {
     await openDanfeViewer(ServerRoutes.danfeReport, ctx);
   }
 
-  /** Formatter do DANFE/XML: regra em `fiscalFilesAvailable`. */
-  areFiscalFilesAvailable(nfeStatus: string, sapDocEntry: number, sapMode?: boolean): boolean {
-    return fiscalFilesAvailable({ NfeStatus: nfeStatus, SapDocEntry: sapDocEntry }, sapMode);
+  /** Formatter do DANFE/XML: regra em `fiscalFilesAvailable` (nunca a nota do cliente da devolução em SAPB1). */
+  areFiscalFilesAvailable(nfeStatus: string, sapDocEntry: number, issuedByThirdParty: boolean, sapMode?: boolean): boolean {
+    return fiscalFilesAvailable({
+      NfeStatus: nfeStatus, SapDocEntry: sapDocEntry, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    }, sapMode);
   }
 
   /** Formatter do "Cancelar": regra em `isCancelEnabled`. */
@@ -794,44 +796,35 @@ export default class Detail extends BaseController {
       return;
     }
 
-    // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
-    // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
-    if (cancelsThroughSefaz({
-      NfeStatus: ctx.getProperty("NfeStatus") as string,
-      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
-      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
-    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
-      const justification = await openNfeCancelDialog(this.getView());
-      if (justification !== null) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
-      }
-      return;
-    }
-
-    // SAPB1: o cancelamento da NF-e vai pelo TaxPlus. Com um pedido já aberto o servidor só o continua e ignora a
-    // justificativa, então não se pergunta de novo.
-    const sapMode = (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
-    const nfeStatusReason = ctx.getProperty("NfeStatusReason") as string;
-    if (cancelsThroughSap({
+    // Caminho decidido em `salesInvoiceCancelRoute` (NfeHelpers): SEFAZ no STANDALONE; TaxPlus em SAPB1 (venda ou
+    // devolução de NF-e própria), sem justificativa quando o pedido já está aberto (o servidor só o continua) ou quando
+    // a devolução tem a nota do cliente (o servidor recusa com a mensagem do caso); senão, o cancelamento comum.
+    const route = salesInvoiceCancelRoute({
       NfeStatus: ctx.getProperty("NfeStatus") as string,
       InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
       SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
       SapDocEntry: ctx.getProperty("SapDocEntry") as number,
-      NfeStatusReason: nfeStatusReason,
-    }, sapMode)) {
-      if (sapCancellationInProgress(nfeStatusReason)) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
+      NfeStatusReason: ctx.getProperty("NfeStatusReason") as string,
+      IsNfeReturn: ctx.getProperty("IsNfeReturn") as boolean,
+      TaxDocumentIssuedByThirdParty: ctx.getProperty("TaxDocumentIssuedByThirdParty") as boolean,
+    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean);
+
+    switch (route) {
+      case "SefazWithJustification":
+      case "SapWithJustification": {
+        const justification = await openNfeCancelDialog(this.getView());
+        if (justification !== null) {
+          await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
+        }
         return;
       }
-      const justification = await openNfeCancelDialog(this.getView());
-      if (justification !== null) {
-        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
-      }
-      return;
-    }
-
-    if (await DialogHelper.confirmDialog("Cancelar documento de saída ?")) {
-      await this.invokeAction("/SalesInvoicesCancel(...)", ctx, "Documento de saída cancelado com sucesso.");
+      case "SapWithoutJustification":
+        await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
+        return;
+      default:
+        if (await DialogHelper.confirmDialog("Cancelar documento de saída ?")) {
+          await this.invokeAction("/SalesInvoicesCancel(...)", ctx, "Documento de saída cancelado com sucesso.");
+        }
     }
   }
 
