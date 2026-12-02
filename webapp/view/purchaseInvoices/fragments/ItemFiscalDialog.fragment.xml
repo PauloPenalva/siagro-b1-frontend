@@ -22,6 +22,11 @@
 					<Text text="{GoodsOrigin}" />
 					<Label text="Nº do item na NF-e" />
 					<Text text="{NfeItemNumber}" />
+					<!-- SAPB1 (GAC-1226): código de imposto que o SAP usou na nota de entrada; CFOP, CST e valores do SAP
+					     vêm nos campos de sempre. Só aparece preenchido (SAPB1 e nota lançada). SapTaxCode está no
+					     PURCHASE_ITEM_SELECT. -->
+					<Label text="Código de imposto (SAP)" visible="{= ${ui>/sapMode} === true &amp;&amp; !!${path: 'SapTaxCode', targetType: 'any'} }" />
+					<Text text="{SapTaxCode}" visible="{= ${ui>/sapMode} === true &amp;&amp; !!${path: 'SapTaxCode', targetType: 'any'} }" />
 
 					<core:Title text="ICMS" />
 					<Label text="CST/CSOSN" />

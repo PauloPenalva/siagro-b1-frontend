@@ -11,7 +11,7 @@ import FilterOperator from "sap/ui/model/FilterOperator";
 import { Input$ValueHelpRequestEvent } from "sap/m/Input";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import CommonController from "siagrob1/controller/common/CommonController";
-import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, mustFallBackToNormal, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
+import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, mustFallBackToNormal, purchaseUsageDirectionFilter, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { PurchasePurpose, summarizeInvoiceTaxes, TaxLine, Withholdings } from "siagrob1/helpers/InvoiceTaxTotalsHelpers";
 import { formatAmount, lineFunrural, purchaseChargeLineOf, summarizeInvoiceCharges } from "siagrob1/helpers/InvoiceChargeTotalsHelpers";
 import {
@@ -40,6 +40,10 @@ let nfeModeSequence = 0;
 /** Modo do ERP (STANDALONE?) lido uma vez; undefined = ainda não lido. */
 // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; undefined = ainda não lido
 let isStandaloneErp: boolean | undefined;
+
+/** Modo SAPB1, lido na mesma resposta que `isStandaloneErp` (como `ui>/sapMode` das telas de venda). */
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; undefined = ainda não lido
+let isSapErp: boolean | undefined;
 
 /**
  * Naturezas de entrada que são de "outra compra" (serviço, consumo, ativo): não exigem contrato e geram título.
@@ -325,9 +329,7 @@ export abstract class BaseController extends CommonController {
     }
 
     try {
-      if (isStandaloneErp === undefined) {
-        isStandaloneErp = (await this.getSystemInfo())?.erp?.trim().toUpperCase() === "STANDALONE";
-      }
+      await this.loadErpMode();
       if (!isStandaloneErp) {
         otherPurchaseUsagesCache = {};
         usagePurposesCache = {};
@@ -458,23 +460,35 @@ export abstract class BaseController extends CommonController {
     }
   }
 
-  private async refreshStorageDepositMode(uiModel: JSONModel, isCurrent: () => boolean): Promise<void> {
+  /** Lê o modo do ERP uma vez (cache de módulo): STANDALONE e SAPB1 saem da mesma resposta. Falha = continua sem ler. */
+  private async loadErpMode(): Promise<void> {
     if (isStandaloneErp === undefined) {
-      try {
-        isStandaloneErp = (await this.getSystemInfo())?.erp?.trim().toUpperCase() === "STANDALONE";
-      } catch {
-        // Sem resposta: sem a coluna; a próxima chamada tenta de novo.
-        if (isCurrent()) {
-          uiModel.setProperty("/storageDepositMode", false);
-          uiModel.setProperty("/standalone", false);
-        }
-        return;
+      const erp = (await this.getSystemInfo())?.erp;
+      // STANDALONE com a comparação de sempre destas telas (nada muda nele).
+      isStandaloneErp = erp?.trim().toUpperCase() === "STANDALONE";
+      // SAPB1 com a MESMA comparação do `refreshStandaloneFlag` comum (venda): `ui>/sapMode` não diverge entre telas.
+      isSapErp = erp === "SAPB1";
+    }
+  }
+
+  private async refreshStorageDepositMode(uiModel: JSONModel, isCurrent: () => boolean): Promise<void> {
+    try {
+      await this.loadErpMode();
+    } catch {
+      // Sem resposta: sem a coluna; a próxima chamada tenta de novo. `/sapMode` fica como está: o `ui` é do
+      // componente e outras telas (venda) gravam nele de propósito.
+      if (isCurrent()) {
+        uiModel.setProperty("/storageDepositMode", false);
+        uiModel.setProperty("/standalone", false);
       }
+      return;
     }
     if (isCurrent()) {
       uiModel.setProperty("/storageDepositMode", isStandaloneErp);
       // O tipo "Complemento de ICMS" só é oferecido em STANDALONE (spec 2026-10-17 D10; o servidor recusa em SAPB1).
       uiModel.setProperty("/standalone", isStandaloneErp);
+      // Nota de entrada no SAP (GAC-1226): só com o modo lido; até lá fica como está (undefined = nada oferecido).
+      uiModel.setProperty("/sapMode", isSapErp);
     }
   }
 
@@ -590,14 +604,21 @@ export abstract class BaseController extends CommonController {
    * Natureza da LINHA da entrada que calcula tributos (própria e terceiro Normal): só naturezas de Entrada ativas ($filter estático do enum). O Input
    * mostra o nome (`UsageName`) e quem vale para o servidor é o `UsageCode`; os tributos aparecem depois de
    * salvar (o cálculo é do servidor). setProperty sem await: o grupo é diferido.
+   *
+   * Em SAPB1 (tipo acompanhado, GAC-1226) as naturezas vêm do OUSG pela mesma entidade `Usages`, sem filtro de direção
+   * (regra em purchaseUsageDirectionFilter). O nome vai para `UsageName` pelo binding de duas vias do Input.
    */
   async openPurchaseUsageValueHelp(ev: Input$ValueHelpRequestEvent) {
     const oInput = ev.getSource();
     const oTarget = oInput.getBindingContext() as Context;
+    const sapMode = (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
 
     const oSelected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
-      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, "Direction eq 'Incoming'");
+      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, purchaseUsageDirectionFilter(sapMode), false,
+      // A busca também acha pelo código (digitar "47" traz a natureza 47): `eq` no número, nunca `contains`.
+      // Busca pelo código só em SAPB1 (GAC-1226): no STANDALONE a ajuda de pesquisa fica como sempre foi.
+      sapMode === true ? ["Code"] : []);
 
     if (!oSelected) {
       return;

@@ -235,6 +235,212 @@ export const PURCHASE_ITEM_SELECT =
 	"CstIcms,IcmsBase,IcmsRate,IcmsValue,IcmsBaseReduction,IcmsDeferral,IcmsOperationValue,IcmsDeferredValue," +
 	"IcmsBenefitCode,CstPis,PisBase,PisRate,PisValue,CstCofins,CofinsBase,CofinsRate,CofinsValue,IbsCbsCst," +
 	"IbsCbsClassCode,IbsCbsBase,CbsRate,CbsRateReduction,CbsValue,IbsStateRate,IbsMunicipalRate,IbsRateReduction," +
-	"IbsStateValue,IbsMunicipalValue,NfeItemNumber,FreightValue,InsuranceValue,DiscountValue,OtherExpensesValue,ComplementAmount," +
+	"IbsStateValue,IbsMunicipalValue,NfeItemNumber,SapTaxCode,FreightValue,InsuranceValue,DiscountValue,OtherExpensesValue,ComplementAmount," +
 	"FunruralBase,FunruralInssRate,FunruralInssValue,FunruralRatRate,FunruralRatValue,FunruralSenarRate,FunruralSenarValue," +
 	DIFAL_SELECT;
+
+/* ------------------------------------------------------------------ */
+/* Nota de entrada no SAP (GAC-1226, SAPB1)                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Campos do documento de entrada que decidem a nota no SAP. `sapMode` é tri-state como em NfeHelpers: true = SAPB1,
+ * false = STANDALONE, undefined = modo ainda não lido — nos dois últimos nada é oferecido (no STANDALONE nada muda).
+ */
+export type PurchaseSapFields = {
+	InvoiceStatus?: string; IssuerType?: string; InvoiceType?: string; TaxDocumentKind?: string;
+	SapDocEntry?: number; SapDocNum?: number; SapPendingReason?: string;
+};
+
+/** Desfecho do "Atualizar situação" (`PurchaseInvoiceSapStatusDto`), já com os nomes do OData. */
+export type PurchaseSapStatusOutcome = { InvoiceStatus?: string; SapDocNum?: number; SapPendingReason?: string };
+
+const present = (value: unknown): boolean => value !== null && value !== undefined;
+
+/**
+ * Documento que o Confirmar lança no SAP: SAPB1, terceiro, Normal e NF-e. A filial ligada é a quarta condição, que só o
+ * servidor sabe; a tela oferece pelas três e o servidor recusa com a mensagem dele.
+ */
+export function isSapTrackedPurchase(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return sapMode === true && doc?.IssuerType === "ThirdParty" && doc?.InvoiceType === "Normal" &&
+		doc?.TaxDocumentKind === "Nfe";
+}
+
+/**
+ * O Estornar/Cancelar cancela a nota no SAP: documento acompanhado, Confirmado e com `SapDocEntry` (o servidor só
+ * cancela nesse caso; um Pendente com DocEntry não toca o SAP).
+ */
+export function hasSapPurchaseNote(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus === "Confirmed" && present(doc.SapDocEntry);
+}
+
+/** Cabeçalho: "Nota no SAP: 139120"; vazio sem nota ou fora do acompanhado. */
+export function sapPurchaseNoteText(doc: PurchaseSapFields, sapMode?: boolean): string {
+	// Sem filtro de situação: o cabeçalho mostra a nota gravada, seja qual for a situação do documento.
+	return isSapTrackedPurchase(doc, sapMode) && present(doc.SapDocEntry) && present(doc.SapDocNum)
+		? `Nota no SAP: ${doc.SapDocNum}` : "";
+}
+
+/**
+ * "Atualizar situação", só onde o servidor tem o que fazer: Confirmado com a nota (confere a nota no SAP) ou Pendente
+ * com aviso do SAP ou erro na faixa (adota a nota de um lançamento que não terminou). Pendente que nunca tentou lançar
+ * e Confirmado sem nota (filial desligada) dariam sempre 400. `lastError` = `ui>/purchaseSapLastError`.
+ */
+export function canRefreshPurchaseSapStatus(doc: PurchaseSapFields, sapMode?: boolean, lastError?: string): boolean {
+	if (!isSapTrackedPurchase(doc, sapMode)) {
+		return false;
+	}
+	if (doc.InvoiceStatus === "Confirmed") {
+		return present(doc.SapDocEntry);
+	}
+	return doc.InvoiceStatus === "Pending" && (!!doc.SapPendingReason || !!lastError);
+}
+
+/** O último erro do SAP só é consultado no documento acompanhado que não está cancelado. */
+export function shouldReadPurchaseSapLastError(doc: PurchaseSapFields, sapMode?: boolean): boolean {
+	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
+}
+
+/** Faixa de aviso: `SapPendingReason` em SAPB1, no Pendente e no Confirmado; vazio no STANDALONE ou modo desconhecido. */
+export function sapPurchasePendingWarning(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return sapMode === true ? (doc?.SapPendingReason ?? "") : "";
+}
+
+/**
+ * Faixa de erro: o último erro do SAP só em SAPB1; vazio no STANDALONE ou modo desconhecido. Mora em
+ * `ui>/purchaseSapLastError`, só desta tela: o `ui` é do componente e a venda usa `/sapLastError`.
+ */
+export function sapPurchaseErrorText(lastError: string, sapMode?: boolean, invoiceStatus?: string): string {
+	// Documento cancelado nunca mostra o erro: um Confirmar recusado antes do cancelamento ficaria para sempre na faixa.
+	return sapMode === true && invoiceStatus !== "Cancelled" ? (lastError ?? "") : "";
+}
+
+/** Pergunta do Confirmar: no acompanhado, condicional (a filial ligada só o servidor sabe). */
+export function purchaseConfirmQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return isSapTrackedPurchase(doc, sapMode)
+		? "Confirmar o documento? Se a filial lança pelo Siagro, a nota de entrada será lançada no SAP."
+		: "Confirmar este documento de entrada ?";
+}
+
+/** Complemento das perguntas de Estornar/Cancelar quando o servidor vai cancelar a nota no SAP; vazio fora disso. */
+function sapNoteCancelWarning(doc: PurchaseSapFields, sapMode?: boolean): string {
+	if (!hasSapPurchaseNote(doc, sapMode)) {
+		return "";
+	}
+	return present(doc.SapDocNum)
+		? ` A nota de entrada ${doc.SapDocNum} será cancelada no SAP.`
+		: " A nota de entrada será cancelada no SAP.";
+}
+
+/** Pergunta do Estornar: avisa que a nota será cancelada no SAP (ação irreversível, com efeito contábil lá). */
+export function purchaseReverseQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return "Estornar a confirmação ? O documento volta a pendente e pode ser alterado." + sapNoteCancelWarning(doc, sapMode);
+}
+
+/** Pergunta do Cancelar (caminho comum, não SEFAZ): mesma regra do Estornar. */
+export function purchaseCancelQuestion(doc: PurchaseSapFields, sapMode?: boolean): string {
+	return "Cancelar este documento ? A chave da NF-e de terceiro volta a ficar livre." + sapNoteCancelWarning(doc, sapMode);
+}
+
+/** Depois de confirmar: o número da nota vem do documento relido (sem nota = confirmação sem SAP). */
+export function purchaseConfirmedMessage(sapDocNum?: number): string {
+	return present(sapDocNum) ? `Documento confirmado. Nota de entrada ${sapDocNum} lançada no SAP.` : "Documento confirmado.";
+}
+
+/** Depois de estornar: `hadSapNote` é lido do documento ANTES da ação (depois dela os campos do SAP vêm limpos). */
+export function purchaseReversedMessage(hadSapNote: boolean): string {
+	return hadSapNote === true ? "Confirmação estornada. A nota de entrada foi cancelada no SAP." : "Confirmação estornada.";
+}
+
+/** Depois de cancelar o documento: mesma regra do estorno. */
+export function purchaseCancelledMessage(hadSapNote: boolean): string {
+	return hadSapNote === true ? "Documento cancelado. A nota de entrada foi cancelada no SAP." : "Documento cancelado.";
+}
+
+/**
+ * Resposta do "Atualizar situação" com os nomes do OData. A rota devolve camelCase (`invoiceStatus`); aceita também
+ * PascalCase, e o enum volta com a inicial maiúscula.
+ */
+export function normalizePurchaseSapStatus(data: unknown): PurchaseSapStatusOutcome {
+	const raw = (data ?? {}) as Record<string, unknown>;
+	const pick = (name: string): unknown => raw[name] ?? raw[name.charAt(0).toLowerCase() + name.slice(1)] ?? undefined;
+	const status = pick("InvoiceStatus") as string;
+	const docNum = pick("SapDocNum") as number;
+	const reason = pick("SapPendingReason") as string;
+
+	return {
+		InvoiceStatus: status ? status.charAt(0).toUpperCase() + status.slice(1) : undefined,
+		SapDocNum: present(docNum) ? docNum : undefined,
+		SapPendingReason: reason || undefined,
+	};
+}
+
+/**
+ * Mensagem do "Atualizar situação" (nunca lança nota: adota a existente ou estorna o documento cuja nota foi cancelada
+ * no SAP). Aviso do SAP vence; senão, a situação em que o documento ficou.
+ */
+export function purchaseSapRefreshMessage(outcome: PurchaseSapStatusOutcome): { type: "success" | "warning"; text: string } {
+	if (outcome?.SapPendingReason) {
+		return { type: "warning", text: outcome.SapPendingReason };
+	}
+	if (outcome?.InvoiceStatus === "Confirmed" && present(outcome.SapDocNum)) {
+		return { type: "success", text: `Situação atualizada: nota de entrada ${outcome.SapDocNum} no SAP.` };
+	}
+	if (outcome?.InvoiceStatus === "Pending") {
+		return { type: "success", text: "Situação atualizada: o documento está pendente." };
+	}
+	return { type: "success", text: "Situação atualizada." };
+}
+
+/* ------------------------------------------------------------------ */
+/* Natureza da linha em SAPB1 (GAC-1226)                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Coluna "Natureza" da grade (formatter posicional, partes na mesma ordem). A regra de sempre (modo de tributos,
+ * complementos, natureza de outra compra no Normal) mais o tipo acompanhado em SAPB1, onde o Confirmar exige a
+ * natureza e o modo de tributos é sempre falso. Não liga `ui>/taxMode`: é uma condição à parte.
+ */
+export function isPurchaseUsageColumnVisible(taxMode: unknown, invoiceType: unknown, hasOtherPurchaseUsages: unknown,
+	sapMode: unknown, issuerType: unknown, taxDocumentKind: unknown): boolean {
+	const before = taxMode === true || invoiceType === "ValueComplement" || invoiceType === "IcmsComplement" ||
+		(invoiceType === "Normal" && hasOtherPurchaseUsages === true);
+	return before || isSapTrackedPurchase({
+		IssuerType: issuerType as string, InvoiceType: invoiceType as string, TaxDocumentKind: taxDocumentKind as string,
+	}, sapMode === true);
+}
+
+/**
+ * Botão "Tributos do item" (formatter posicional): modo de tributos como sempre, ou o tipo acompanhado em SAPB1 só no
+ * Detalhe (`editable` falso), para ler CFOP, CST, bases e valores vindos do SAP e o código de imposto. O diálogo é
+ * somente leitura; nada de tributo é editado nem calculado pelo Siagro.
+ */
+export function isItemFiscalButtonVisible(taxMode: unknown, editable: unknown, sapMode: unknown, issuerType: unknown,
+	invoiceType: unknown, taxDocumentKind: unknown): boolean {
+	return taxMode === true || (editable !== true && isSapTrackedPurchase({
+		IssuerType: issuerType as string, InvoiceType: invoiceType as string, TaxDocumentKind: taxDocumentKind as string,
+	}, sapMode === true));
+}
+
+/**
+ * Filtro de direção da ajuda de pesquisa da natureza da linha: em SAPB1 nenhum (o OUSG não tem tipo e a direção vem
+ * nula: filtrar esconderia todas, como já trata o documento de saída); fora dele, só naturezas de Entrada, como antes.
+ */
+export function purchaseUsageDirectionFilter(sapMode?: boolean): string {
+	return sapMode === true ? undefined : "Direction eq 'Incoming'";
+}
+
+/**
+ * Erro de Confirmar/Estornar/Cancelar (`action.invoke()`): o que precisa ser mostrado AQUI, ou `null` quando já foi.
+ * Resposta HTTP de erro do servidor (4xx/5xx, `status` numérico) já vira mensagem técnica e o handler global de mensagens
+ * do OData (Component) mostra o diálogo; pedido cancelado pela própria tela não é erro para o usuário. O resto (sem
+ * resposta, exceção de código) é inesperado e não pode sumir.
+ */
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- strictNullChecks desligado; null = já mostrado
+export function actionErrorMessageToShow(error: unknown): string | null {
+	const e = error as { status?: unknown; canceled?: unknown; message?: unknown };
+	if (e?.canceled === true || (typeof e?.status === "number" && e.status >= 400)) {
+		return null;
+	}
+	return (typeof e?.message === "string" && e.message) || "Não foi possível concluir a operação.";
+}
