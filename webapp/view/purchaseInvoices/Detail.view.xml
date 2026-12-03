@@ -274,7 +274,7 @@
         <Button
           text="Cancelar Documento"
           icon="sap-icon://decline"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true &amp;&amp; ${ui>/canCancelSapNfe} !== true }"
           press=".onCancelInvoice" />
         <Button text="Voltar" press=".onBack" />
       </OverflowToolbar>

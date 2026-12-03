@@ -584,9 +584,15 @@ export default class Detail extends BaseController {
     }
     const codes = toSapWithholdingCodes(uiModel.getProperty("/sapWithholding/selected") as string[], none);
 
+    // Nada mudou (fechar a lista sem trocar a escolha): sem PATCH.
+    const saved = parseSapWithholdingCodes(ctx.getProperty("SapWithholdingCodes") as string);
+    if (codes === toSapWithholdingCodes(saved.selected, saved.none)) {
+      return;
+    }
+
     this.setBusy(true);
     try {
-      const result = await sendJson("PATCH", `/odata/PurchaseInvoices(${ctx.getProperty("Key") as string})`,
+      const result = await sendJson("PATCH", ServerRoutes.purchaseInvoice(ctx.getProperty("Key") as string),
         { SapWithholdingCodes: codes || null });
       if (!result.ok) {
         MessageBox.error(result.message);

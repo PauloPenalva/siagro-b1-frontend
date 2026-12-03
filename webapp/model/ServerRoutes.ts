@@ -345,6 +345,7 @@ export default {
   // Complemento de ICMS: cria o documento complementar de uma venda autorizada (bindContext).
   salesInvoicesCreateIcmsComplement: '/SalesInvoicesCreateIcmsComplement(...)',
   // NF-e do Documento de Entrada (entrada própria e devolução de compra).
+  purchaseInvoice: (key: string): string => `/odata/PurchaseInvoices(${key})`,
   sapWithholdingCodes: '/odata/SapWithholdingCodes()',
   sapSupplierGroups: '/odata/SapSupplierGroups()',
   purchaseInvoicesSapDanfe: '/odata/PurchaseInvoicesSapDanfe',
