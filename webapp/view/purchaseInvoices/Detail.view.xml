@@ -75,6 +75,8 @@
       <uxap:ObjectPageSection titleUppercase="false" title="Dados do Documento">
         <uxap:subSections>
           <uxap:ObjectPageSubSection title=" " titleUppercase="false">
+            <!-- Um bloco só: com várias faixas como irmãs do formulário, o ObjectPageSubSection distribui cada uma numa coluna e desalinha o formulário. -->
+            <VBox width="100%">
             <!-- Aviso de ICMS do CT-e aqui (e não no cabeçalho): continua visível com o cabeçalho recolhido. -->
             <MessageStrip
               text="{ui>/cteIcmsWarning}"
@@ -122,6 +124,7 @@
                 { path: 'ui>/sapMode', targetType: 'any' }
               ], formatter: '.isCounterBannerVisible' }" />
             <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.Form" type="XML" />
+            </VBox>
           </uxap:ObjectPageSubSection>
         </uxap:subSections>
       </uxap:ObjectPageSection>
