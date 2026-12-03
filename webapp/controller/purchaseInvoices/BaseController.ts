@@ -139,6 +139,8 @@ export abstract class BaseController extends CommonController {
       uiModel.setProperty("/custody", { key: "", code: "" });
       uiModel.setProperty("/otherPurchaseDoc", false);
       uiModel.setProperty("/isCte", false);
+      // Contra-nota emitida pelo SAP: só o Detail liga (depois de ler o documento).
+      uiModel.setProperty("/sapCounterNote", false);
     }
 
     // Remessa para depósito (spec backend 2026-10-10 §5.3): só STANDALONE mostra a coluna "Remessa". Depois do reset

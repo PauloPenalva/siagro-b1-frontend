@@ -5,6 +5,8 @@ export type SapIntegrationSettings = {
   InvoiceSyncEnabled: boolean;
   InvoiceSyncIntervalMinutes: number;
   InvoiceSyncLastRunAt: string;
+  /** Códigos (OCRG) dos grupos de fornecedor que são produtor rural, separados por vírgula. */
+  RuralProducerGroupCodes: string;
 };
 
 export const MIN_SYNC_INTERVAL_MINUTES = 1;
@@ -25,6 +27,7 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
     InvoiceSyncEnabled: pick("InvoiceSyncEnabled") === true,
     InvoiceSyncIntervalMinutes: interval > 0 ? interval : 15,
     InvoiceSyncLastRunAt: (pick("InvoiceSyncLastRunAt") as string) || null,
+    RuralProducerGroupCodes: (pick("RuralProducerGroupCodes") as string) || "",
   };
 }
 
@@ -42,4 +45,14 @@ export const NEVER_RUN_TEXT = "Nunca";
  */
 export function formatLastRunText(value?: string): string {
   return value ? formatter.formatDateTime(value) : NEVER_RUN_TEXT;
+}
+
+/** "112,113" para as chaves do MultiComboBox; vazio ou espaços dão lista vazia. */
+export function groupCodesToKeys(csv?: string): string[] {
+  return (csv ?? "").split(",").map((code) => code.trim()).filter(Boolean);
+}
+
+/** Chaves selecionadas para o texto gravado: ordenado (numérico) e sem repetição. */
+export function keysToGroupCodes(keys: string[]): string {
+  return [...new Set((keys ?? []).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).join(",");
 }

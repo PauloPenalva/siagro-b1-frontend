@@ -6,7 +6,9 @@ import {
 	purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
 	sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
 	purchaseCancelQuestion, isPurchaseUsageColumnVisible, isItemFiscalButtonVisible, purchaseUsageDirectionFilter,
-	actionErrorMessageToShow
+	actionErrorMessageToShow, CounterNoteSapFields, isSapCounterNote, canEditSapWithholding, sapWithholdingText,
+	toSapWithholdingCodes, parseSapWithholdingCodes, counterNoteNfeBanner, canCreateSapCounterNote, canIssueSapCounterNote,
+	canRefreshSapCounterNote, isCounterNoteLockedBySap, sapNetPayable, sapMoneyText, sapNetPayableText
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 
 QUnit.module("PurchaseInvoiceNfeHelpers - NF-e do documento de entrada");
@@ -537,4 +539,102 @@ QUnit.test("erro de ação do ciclo de vida: o que o servidor recusou já foi mo
 	assert.strictEqual(actionErrorMessageToShow(Object.assign(new Error(""), { status: 0 })),
 		"Não foi possível concluir a operação.", "sem resposta do servidor, sem texto");
 	assert.strictEqual(actionErrorMessageToShow(undefined), "Não foi possível concluir a operação.", "nada lançado com sentido");
+});
+
+/* Contra-nota do produtor emitida pelo SAP (GAC-1226) */
+
+const counter: CounterNoteSapFields = {
+	InvoiceStatus: "Pending", IssuerType: "Own", InvoiceType: "Normal", TaxDocumentKind: "Nfe", ProducerInvoiceKey: "k1",
+	NfeStatus: "None",
+};
+
+QUnit.test("contra-nota do SAP: só SAPB1, própria, Normal, NF-e e com a escrituração", function (assert) {
+	assert.strictEqual(isSapCounterNote(counter, true), true);
+	assert.strictEqual(isSapCounterNote(counter, false), false, "STANDALONE");
+	assert.strictEqual(isSapCounterNote(counter, undefined), false, "modo desconhecido");
+	assert.strictEqual(isSapCounterNote({ ...counter, IssuerType: "ThirdParty" }, true), false, "terceiro");
+	assert.strictEqual(isSapCounterNote({ ...counter, ProducerInvoiceKey: undefined }, true), false, "sem escrituração");
+	assert.strictEqual(isSapCounterNote({ ...counter, InvoiceType: "Return" }, true), false);
+});
+
+QUnit.test("retenção editável só no Pendente sem nota no SAP", function (assert) {
+	assert.strictEqual(canEditSapWithholding(counter, true), true);
+	assert.strictEqual(canEditSapWithholding({ ...counter, SapDocEntry: 5 }, true), false, "com SapDocEntry");
+	assert.strictEqual(canEditSapWithholding({ ...counter, InvoiceStatus: "Cancelled" }, true), false, "cancelado");
+	assert.strictEqual(canEditSapWithholding({ ...counter, InvoiceStatus: "Confirmed" }, true), false);
+	assert.strictEqual(canEditSapWithholding(counter, false), false);
+	assert.strictEqual(canEditSapWithholding(counter, undefined), false);
+});
+
+QUnit.test("texto e gravação da retenção", function (assert) {
+	assert.strictEqual(sapWithholdingText(undefined), "");
+	assert.strictEqual(sapWithholdingText(""), "");
+	assert.strictEqual(sapWithholdingText("NONE"), "Sem retenção");
+	assert.strictEqual(sapWithholdingText("E008,E009,E010"), "E008, E009, E010");
+	assert.strictEqual(toSapWithholdingCodes(["E010", "E008", "E008"], false), "E008,E010");
+	assert.strictEqual(toSapWithholdingCodes([], true), "NONE");
+	assert.strictEqual(toSapWithholdingCodes(["E008"], true), "NONE", "sem retenção vence");
+	assert.strictEqual(toSapWithholdingCodes([], false), "");
+	assert.deepEqual(parseSapWithholdingCodes("E008,E010"), { selected: ["E008", "E010"], none: false });
+	assert.deepEqual(parseSapWithholdingCodes("NONE"), { selected: [], none: true });
+	assert.deepEqual(parseSapWithholdingCodes(undefined), { selected: [], none: false });
+});
+
+QUnit.test("faixa da NF-e da contra-nota", function (assert) {
+	const banner = (nfe: string, reason?: string, sap: boolean = true) =>
+		counterNoteNfeBanner({ ...counter, NfeStatus: nfe, NfeStatusReason: reason }, sap);
+	assert.deepEqual(banner("Processing"), { type: "Information", text: "NF-e enviada ao SAP. Aguardando autorização." });
+	assert.deepEqual(banner("Authorized"), { type: "Success", text: "NF-e autorizada." });
+	assert.deepEqual(banner("Rejected", "Erro 539"), { type: "Error", text: "NF-e rejeitada: Erro 539" });
+	assert.deepEqual(banner("Denied", "Irregular"), { type: "Error", text: "NF-e rejeitada: Irregular" });
+	assert.deepEqual(banner("None"), { type: "None", text: "" });
+	assert.deepEqual(banner("Cancelled"), { type: "None", text: "" });
+	assert.deepEqual(banner("Authorized", "", false), { type: "None", text: "" }, "STANDALONE");
+	assert.deepEqual(counterNoteNfeBanner({ ...counter, NfeStatus: "Authorized" }, undefined), { type: "None", text: "" });
+});
+
+QUnit.test("Gerar contra-nota em SAPB1", function (assert) {
+	const note: PurchaseNfeState & { SapDocEntry?: number } = {
+		InvoiceStatus: "Confirmed", InvoiceType: "Normal", IssuerType: "ThirdParty", IsNfeReturn: false, NfeStatus: "None",
+		TaxDocumentKind: "Nfe",
+	};
+	assert.strictEqual(canCreateSapCounterNote(note, true, false, true), true);
+	assert.strictEqual(canCreateSapCounterNote(note, true, false, false), false, "STANDALONE");
+	assert.strictEqual(canCreateSapCounterNote(note, true, false, undefined), false, "modo desconhecido");
+	assert.strictEqual(canCreateSapCounterNote(note, false, false, true), false, "filial sem a marca");
+	assert.strictEqual(canCreateSapCounterNote(note, true, true, true), false, "já tem contra-nota válida");
+	assert.strictEqual(canCreateSapCounterNote({ ...note, SapDocEntry: 9 }, true, false, true), false, "nota lançada no SAP");
+	assert.strictEqual(canCreateSapCounterNote({ ...note, IssuerType: "Own" }, true, false, true), false, "própria");
+	assert.strictEqual(canCreateSapCounterNote({ ...note, InvoiceStatus: "Cancelled" }, true, false, true), false);
+	assert.strictEqual(canCreateSapCounterNote({ ...note, InvoiceStatus: "Pending" }, true, false, true), false);
+	assert.strictEqual(canCreateSapCounterNote({ ...note, InvoiceType: "Return" }, true, false, true), false);
+	assert.strictEqual(canCreateSapCounterNote({ ...note, TaxDocumentKind: "Cte" }, true, false, true), false);
+});
+
+QUnit.test("emitir, atualizar e travas da contra-nota no SAP", function (assert) {
+	assert.strictEqual(canIssueSapCounterNote(counter, true), true);
+	assert.strictEqual(canIssueSapCounterNote({ ...counter, NfeStatus: "Processing" }, true), false);
+	assert.strictEqual(canIssueSapCounterNote({ ...counter, SapDocEntry: 1 }, true), false);
+	assert.strictEqual(canIssueSapCounterNote(counter, false), false);
+	assert.strictEqual(canRefreshSapCounterNote(counter, true), true);
+	assert.strictEqual(canRefreshSapCounterNote({ ...counter, InvoiceStatus: "Cancelled" }, true), false);
+	assert.strictEqual(canRefreshSapCounterNote(counter, undefined), false);
+	assert.strictEqual(isCounterNoteLockedBySap({ ...counter, SapDocEntry: 7 }, true), true);
+	assert.strictEqual(isCounterNoteLockedBySap(counter, true), false, "sem SapDocEntry");
+	assert.strictEqual(isCounterNoteLockedBySap({ ...counter, SapDocEntry: 7 }, false), false, "STANDALONE");
+	assert.strictEqual(isCounterNoteLockedBySap({ ...counter, SapDocEntry: 7, ProducerInvoiceKey: undefined }, true), false);
+});
+
+QUnit.test("líquido a pagar e moeda", function (assert) {
+	assert.strictEqual(sapNetPayable(125, 2.04), 122.96);
+	assert.strictEqual(sapNetPayable(125, undefined), 125);
+	assert.strictEqual(sapNetPayable(100, 0.1 + 0.2), 99.7, "sem resto de ponto flutuante");
+	assert.strictEqual(sapMoneyText(undefined), "");
+	assert.strictEqual(sapMoneyText(2.04), "2,04");
+});
+
+QUnit.test("líquido a pagar em texto", function (assert) {
+	assert.strictEqual(sapNetPayableText(125, 2.04), "122,96");
+	assert.strictEqual(sapNetPayableText(125, undefined), "125,00");
+	assert.strictEqual(sapNetPayableText(undefined, 2), "");
 });

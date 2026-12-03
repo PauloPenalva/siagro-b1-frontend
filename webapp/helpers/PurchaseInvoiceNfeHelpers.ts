@@ -444,3 +444,121 @@ export function actionErrorMessageToShow(error: unknown): string | null {
 	}
 	return (typeof e?.message === "string" && e.message) || "Não foi possível concluir a operação.";
 }
+
+/* ------------------------------------------------------------------ */
+/* Contra-nota do produtor emitida pelo SAP (GAC-1226, SAPB1)           */
+/* ------------------------------------------------------------------ */
+
+/** Campos da contra-nota que decidem a tela; `sapMode` tri-state como no resto: só true oferece algo. */
+export type CounterNoteSapFields = PurchaseSapFields & {
+	ProducerInvoiceKey?: string; NfeStatus?: string; NfeStatusReason?: string; SapWithholdingCodes?: string;
+	SapWithheldAmount?: number;
+};
+
+/** Contra-nota própria (Own + Normal + NF-e, com a escrituração de origem) vista em SAPB1. */
+export function isSapCounterNote(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return sapMode === true && doc?.IssuerType === "Own" && doc?.InvoiceType === "Normal" &&
+		doc?.TaxDocumentKind === "Nfe" && !!doc?.ProducerInvoiceKey;
+}
+
+/** A retenção do SAP só é escolhida enquanto a nota não foi lançada: Pendente e sem `SapDocEntry`. */
+export function canEditSapWithholding(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return isSapCounterNote(doc, sapMode) && doc.InvoiceStatus === "Pending" && !present(doc.SapDocEntry);
+}
+
+/** "" (não escolhido), "Sem retenção" ou os códigos separados por vírgula e espaço. */
+export function sapWithholdingText(codes?: string): string {
+	const value = (codes ?? "").trim();
+
+	if (!value) {
+		return "";
+	}
+
+	return value.toUpperCase() === "NONE" ? "Sem retenção" : value.split(",").map((code) => code.trim()).filter(Boolean).join(", ");
+}
+
+/** Texto gravado em `SapWithholdingCodes`: "NONE" com a marca, os códigos ordenados e sem repetição, ou vazio. */
+export function toSapWithholdingCodes(selected: string[], none: boolean): string {
+	if (none === true) {
+		return "NONE";
+	}
+
+	return [...new Set((selected ?? []).filter(Boolean))].sort().join(",");
+}
+
+/** Inverso de {@link toSapWithholdingCodes} para os controles: marca "Sem retenção" e/ou os códigos selecionados. */
+export function parseSapWithholdingCodes(codes?: string): { selected: string[]; none: boolean } {
+	const value = (codes ?? "").trim();
+
+	if (value.toUpperCase() === "NONE") {
+		return { selected: [], none: true };
+	}
+
+	return { selected: value ? value.split(",").map((code) => code.trim()).filter(Boolean) : [], none: false };
+}
+
+/** Faixa da situação da NF-e da contra-nota no SAP; `None` esconde a faixa. */
+export function counterNoteNfeBanner(
+	doc: CounterNoteSapFields, sapMode?: boolean
+): { type: "Information" | "Success" | "Error" | "None"; text: string } {
+	if (!isSapCounterNote(doc, sapMode)) {
+		return { type: "None", text: "" };
+	}
+
+	switch (doc.NfeStatus) {
+		case "Processing":
+			return { type: "Information", text: "NF-e enviada ao SAP. Aguardando autorização." };
+		case "Authorized":
+			return { type: "Success", text: "NF-e autorizada." };
+		case "Rejected":
+		case "Denied":
+			return { type: "Error", text: `NF-e rejeitada: ${doc.NfeStatusReason ?? ""}` };
+		default:
+			return { type: "None", text: "" };
+	}
+}
+
+/**
+ * "Gerar contra-nota" em SAPB1: escrituração de terceiro, Normal, Confirmada, NF-e, que ficou no Siagro (sem
+ * `SapDocEntry`), de filial que emite contra-nota e sem contra-nota válida. O servidor confere de novo.
+ */
+export function canCreateSapCounterNote(
+	doc: PurchaseNfeState & { SapDocEntry?: number }, branchEmitsCounterNote: boolean, hasValidCounterNote: boolean,
+	sapMode?: boolean
+): boolean {
+	return sapMode === true && doc?.IssuerType === "ThirdParty" && doc.InvoiceType === "Normal" &&
+		doc.InvoiceStatus === "Confirmed" && doc.TaxDocumentKind === "Nfe" && !present(doc.SapDocEntry) &&
+		branchEmitsCounterNote === true && hasValidCounterNote !== true;
+}
+
+/** "Emitir NF-e" da contra-nota no SAP: sem NF-e, Pendente e sem nota lançada. */
+export function canIssueSapCounterNote(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return isSapCounterNote(doc, sapMode) && doc.InvoiceStatus === "Pending" && !present(doc.SapDocEntry) &&
+		(doc.NfeStatus === "None" || !doc.NfeStatus);
+}
+
+/** "Atualizar situação" da contra-nota (também adota o rascunho que ficou no SAP): qualquer uma não cancelada. */
+export function canRefreshSapCounterNote(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return isSapCounterNote(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
+}
+
+/** Com a nota no SAP (`SapDocEntry`) a contra-nota não é editada, excluída, cancelada nem estornada pelo Siagro. */
+export function isCounterNoteLockedBySap(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return isSapCounterNote(doc, sapMode) && present(doc.SapDocEntry);
+}
+
+/** Líquido a pagar da contra-nota: total menos o retido no SAP, em centavos. */
+export function sapNetPayable(total: number, withheld?: number): number {
+	return Math.round(((total ?? 0) - (withheld ?? 0)) * 100) / 100;
+}
+
+/** Valor em reais para os campos somente leitura ("1.234,50"); vazio sem valor. */
+export function sapMoneyText(value?: number): string {
+	return present(value)
+		? Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+}
+
+/** "Líquido a pagar" para o campo somente leitura: total menos retido no SAP, já em reais. */
+export function sapNetPayableText(total?: number, withheld?: number): string {
+	return present(total) ? sapMoneyText(sapNetPayable(Number(total), present(withheld) ? Number(withheld) : 0)) : "";
+}

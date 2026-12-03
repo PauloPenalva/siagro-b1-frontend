@@ -173,6 +173,12 @@
             items="{sapWarehouses>/}">
             <core:Item key="{sapWarehouses>Key}" text="{sapWarehouses>Name}" />
           </Select>
+          <!-- Contra-nota do produtor emitida pelo SAP (GAC-1226): a filial só oferece "Gerar contra-nota" com a marca. -->
+          <Label text="Contra-nota de produtor" visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }" />
+          <CheckBox
+            text="Emite contra-nota de produtor"
+            visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }"
+            selected="{IssuesProducerCounterNote}" />
         </f:content>
         <core:Title />
         <core:Title />
