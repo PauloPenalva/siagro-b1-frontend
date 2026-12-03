@@ -557,6 +557,26 @@ QUnit.test("contra-nota do SAP: só SAPB1, própria, Normal, NF-e e com a escrit
 	assert.strictEqual(isSapCounterNote({ ...counter, InvoiceType: "Return" }, true), false);
 });
 
+QUnit.test("contra-nota do SAP: cabeçalho \"Nota no SAP\" com a nota gravada", function (assert) {
+	const issued = { ...counter, SapDocEntry: 139138, SapDocNum: 7001, NfeStatus: "Processing" };
+	assert.strictEqual(sapPurchaseNoteText(issued, true), "Nota no SAP: 7001");
+	assert.strictEqual(sapPurchaseNoteText({ ...issued, InvoiceStatus: "Confirmed" }, true), "Nota no SAP: 7001", "confirmada");
+	assert.strictEqual(sapPurchaseNoteText(counter, true), "", "sem nota no SAP");
+	assert.strictEqual(sapPurchaseNoteText(issued, false), "", "STANDALONE");
+	assert.strictEqual(sapPurchaseNoteText({ ...issued, ProducerInvoiceKey: undefined }, true), "",
+		"própria sem escrituração (NF-e própria comum)");
+});
+
+QUnit.test("contra-nota do SAP: o último erro do SAP é consultado (faixa de erro), menos na cancelada", function (assert) {
+	assert.strictEqual(shouldReadPurchaseSapLastError(counter, true), true, "pendente");
+	assert.strictEqual(shouldReadPurchaseSapLastError({ ...counter, SapDocEntry: 139138, NfeStatus: "Rejected" }, true), true,
+		"rejeitada com nota no SAP");
+	assert.strictEqual(shouldReadPurchaseSapLastError({ ...counter, InvoiceStatus: "Cancelled" }, true), false, "cancelada");
+	assert.strictEqual(shouldReadPurchaseSapLastError(counter, false), false, "STANDALONE");
+	assert.strictEqual(shouldReadPurchaseSapLastError({ ...counter, ProducerInvoiceKey: undefined }, true), false,
+		"própria sem escrituração");
+});
+
 QUnit.test("retenção editável só no Pendente sem nota no SAP", function (assert) {
 	assert.strictEqual(canEditSapWithholding(counter, true), true);
 	assert.strictEqual(canEditSapWithholding({ ...counter, SapDocEntry: 5 }, true), false, "com SapDocEntry");

@@ -30,7 +30,7 @@ import {
   PURCHASE_ITEM_SELECT, PurchaseNfeState, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe,
   allUsagesAllowCounterNote, canReturnPurchase, canReturnThirdPartyPurchase, counterNoteText, isValidCounterNote, PurchaseReturnItemRow,
   canRefreshPurchaseSapStatus, hasSapPurchaseNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
-  purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage, PurchaseSapFields,
+  purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage,
   sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
   purchaseCancelQuestion, actionErrorMessageToShow, CounterNoteSapFields, canCreateSapCounterNote, canEditSapWithholding,
   canIssueSapCounterNote, canRefreshSapCounterNote, counterNoteNfeBanner, isCounterNoteLockedBySap, isSapCounterNote,
@@ -730,7 +730,7 @@ export default class Detail extends BaseController {
   /* ------------------------------------------------------------------ */
 
   /** Campos da nota no SAP do documento da view; todos ligados em algum controle da view (sem late property). */
-  private sapFieldsOf(ctx: Context): PurchaseSapFields {
+  private sapFieldsOf(ctx: Context): CounterNoteSapFields {
     return {
       InvoiceStatus: ctx?.getProperty("InvoiceStatus") as string,
       IssuerType: ctx?.getProperty("IssuerType") as string,
@@ -739,6 +739,7 @@ export default class Detail extends BaseController {
       SapDocEntry: ctx?.getProperty("SapDocEntry") as number,
       SapDocNum: ctx?.getProperty("SapDocNum") as number,
       SapPendingReason: ctx?.getProperty("SapPendingReason") as string,
+      ProducerInvoiceKey: ctx?.getProperty("ProducerInvoiceKey") as string,
     };
   }
 
@@ -751,7 +752,7 @@ export default class Detail extends BaseController {
    * Faixa de erro: último pedido do SAP recusado ou incerto. Só o documento acompanhado e não cancelado consulta (no
    * STANDALONE, fora do alcance ou cancelado a faixa fica vazia, sem chamada). Falha na leitura = sem faixa.
    */
-  private async refreshSapLastError(ctx: Context, doc: PurchaseSapFields): Promise<void> {
+  private async refreshSapLastError(ctx: Context, doc: CounterNoteSapFields): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
     if (!ctx || !doc || !shouldReadPurchaseSapLastError(doc, this.readSapMode())) {
       uiModel.setProperty("/purchaseSapLastError", "");
@@ -773,16 +774,17 @@ export default class Detail extends BaseController {
 
   /** Cabeçalho "Nota no SAP: n": regra em sapPurchaseNoteText. */
   sapNoteText(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
-    sapDocEntry: number, sapDocNum: number, sapMode?: boolean): string {
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): string {
     return sapPurchaseNoteText({
       InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
-      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum,
+      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum, ProducerInvoiceKey: producerInvoiceKey,
     }, sapMode);
   }
 
   isSapNoteVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
-    sapDocEntry: number, sapDocNum: number, sapMode?: boolean): boolean {
-    return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum, sapMode) !== "";
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): boolean {
+    return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum,
+      producerInvoiceKey, sapMode) !== "";
   }
 
   /** Faixa de erro do SAP: regra em sapPurchaseErrorText (nunca no documento cancelado). */

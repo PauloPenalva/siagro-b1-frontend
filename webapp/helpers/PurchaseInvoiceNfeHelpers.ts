@@ -274,10 +274,14 @@ export function hasSapPurchaseNote(doc: PurchaseSapFields, sapMode?: boolean): b
 	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus === "Confirmed" && present(doc.SapDocEntry);
 }
 
-/** Cabeçalho: "Nota no SAP: 139120"; vazio sem nota ou fora do acompanhado. */
-export function sapPurchaseNoteText(doc: PurchaseSapFields, sapMode?: boolean): string {
+/**
+ * Cabeçalho: "Nota no SAP: 139120"; vazio sem nota ou fora do acompanhado. Vale para o terceiro lançado pelo Confirmar
+ * e para a contra-nota emitida pelo SAP.
+ */
+export function sapPurchaseNoteText(doc: CounterNoteSapFields, sapMode?: boolean): string {
 	// Sem filtro de situação: o cabeçalho mostra a nota gravada, seja qual for a situação do documento.
-	return isSapTrackedPurchase(doc, sapMode) && present(doc.SapDocEntry) && present(doc.SapDocNum)
+	return (isSapTrackedPurchase(doc, sapMode) || isSapCounterNote(doc, sapMode)) && present(doc.SapDocEntry) &&
+		present(doc.SapDocNum)
 		? `Nota no SAP: ${doc.SapDocNum}` : "";
 }
 
@@ -296,9 +300,12 @@ export function canRefreshPurchaseSapStatus(doc: PurchaseSapFields, sapMode?: bo
 	return doc.InvoiceStatus === "Pending" && (!!doc.SapPendingReason || !!lastError);
 }
 
-/** O último erro do SAP só é consultado no documento acompanhado que não está cancelado. */
-export function shouldReadPurchaseSapLastError(doc: PurchaseSapFields, sapMode?: boolean): boolean {
-	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
+/**
+ * O último erro do SAP só é consultado no documento acompanhado (terceiro ou contra-nota emitida pelo SAP) que não está
+ * cancelado: a contra-nota recusada pelo SAP mostra a mensagem dele na faixa de erro.
+ */
+export function shouldReadPurchaseSapLastError(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
+	return (isSapTrackedPurchase(doc, sapMode) || isSapCounterNote(doc, sapMode)) && doc.InvoiceStatus !== "Cancelled";
 }
 
 /** Faixa de aviso: `SapPendingReason` em SAPB1, no Pendente e no Confirmado; vazio no STANDALONE ou modo desconhecido. */

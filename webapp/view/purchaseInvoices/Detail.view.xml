@@ -44,7 +44,8 @@
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
         <!-- SAPB1 (GAC-1226): a nota de entrada lançada no SAP pelo Confirmar. Regra em sapPurchaseNoteText
-             (PurchaseInvoiceNfeHelpers); no STANDALONE fica vazio. Estas partes também põem SapDocEntry e SapDocNum
+             (PurchaseInvoiceNfeHelpers): o terceiro lançado pelo Confirmar e a contra-nota emitida pelo SAP; no
+             STANDALONE fica vazio. Estas partes também põem SapDocEntry e SapDocNum
              no $select: o controller os lê depois de confirmar e antes de estornar. -->
         <ObjectStatus class="sapUiMediumMarginBegin" state="Information"
           text="{ parts: [
@@ -54,6 +55,7 @@
             { path: 'TaxDocumentKind', targetType: 'any' },
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ProducerInvoiceKey', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.sapNoteText' }"
           visible="{ parts: [
@@ -63,6 +65,7 @@
             { path: 'TaxDocumentKind', targetType: 'any' },
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ProducerInvoiceKey', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.isSapNoteVisible' }" />
       </HBox>
@@ -265,7 +268,7 @@
         <Button
           text="Confirmar"
           type="Emphasized"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${ui>/nfeMode} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === undefined || ${path: 'NfeStatus', targetType: 'any'} === null || ${path: 'NfeStatus', targetType: 'any'} === 'None') }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${ui>/nfeMode} !== true &amp;&amp; ${ui>/sapCounterNote} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === undefined || ${path: 'NfeStatus', targetType: 'any'} === null || ${path: 'NfeStatus', targetType: 'any'} === 'None') }"
           press=".onConfirm" />
         <Button
           text="Estornar"
