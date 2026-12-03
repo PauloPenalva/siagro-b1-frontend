@@ -741,6 +741,15 @@ QUnit.test("N3: filtro da Situação NF-e com nota pendente e nota do cliente in
 	assert.strictEqual(salesInvoiceNfeStatusFilter("O'Brien"), "NfeStatus eq 'O''Brien'");
 });
 
+QUnit.test("N3: na lista unificada os campos só do Siagro vão pela navegação", function (assert) {
+	assert.strictEqual(salesInvoiceNfeStatusFilter("ReturnNotePending", "SalesInvoice/"),
+		"(SalesInvoice/IsNfeReturn eq true and InvoiceStatus eq 'Confirmed' and SalesInvoice/TaxDocumentIssuedByThirdParty eq false"
+		+ " and NfeStatus ne 'Authorized' and NfeStatus ne 'Processing')");
+	assert.strictEqual(salesInvoiceNfeStatusFilter("ReturnNoteInformed", "SalesInvoice/"),
+		"SalesInvoice/TaxDocumentIssuedByThirdParty eq true");
+	assert.strictEqual(salesInvoiceNfeStatusFilter("Authorized", "SalesInvoice/"), "NfeStatus eq 'Authorized'");
+});
+
 QUnit.test("N5: Nota / Série vazia quando não há nota", function (assert) {
 	assert.strictEqual(taxDocumentNumberSeriesText(null, null), "");
 	assert.strictEqual(taxDocumentNumberSeriesText("", ""), "");

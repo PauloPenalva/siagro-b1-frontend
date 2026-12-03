@@ -22,8 +22,20 @@ import { sendJson, odataValue } from "siagrob1/helpers/FetchHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import Sorter from "sap/ui/model/Sorter";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
+import NumberFormat from "sap/ui/core/format/NumberFormat";
+import {
+  LEGACY_READ_ONLY_MESSAGE, detailRouteOf, isLegacyRow, originText, rowTotal, siagroOnlyPath,
+} from "siagrob1/helpers/SalesInvoiceListRowHelpers";
 
 const NFE_KEY_LENGTH = 44;
+
+/** Mesmo formato do antigo binding do Total geral (sap.ui.model.type.Float, 2 casas). */
+const TOTAL_FORMAT = NumberFormat.getFloatInstance({
+  decimals: 2, decimalSeparator: ",", groupingEnabled: true, groupingSeparator: ".",
+});
+
+/** Filtros que só existem na nota do Siagro: filtram pela navegação e tiram o legado do resultado. */
+const SIAGRO_ONLY_FILTERS = ["InvoiceType", "TaxDocumentKind", "TruckCode", "WithoutTaxDocument"];
 
 /** Um romaneio do documento que ainda pode ser devolvido — linha da grade do retorno. */
 interface ReturnableShipment {
@@ -133,6 +145,35 @@ export default class Main extends BaseController {
     (this.getView().getModel("branches") as JSONModel).setData(branches);
   }
 
+  formatOriginText(origin: string): string {
+    return origin ? originText(origin) : "";
+  }
+
+  /** Tipo da nota: "Legado" na linha do legado; no Siagro, o tipo do documento. */
+  formatRowType(origin: string, invoiceType: string): string {
+    return isLegacyRow({ Origin: origin }) ? "Legado" : formatter.formatSalesInvoiceType(invoiceType);
+  }
+
+  /** Total geral pela origem: GrandTotal do documento do Siagro ou o total gravado do legado. */
+  formatRowTotal(origin: string, legacyTotal: number | string, grandTotal: number | string): string {
+    const raw = isLegacyRow({ Origin: origin }) ? legacyTotal : grandTotal;
+    if (raw === null || raw === undefined || raw === "") return "";
+    return TOTAL_FORMAT.format(rowTotal({
+      Origin: origin,
+      LegacyTotalAmount: Number(legacyTotal),
+      SalesInvoice: { GrandTotal: Number(grandTotal) },
+    }));
+  }
+
+  /** A linha selecionada é do legado: avisa que é só consulta e devolve true (a ação para). */
+  private refuseLegacy(ctx: Context): boolean {
+    if (isLegacyRow({ Origin: ctx.getProperty("Origin") as string })) {
+      MessageBox.warning(LEGACY_READ_ONLY_MESSAGE);
+      return true;
+    }
+    return false;
+  }
+
   onClearFilters() {
     this.clearFilters();
     this.applyFilters();
@@ -176,10 +217,12 @@ export default class Main extends BaseController {
       // é recusado pelo backend.
       if (filterKey == "NfeStatus") {
         // Situação da NF-e ou as duas da devolução acompanhada (nota pendente / informada): regra no helper.
-        const nfeFilter = salesInvoiceNfeStatusFilter(value);
+        const nfeFilter = salesInvoiceNfeStatusFilter(value, siagroOnlyPath(""));
         if (nfeFilter) filters.push(nfeFilter);
+      } else if (filterKey == "Origin") {
+        filters.push(`Origin eq '${esc(value)}'`)
       } else if (filterKey == "InvoiceType" || filterKey == "TaxDocumentKind") {
-        filters.push(`${filterKey} eq '${esc(value)}'`)
+        filters.push(`${siagroOnlyPath(filterKey)} eq '${esc(value)}'`)
       } else if (filterKey == "DateFrom") {
         filters.push(`InvoiceDate ge ${value}`)
       } else if (filterKey == "DateTo") {
@@ -189,7 +232,9 @@ export default class Main extends BaseController {
         // O `eq ''` cobre documentos antigos, gravados antes de o serviço normalizar
         // branco para null. Documento marcado como operação sem nota fiscal (GAC-1174) já foi
         // conferido e sai da lista: o filtro mostra só o que ainda falta informar.
-        filters.push(`(TaxDocumentNumber eq null or TaxDocumentNumber eq '') and WithoutTaxDocument eq false`)
+        filters.push(`(TaxDocumentNumber eq null or TaxDocumentNumber eq '') and ${siagroOnlyPath("WithoutTaxDocument")} eq false`)
+      } else if (SIAGRO_ONLY_FILTERS.includes(filterKey)) {
+        filters.push(`contains(${siagroOnlyPath(filterKey)},'${esc(value)}')`)
       } else {
         filters.push(`contains(${filterKey},'${esc(value)}')`)
       }
@@ -220,9 +265,12 @@ export default class Main extends BaseController {
     }
 
     const oContext = oTable.getContextByIndex(i)
-		const sId = oContext.getProperty("Key") as string;
-    
-		this.navTo("salesInvoicesDetail", {id: sId});
+    const route = detailRouteOf({
+      Key: oContext.getProperty("Key") as string,
+      Origin: oContext.getProperty("Origin") as string,
+    });
+
+		this.navTo(route.name, {id: route.id});
 	}
 
   private refreshData() {
@@ -239,6 +287,7 @@ export default class Main extends BaseController {
     }
 
     const ctx = table.getContextByIndex(selected[0]) as Context;
+    if (this.refuseLegacy(ctx)) return;
     if (!canVoidNfeNumber(ctx.getProperty("NfeStatus") as string, ctx.getProperty("InvoiceStatus") as string)) {
       MessageBox.warning("Só o documento cancelado com NF-e rejeitada tem a numeração inutilizada.");
       return;
@@ -264,6 +313,7 @@ export default class Main extends BaseController {
     }
 
     const ctx = table.getContextByIndex(selectedInvoice[0]) as Context;
+    if (this.refuseLegacy(ctx)) return;
 
     // Resolve o modo antes de escolher o caminho: em SAPB1 o Siagro não cancela NF-e na SEFAZ.
     try {
@@ -278,7 +328,7 @@ export default class Main extends BaseController {
     if (cancelsThroughSefaz({
       NfeStatus: ctx.getProperty("NfeStatus") as string,
       InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
-      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
+      SapDraftEntry: ctx.getProperty("SalesInvoice/SapDraftEntry") as number,
     }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
       const justification = await openNfeCancelDialog(this.getView());
       if (justification === null) {
@@ -331,16 +381,17 @@ export default class Main extends BaseController {
       throw new Error("Selecione um registro");
     }
 
-    const ctx = table.getContextByIndex(selectedInvoice[0]);
+    const ctx = table.getContextByIndex(selectedInvoice[0]) as Context;
+    if (this.refuseLegacy(ctx)) return;
 
     // Documento cujo esboço o Siagro criou no SAP: número, série e chave vêm da nota que o SAP emite.
-    if (isIssuedBySiagroInSap(ctx.getProperty("SapDraftEntry") as number)) {
+    if (isIssuedBySiagroInSap(ctx.getProperty("SalesInvoice/SapDraftEntry") as number)) {
       MessageBox.information("Este documento é emitido pelo Siagro no SAP: número, série e chave vêm da nota fiscal do SAP.");
       return;
     }
 
     // Vínculo antigo com a NF do SAP (nota vinculada sem esboço): o servidor também recusa, com o mesmo texto.
-    if (isLinkedToSapInvoice(ctx.getProperty("SapDocEntry") as number, ctx.getProperty("SapDraftEntry") as number)) {
+    if (isLinkedToSapInvoice(ctx.getProperty("SalesInvoice/SapDocEntry") as number, ctx.getProperty("SalesInvoice/SapDraftEntry") as number)) {
       MessageBox.information("Número, série e chave deste documento vêm da nota fiscal do SAP.");
       return;
     }
@@ -350,11 +401,11 @@ export default class Main extends BaseController {
     // devoluções seguem manuais: o cliente emite a NF-e dele e o número é digitado.
     // Fora do STANDALONE (SAPB1) a regra de tributação nem é consultada.
     const nfeStatus = ctx.getProperty("NfeStatus") as string;
-    const invoiceType = ctx.getProperty("InvoiceType") as string;
+    const invoiceType = ctx.getProperty("SalesInvoice/InvoiceType") as string;
 
     // Devolução própria sem NF-e emitida (GAC-1226): a nota do cliente é informada no documento da devolução, com
     // chave e data de emissão, e não por este diálogo.
-    if (ctx.getProperty("IsNfeReturn") === true && !isEmittedNfeStatus(nfeStatus)) {
+    if (ctx.getProperty("SalesInvoice/IsNfeReturn") === true && !isEmittedNfeStatus(nfeStatus)) {
       MessageBox.information(
         "A nota desta devolução é informada no próprio documento: abra a devolução e use \"Informar Nota Fiscal\".");
       return;
@@ -367,8 +418,8 @@ export default class Main extends BaseController {
 
     // O complemento de ICMS é emitido pelo Siagro como a devolução própria: número, série e chave vêm da emissão.
     if (isManualTaxDocumentBlocked(nfeStatus, taxLocked, invoiceType,
-      ctx.getProperty("IsNfeReturn") === true || invoiceType === "IcmsComplement",
-      ctx.getProperty("TaxDocumentKind") as string)) {
+      ctx.getProperty("SalesInvoice/IsNfeReturn") === true || invoiceType === "IcmsComplement",
+      ctx.getProperty("SalesInvoice/TaxDocumentKind") as string)) {
       MessageBox.information(isEmittedNfeStatus(nfeStatus)
         ? "Número, série e chave deste documento vêm da emissão da NF-e pelo Siagro."
         : "Na filial que emite NF-e pelo Siagro, número, série e chave do documento do tipo NF-e vêm da emissão.");
@@ -384,12 +435,12 @@ export default class Main extends BaseController {
       TaxDocumentNumber: ctx.getProperty("TaxDocumentNumber") as string,
       TaxDocumentSeries: ctx.getProperty("TaxDocumentSeries") as string,
       ChaveNFe: ctx.getProperty("ChaveNFe") as string,
-      WithoutTaxDocument: ctx.getProperty("WithoutTaxDocument") === true,
+      WithoutTaxDocument: ctx.getProperty("SalesInvoice/WithoutTaxDocument") === true,
       // Documento Normal do tipo "Outro" (talão, nota de papel) na filial que emite NF-e: não há
       // chave de 44 dígitos de onde tirar número e série, então os dois são digitados. Fora desse
       // caso continuam vindo só da chave.
       ManualNumber: taxLocked === true && invoiceType === "Normal"
-        && ctx.getProperty("TaxDocumentKind") !== "Nfe",
+        && ctx.getProperty("SalesInvoice/TaxDocumentKind") !== "Nfe",
     });
 
     void this.openNotaFiscalDialog();
@@ -523,9 +574,10 @@ export default class Main extends BaseController {
     }
 
     const ctx = table.getContextByIndex(selectedInvoice[0]) as Context;
+    if (this.refuseLegacy(ctx)) return;
 
     // O complemento de ICMS não tem mercadoria: não há o que retornar (o servidor também recusa).
-    if (ctx.getProperty("InvoiceType") === "IcmsComplement") {
+    if (ctx.getProperty("SalesInvoice/InvoiceType") === "IcmsComplement") {
       MessageBox.warning("O complemento de ICMS não pode ser retornado.");
       return;
     }
@@ -542,7 +594,7 @@ export default class Main extends BaseController {
     // ⚠️ ShipmentLoadKey só chega aqui porque está no $select do binding da tabela: nenhuma
     // coluna a exibe e, com autoExpandSelect, o que não é ligado por controle não é pedido —
     // getProperty devolvia undefined e o guard passava batido. Quebra só no navegador.
-    const shipmentLoadKey = ctx.getProperty("ShipmentLoadKey") as string;
+    const shipmentLoadKey = ctx.getProperty("SalesInvoice/ShipmentLoadKey") as string;
 
     if (shipmentLoadKey) {
       MessageBox.warning(await this.getShipmentLoadRefusalMessage(shipmentLoadKey));

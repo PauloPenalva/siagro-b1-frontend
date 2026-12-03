@@ -1,3 +1,6 @@
+import Table from "sap/ui/table/Table";
+import Column from "sap/ui/table/Column";
+import CustomData from "sap/ui/core/CustomData";
 import TableLayoutService, { TABLE_LAYOUTS_KEY } from "siagrob1/services/TableLayoutService";
 import RequestModel from "siagrob1/model/RequestModel";
 import { CachedTableLayouts, TableLayout } from "siagrob1/types/TableLayout";
@@ -144,4 +147,23 @@ testAsync("servidor vence no layout já sincronizado", async (assert) => {
 	await boot();
 
 	assert.deepEqual(readMirror().layouts, [SERVER_LAYOUT]);
+});
+
+QUnit.module("TableLayoutService - chave da coluna");
+
+QUnit.test("layoutKey fixa a chave mesmo com o caminho do binding trocado", function (assert) {
+	const table = new Table({
+		columns: [
+			new Column({ sortProperty: "SalesInvoice/TruckCode", customData: [new CustomData({ key: "layoutKey", value: "TruckCode" })] }),
+			new Column({ sortProperty: "InvoiceNumber" })
+		]
+	});
+	try {
+		const ordered = TableLayoutService.orderExportColumns(table, [
+			{ property: "InvoiceNumber" }, { property: "TruckCode" }
+		]);
+		assert.deepEqual(ordered.map((c) => c.property), ["TruckCode", "InvoiceNumber"]);
+	} finally {
+		table.destroy();
+	}
 });

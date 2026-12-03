@@ -10,6 +10,7 @@
   xmlns:fb="sap.ui.comp.filterbar"
   xmlns:vm="sap.ui.fl.variants"
   xmlns:svm="sap.ui.comp.smartvariants"
+  xmlns:custom="http://schemas.sap.com/sapui5/extension/sap.ui.core.CustomData/1"
 	core:require="{
 		formatter: 'siagrob1/model/formatter'
 	}">
@@ -29,7 +30,9 @@
       </f:DynamicPageHeader>
     </f:header>
 		<f:content>
-      <!-- O $select traz ShipmentLoadKey, que nenhuma coluna exibe: é o guard de "Retornar" no
+      <!-- Lista unificada (SalesInvoiceListRows): nota do Siagro ou do legado. A linha só tem as colunas
+           de identificação; o resto vem da navegação SalesInvoice, nula na linha do legado.
+           O $select do SalesInvoice traz ShipmentLoadKey, que nenhuma coluna exibe: é o guard de "Retornar" no
            controller que a lê. Com autoExpandSelect, o que não é ligado por um controle não é
            pedido, e sem ela o guard passaria batido. SapDocNum, SapCancelPending e
            SapCancelPendingReason (GAC-1226) são ligados pelas colunas SAP, que ficam ocultas fora
@@ -45,9 +48,13 @@
 				enableBusyIndicator="true"
 				alternateRowColors="true"
         rows="{
-					path: '/SalesInvoices',
-          parameters: { $select: 'ShipmentLoadKey,WithoutTaxDocument,BranchCode,IsNfeReturn,NfeStatus,NfeCancelledAt,InvoiceStatus,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapDraftEntry,SapDocEntry,SapCancelPending,SapCancelPendingReason,TaxDocumentIssuedByThirdParty' },
+					path: '/SalesInvoiceListRows',
+          parameters: {
+            $select: 'Key,Origin,BranchCode,InvoiceNumber,InvoiceDate,InvoiceStatus,NfeStatus,CardCode,CardName,TaxDocumentNumber,TaxDocumentSeries,ChaveNFe,LegacyTotalAmount',
+            $expand: 'Branch($select=ShortName),SalesInvoice($select=ShipmentLoadKey,WithoutTaxDocument,IsNfeReturn,NfeCancelledAt,InvoiceType,TotalInvoiceItems,TaxDocumentKind,SapDocNum,SapDraftEntry,SapDocEntry,SapCancelPending,SapCancelPendingReason,TaxDocumentIssuedByThirdParty,TruckCode,GrossWeight,GrandTotal,EffectiveQuantity,TicketDeliveredQuantity,DeliveredQuantity,ReturnedQuantity,Comments)'
+          },
           sorter: [
+            { path: 'SortDate', descending: true },
             { path: 'RowId', descending: true }
           ]
 				}"
@@ -101,28 +108,32 @@
 							<Text text="{InvoiceNumber}" wrapping="false" />
 						</t:template>
 					</t:Column>
+          <t:Column label="Origem" sortProperty="Origin" hAlign="Center" width="6rem">
+						<t:template>
+							<Text text="{ path: 'Origin', formatter: '.formatOriginText' }" wrapping="false" />
+						</t:template>
+					</t:Column>
            <t:Column
-						label="Tipo"
-						sortProperty="InvoiceType"
+						label="Tipo" custom:layoutKey="InvoiceType"
+						sortProperty="SalesInvoice/InvoiceType"
 						hAlign="Center"
             width="7rem"
 						>
 						<t:template>
-							<Text text="{
-                path: 'InvoiceType',
-                targetType: 'any',
-                formatter: '.formatter.formatSalesInvoiceType'
-              }" wrapping="false" />
+							<Text text="{ parts: [
+                { path: 'Origin' },
+                { path: 'SalesInvoice/InvoiceType', targetType: 'any' }
+              ], formatter: '.formatRowType' }" wrapping="false" />
 						</t:template>
 					</t:Column>
-          <t:Column label="Doc. fiscal" sortProperty="TaxDocumentKind" hAlign="Center" width="6rem">
+          <t:Column label="Doc. fiscal" custom:layoutKey="TaxDocumentKind" sortProperty="SalesInvoice/TaxDocumentKind" hAlign="Center" width="6rem">
 						<t:template>
-							<Text text="{ path: 'TaxDocumentKind', targetType: 'any', formatter: '.formatter.formatTaxDocumentKind' }" wrapping="false" />
+							<Text text="{ path: 'SalesInvoice/TaxDocumentKind', targetType: 'any', formatter: '.formatter.formatTaxDocumentKind' }" wrapping="false" />
 						</t:template>
 					</t:Column>
-          <t:Column label="Doc. SAP" sortProperty="SapDocNum" hAlign="Center" width="7rem" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }">
+          <t:Column label="Doc. SAP" custom:layoutKey="SapDocNum" sortProperty="SalesInvoice/SapDocNum" hAlign="Center" width="7rem" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }">
 						<t:template>
-							<Text text="{= ${path: 'SapDocNum', targetType: 'any'} || '' }" wrapping="false" />
+							<Text text="{= ${path: 'SalesInvoice/SapDocNum', targetType: 'any'} || '' }" wrapping="false" />
 						</t:template>
 					</t:Column>
           <t:Column
@@ -160,15 +171,15 @@
 									class="sapUiTinyMarginBegin"
 									state="Warning"
 									text="Dev. parcial"
-									visible="{ parts: [ { path: 'InvoiceStatus', targetType: 'any' }, { path: 'ReturnedQuantity', targetType: 'any' } ], formatter: '.formatter.isPartiallyReturned' }"/>
+									visible="{ parts: [ { path: 'InvoiceStatus', targetType: 'any' }, { path: 'SalesInvoice/ReturnedQuantity', targetType: 'any' } ], formatter: '.formatter.isPartiallyReturned' }"/>
 								<!-- GAC-1226: o SAP cancelou a NF vinculada; o cancelamento aqui é do usuário.
 								     targetType any: o Boolean OData chegaria como texto localizado, sempre truthy. -->
 								<ObjectStatus
 									class="sapUiTinyMarginBegin"
 									state="Error"
 									text="Pendência SAP"
-									tooltip="{SapCancelPendingReason}"
-									visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }"/>
+									tooltip="{SalesInvoice/SapCancelPendingReason}"
+									visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SalesInvoice/SapCancelPending', targetType: 'any'} === true }"/>
 							</HBox>
 						</t:template>
 					</t:Column>
@@ -182,38 +193,34 @@
 						</t:template>
 					</t:Column>
           <t:Column
-						label="Total geral"
+						label="Total geral" custom:layoutKey="GrandTotal"
 						hAlign="End"
             width="9rem"
 						>
 						<t:template>
+            <!-- Siagro: GrandTotal do documento; legado: total gravado na view. -->
             <Text
               wrapping="false"
-              text="{
-                path: 'GrandTotal',
-                type: 'sap.ui.model.type.Float',
-                formatOptions:{
-                  decimals: 2,
-                  decimalSeparator: ',',
-                  groupingEnabled: true,
-                  groupingSeparator: '.'
-                }
-              }"
+              text="{ parts: [
+                { path: 'Origin' },
+                { path: 'LegacyTotalAmount', targetType: 'any' },
+                { path: 'SalesInvoice/GrandTotal', targetType: 'any' }
+              ], formatter: '.formatRowTotal' }"
             />
 						</t:template>
 					</t:Column>
           <t:Column
-						label="Placa"
-						sortProperty="TruckCode"
+						label="Placa" custom:layoutKey="TruckCode"
+						sortProperty="SalesInvoice/TruckCode"
             hAlign="Center"
             width="7rem"
 						>
 						<t:template>
-							<Text text="{TruckCode}" wrapping="false" />
+							<Text text="{SalesInvoice/TruckCode}" wrapping="false" />
 						</t:template>
 					</t:Column>
           <t:Column
-						label="Peso Bruto"
+						label="Peso Bruto" custom:layoutKey="GrossWeight"
 						hAlign="End"
             width="9rem"
 						>
@@ -221,7 +228,7 @@
             <ObjectNumber
               textAlign="End"
               number="{
-                path: 'GrossWeight',
+                path: 'SalesInvoice/GrossWeight',
                 type: 'sap.ui.model.type.Float',
                 formatOptions:{
                   decimals: 3,
@@ -238,19 +245,19 @@
                faturado menos o devolvido; Peso Ticket vem dos tickets de descarga da carga; Qtd.
                Entregue vem da Conferência de entregas. São fontes distintas, em colunas separadas.
                Derivadas das linhas no backend: sem sortProperty, não há coluna no banco para ordenar. -->
-          <t:Column label="Peso Efetivo" hAlign="End" width="9rem">
+          <t:Column label="Peso Efetivo" custom:layoutKey="EffectiveQuantity" hAlign="End" width="9rem">
             <t:template>
-              <ObjectNumber textAlign="End" number="{ path: 'EffectiveQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+              <ObjectNumber textAlign="End" number="{ path: 'SalesInvoice/EffectiveQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
             </t:template>
           </t:Column>
-          <t:Column label="Peso Ticket" hAlign="End" width="9rem" tooltip="Peso descarregado segundo os tickets de descarga da carga">
+          <t:Column label="Peso Ticket" custom:layoutKey="TicketDeliveredQuantity" hAlign="End" width="9rem" tooltip="Peso descarregado segundo os tickets de descarga da carga">
             <t:template>
-              <ObjectNumber textAlign="End" number="{ path: 'TicketDeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+              <ObjectNumber textAlign="End" number="{ path: 'SalesInvoice/TicketDeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
             </t:template>
           </t:Column>
-          <t:Column label="Qtd. Entregue" hAlign="End" width="9rem" tooltip="Quantidade registrada na Conferência de entregas">
+          <t:Column label="Qtd. Entregue" custom:layoutKey="DeliveredQuantity" hAlign="End" width="9rem" tooltip="Quantidade registrada na Conferência de entregas">
             <t:template>
-              <ObjectNumber textAlign="End" number="{ path: 'DeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+              <ObjectNumber textAlign="End" number="{ path: 'SalesInvoice/DeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
             </t:template>
           </t:Column>
           <t:Column
@@ -265,7 +272,7 @@
 							     ⚠️ O targetType 'any' é obrigatório: sem ele o tipo OData Boolean entrega o texto
 							     localizado ("Não"), que é truthy, e TODA linha virava "Sem NF". -->
 							<Text
-								text="{= ${path: 'WithoutTaxDocument', targetType: 'any'} ? 'Sem NF' : ${TaxDocumentNumber} }"
+								text="{= ${path: 'SalesInvoice/WithoutTaxDocument', targetType: 'any'} ? 'Sem NF' : ${TaxDocumentNumber} }"
 								wrapping="false" />
 						</t:template>
 					</t:Column>
@@ -290,36 +297,36 @@
 						</t:template>
 					</t:Column>
           <!-- Também em SAPB1 (GAC-1226 §6.4): a devolução mostra ali a situação da nota. -->
-          <t:Column label="Situação NF-e" width="9rem" hAlign="Center" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true || (${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true) }">
+          <t:Column label="Situação NF-e" custom:layoutKey="NfeStatus+IsNfeReturn+InvoiceStatus+TaxDocumentIssuedByThirdParty+ui>/sapMode" width="9rem" hAlign="Center" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true || (${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true) }">
             <t:template>
               <!-- Devolução marcada para nota: o estado da nota (Nota pendente, Nota do cliente informada...). -->
               <ObjectStatus
                 text="{ parts: [
                   { path: 'NfeStatus', targetType: 'any' },
-                  { path: 'IsNfeReturn', targetType: 'any' },
+                  { path: 'SalesInvoice/IsNfeReturn', targetType: 'any' },
                   { path: 'InvoiceStatus', targetType: 'any' },
-                  { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+                  { path: 'SalesInvoice/TaxDocumentIssuedByThirdParty', targetType: 'any' },
                   { path: 'ui>/sapMode', targetType: 'any' }
                 ], formatter: '.formatter.formatSalesInvoiceNfeStatus' }"
                 state="{ parts: [
                   { path: 'NfeStatus', targetType: 'any' },
-                  { path: 'IsNfeReturn', targetType: 'any' },
+                  { path: 'SalesInvoice/IsNfeReturn', targetType: 'any' },
                   { path: 'InvoiceStatus', targetType: 'any' },
-                  { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
+                  { path: 'SalesInvoice/TaxDocumentIssuedByThirdParty', targetType: 'any' }
                 ], formatter: '.formatter.stateSalesInvoiceNfeStatus' }" />
             </t:template>
           </t:Column>
-          <t:Column label="Cancelada em" width="10rem" sortProperty="NfeCancelledAt" visible="{= ${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true }">
+          <t:Column label="Cancelada em" custom:layoutKey="NfeCancelledAt" width="10rem" sortProperty="SalesInvoice/NfeCancelledAt" visible="{= ${ui>/standalone} === true &amp;&amp; ${ui>/anyBranchIssuesNfe} === true }">
             <t:template>
-              <Text text="{ path: 'NfeCancelledAt', targetType: 'any', formatter: '.formatter.formatDateTime' }" wrapping="false" />
+              <Text text="{ path: 'SalesInvoice/NfeCancelledAt', targetType: 'any', formatter: '.formatter.formatDateTime' }" wrapping="false" />
             </t:template>
           </t:Column>
           <t:Column
-						label="Observações"
+						label="Observações" custom:layoutKey="Comments"
             width="25rem"
             >
 						<t:template>
-							<Text text="{Comments}" tooltip="{Comments}" wrapping="false" />
+							<Text text="{SalesInvoice/Comments}" tooltip="{SalesInvoice/Comments}" wrapping="false" />
 						</t:template>
 					</t:Column>
 				</t:columns>

@@ -687,17 +687,19 @@ export function isSalesInvoiceReverseVisible(
  * do enum (string crua — o UI5 não monta literal de enum). As duas da devolução acompanhada pelos campos reais: nota
  * pendente (= `IsPending` do servidor, sem a rejeitada/denegada de fora) e nota do cliente informada. Vazio = sem filtro.
  */
-export function salesInvoiceNfeStatusFilter(key: string): string {
+export function salesInvoiceNfeStatusFilter(key: string, siagroPrefix = ""): string {
+  // `siagroPrefix` ("SalesInvoice/" na lista unificada): campos que só a nota do Siagro tem.
+  const p = siagroPrefix;
   switch (key) {
     case "":
     case undefined:
     case null:
       return null;
     case "ReturnNotePending":
-      return "(IsNfeReturn eq true and InvoiceStatus eq 'Confirmed' and TaxDocumentIssuedByThirdParty eq false"
+      return `(${p}IsNfeReturn eq true and InvoiceStatus eq 'Confirmed' and ${p}TaxDocumentIssuedByThirdParty eq false`
         + " and NfeStatus ne 'Authorized' and NfeStatus ne 'Processing')";
     case "ReturnNoteInformed":
-      return "TaxDocumentIssuedByThirdParty eq true";
+      return `${p}TaxDocumentIssuedByThirdParty eq true`;
     default:
       return `NfeStatus eq '${String(key).replace(/'/g, "''")}'`;
   }
