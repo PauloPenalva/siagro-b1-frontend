@@ -20,6 +20,7 @@ import { chargeLineOf, formatAmount, summarizeInvoiceCharges } from "siagrob1/he
 import { bindSimpleFormGroupVisible } from "siagrob1/helpers/SimpleFormGroupHelpers";
 import SimpleForm from "sap/ui/layout/form/SimpleForm";
 import Title from "sap/ui/core/Title";
+import { SalesInvoiceListRow, isLegacyRow, rowTotal } from "siagrob1/helpers/SalesInvoiceListRowHelpers";
 
 export abstract class BaseController extends CommonController {
 
@@ -441,6 +442,13 @@ export abstract class BaseController extends CommonController {
       });
 
       aCols.push({
+        label: "Origem",
+        property: "Origin",
+        type: EdmType.Enumeration,
+        valueMap: { "Siagro": "Siagro", "Legacy": "Legado" },
+      });
+
+      aCols.push({
         label: "Tipo",
         property: "InvoiceType",
         type: EdmType.Enumeration,
@@ -448,6 +456,7 @@ export abstract class BaseController extends CommonController {
           "Normal": "Normal",
           "Return": "Retorno",
           "IcmsComplement": "Complemento de ICMS",
+          "Legacy": "Legado",
         }
       });
       
@@ -586,14 +595,52 @@ export abstract class BaseController extends CommonController {
       return aCols;
     }
       
-    onExcel() {
+    /**
+     * Linha da lista unificada achatada para a planilha: os campos do Siagro saem da navegação
+     * `SalesInvoice` (nula no legado) para o nível da linha, com os mesmos nomes de antes; o Total
+     * geral vem da origem certa e o Tipo do legado é "Legacy" (rótulo "Legado").
+     */
+    private flattenListRow(row: Record<string, unknown>): Record<string, unknown> {
+      const invoice = (row.SalesInvoice ?? {}) as Record<string, unknown>;
+      const legacy = isLegacyRow(row as { Origin?: string });
+      return {
+        ...invoice,
+        ...row,
+        SalesInvoice: undefined,
+        // Literal e aninhado (Branch segue no objeto): serve qualquer que seja a leitura do caminho.
+        "Branch/ShortName": (row.Branch as { ShortName?: string })?.ShortName,
+        InvoiceType: legacy ? "Legacy" : invoice.InvoiceType,
+        GrandTotal: rowTotal({
+          Origin: row.Origin as string,
+          LegacyTotalAmount: Number(row.LegacyTotalAmount ?? 0),
+          SalesInvoice: { GrandTotal: Number(invoice.GrandTotal ?? 0) },
+        } as SalesInvoiceListRow),
+      };
+    }
+
+    async onExcel() {
       const table = this.byId("tableSalesInvoices") as Table;
       const binding = table.getBinding("rows") as ODataListBinding
       // A planilha segue a ordem em que o usuário deixou as colunas na tela (GAC-1163).
       const cols = this.orderExportColumns(table, this.createColumnConfig());
-      
+
+      // Lista unificada: o Total geral vem de propriedades diferentes conforme a origem, o que a
+      // exportação direta do binding não sabe fazer. Lê todas as linhas pelo próprio binding
+      // (mesmos filtros e ordem da tela) e exporta o array achatado.
+      this.setBusy(true);
+      let rows: Record<string, unknown>[];
+      try {
+        const contexts = await binding.requestContexts(0, Infinity);
+        rows = contexts.map(ctx => this.flattenListRow(ctx.getObject() as Record<string, unknown>));
+      } catch (e) {
+        MessageBox.error((e as Error).message);
+        return;
+      } finally {
+        this.setBusy(false);
+      }
+
       const setting: SpreadsheetSettings = {
-        dataSource: binding,
+        dataSource: rows,
         fileName: 'Documentos de saida.xlsx',
         workbook: {
           columns: cols,

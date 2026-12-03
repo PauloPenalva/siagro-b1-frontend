@@ -339,6 +339,7 @@ export default {
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
   salesInvoicesSapDanfe: '/odata/SalesInvoicesSapDanfe',
   danfeReport: '/reports/Danfe',
+  salesInvoiceListRows: '/SalesInvoiceListRows',
   legacyNfes: '/odata/LegacyNfes',
   legacyNfeDanfeReport: '/reports/Danfe/legacy',
   // NF-e de devolução: "Devolver" cria a devolução própria (bindContext); os itens devolvíveis vêm por fetch.

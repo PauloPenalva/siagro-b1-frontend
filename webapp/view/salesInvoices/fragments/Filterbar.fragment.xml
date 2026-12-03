@@ -25,6 +25,16 @@
           </Input>
       </fb:control>
     </fb:FilterGroupItem>
+    <fb:FilterGroupItem name="origin" label="Origem" groupName="GroupOrigin" visibleInFilterBar="true">
+      <fb:control>
+          <!-- Notas do Siagro ou importadas do legado (lista unificada). -->
+          <Select forceSelection="false" selectedKey="{filter>/Origin}">
+            <core:ListItem key="" text="Todas"/>
+            <core:ListItem key="Siagro" text="Siagro"/>
+            <core:ListItem key="Legacy" text="Legado"/>
+          </Select>
+      </fb:control>
+    </fb:FilterGroupItem>
     <fb:FilterGroupItem name="invoiceType" label="Tipo" groupName="GroupInvoiceType" visibleInFilterBar="true">
       <fb:control>
           <!-- Enum: o controller o compara com eq 'valor' em string crua dentro do $filter

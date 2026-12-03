@@ -78,3 +78,4 @@ import "./helpers/TransshipmentHelpers.qunit";
 import "./helpers/ShippingSupplierSummaryHelpers.qunit";
 import "./helpers/LegacyNfeHelpers.qunit";
 import "./helpers/ShipmentBillingPayload.qunit";
+import "./helpers/SalesInvoiceListRowHelpers.qunit";

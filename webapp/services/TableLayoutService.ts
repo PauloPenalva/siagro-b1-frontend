@@ -379,7 +379,12 @@ class TableLayoutService {
     return aColumns.map((column, index) => {
       const label = this.labelText(column);
 
+      // `layoutKey` (custom data) fixa a chave quando o binding da coluna muda de caminho, para o
+      // layout já gravado pelo usuário continuar casando (lista unificada de saídas).
+      const layoutKey = column.data("layoutKey") as string;
+
       const candidates = [
+        layoutKey,
         column.getSortProperty(),
         column.getFilterProperty(),
         this.templatePath(column),
