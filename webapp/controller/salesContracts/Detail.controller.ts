@@ -18,6 +18,8 @@ import { Link$PressEvent } from "sap/m/Link";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
+import { loadPaymentConditionOptions, selectKeyToInt, withCurrentOption } from "siagrob1/helpers/SapOptions";
+import { fiscalComplementUsageFilter } from "siagrob1/helpers/NfeHelpers";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
 
 /** Complemento fiscal do contrato (DTO PascalCase da function; vem nulo quando ainda não existe). */
@@ -33,6 +35,8 @@ type FiscalComplement = {
   UpdatedBy?: string,
   IsComplete?: boolean,
 }
+
+type FiscalComplementDialogData = FiscalComplement & { PaymentConditionKey?: string };
 
 type DetailRouteArgs = { id: string; "?query"?: { readonly?: string } };
 
@@ -51,6 +55,9 @@ export default class Detail extends SalesContractsBaseController {
 	onInit(): void  {	
 		this.getView().setModel(new JSONModel({}), "fiscalComplement");
 		this.getView().setModel(new JSONModel({}), "fiscalComplementDialog");
+		this.getView().setModel(new JSONModel([]), "paymentConditionOptions");
+		// Flag do value help compartilhado de naturezas: só esta view a declara (as outras telas não mudam).
+		this.getView().setModel(new JSONModel({ hideCfop: false }), "usageValueHelp");
 		this.getView().setModel(new JSONModel({ rows: [], summary: contractFinancialSummary([]) }), "contractFinancial");
 		this.initContractDrafts();
     this.marketSection = new ContractMarketSection(this.getView(), this.getRouter(), "salesContractsDetail");
@@ -134,16 +141,12 @@ export default class Detail extends SalesContractsBaseController {
   }
 
   /**
-   * Seção "Complemento Fiscal": só existe em STANDALONE (`ui>/standalone`), então nem consulta o
-   * servidor fora dele. A function devolve null quando o contrato ainda não tem complemento -
+   * Seção "Complemento Fiscal": existe nos dois modos (GAC-1226: em SAPB1 alimenta a nota criada
+   * no SAP). Só é chamada depois de `refreshStandaloneFlag`. A function devolve null quando o contrato ainda não tem complemento -
    * isso é o caso comum, vira objeto vazio (e o aviso de "incompleto" aparece).
    */
   private async loadFiscalComplement(contractKey: string): Promise<void> {
     const model = this.getModel("fiscalComplement") as JSONModel;
-
-    if ((this.getModel("ui") as JSONModel).getProperty("/standalone") !== true) {
-      return;
-    }
 
     await SessionService.whenReady();
 
@@ -180,10 +183,26 @@ export default class Detail extends SalesContractsBaseController {
       UsageName: current.UsageName ?? "",
       PaymentConditionCode: current.PaymentConditionCode ?? null,
       PaymentConditionName: current.PaymentConditionName ?? "",
+      // SAPB1: chave de Select (texto) da condição; "" = sem condição. O código pode ser 0 ou negativo.
+      PaymentConditionKey: current.PaymentConditionCode === null || current.PaymentConditionCode === undefined
+        ? "" : String(current.PaymentConditionCode),
       AdditionalInfo: current.AdditionalInfo ?? "",
       CustomerOrderNumber: current.CustomerOrderNumber ?? "",
       CustomerOrderItem: current.CustomerOrderItem ?? "",
     });
+
+    // SAPB1: as condições vêm do SAP (Select num JSONModel carregado ANTES de abrir, senão o
+    // selectedKey casa com itens que ainda não existem e o campo renderiza vazio).
+    if (SessionService.isSapMode()) {
+      const loaded = await loadPaymentConditionOptions();
+      if (!loaded.ok) {
+        MessageBox.error(loaded.message);
+        return;
+      }
+      (this.getModel("paymentConditionOptions") as JSONModel).setData(withCurrentOption([{ Key: "", Code: null, Name: "" }, ...loaded.options],
+        current.PaymentConditionCode === null || current.PaymentConditionCode === undefined
+          ? null : String(current.PaymentConditionCode))); // item vazio: permite limpar a condição
+    }
 
     this._fiscalComplementDialog ??= await DialogHelper.createDialog(
       this, "siagrob1.view.salesContracts.fragments.FiscalComplementDialog");
@@ -195,11 +214,17 @@ export default class Detail extends SalesContractsBaseController {
     this._fiscalComplementDialog?.close();
   }
 
-  /** Só naturezas de Saída ativas ($filter estático do enum, como na devolução de terceiro). */
+  /**
+   * Naturezas ativas; no STANDALONE só as de Saída ($filter estático do enum, como na devolução de terceiro). Em SAPB1
+   * a natureza do SAP não tem direção e o filtro esvaziaria a lista (ver `fiscalComplementUsageFilter`).
+   */
   async openFiscalComplementUsageValueHelp() {
+    // SAPB1: a natureza do SAP não traz CFOP; as duas colunas viriam vazias em quase todas as linhas.
+    (this.getModel("usageValueHelp") as JSONModel).setProperty("/hideCfop", SessionService.isSapMode());
     const selected = await DialogHelper.openTableSelectDialog(
       this, "UsagesSelectDialog", ["Name", "Description"],
-      [new Filter("Inactive", FilterOperator.EQ, false)], undefined, "Direction eq 'Outgoing'");
+      [new Filter("Inactive", FilterOperator.EQ, false)], undefined,
+      fiscalComplementUsageFilter(SessionService.isSapMode()));
 
     if (!selected) {
       return;
@@ -252,7 +277,11 @@ export default class Detail extends SalesContractsBaseController {
       const action = (this.getModel() as ODataModel).bindContext(this.api.salesContractsSetFiscalComplement);
       action.setParameter("Key", this._fiscalContractKey);
       action.setParameter("UsageCode", toInt(form.UsageCode));
-      action.setParameter("PaymentConditionCode", toInt(form.PaymentConditionCode));
+      // SAPB1: o código é o `Code` do SAP (pode ser 0 ou negativo, ex. -1 "À Vista"); null só se vazio.
+      const paymentConditionCode = SessionService.isSapMode()
+        ? selectKeyToInt((form as FiscalComplementDialogData).PaymentConditionKey)
+        : toInt(form.PaymentConditionCode);
+      action.setParameter("PaymentConditionCode", paymentConditionCode);
       action.setParameter("AdditionalInfo", toText(form.AdditionalInfo));
       action.setParameter("CustomerOrderNumber", toText(form.CustomerOrderNumber));
       action.setParameter("CustomerOrderItem", toText(form.CustomerOrderItem));

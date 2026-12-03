@@ -4,7 +4,8 @@ import {
 	allocationOriginText,
 	allocationOriginState,
 	allocationOriginIcon,
-	allocationOriginTooltip
+	allocationOriginTooltip,
+	parseOriginPurchases
 } from "siagrob1/helpers/AllocationOriginHelpers";
 
 QUnit.module("AllocationOriginHelpers - origem da entrega do contrato (GAC-1164)");
@@ -40,7 +41,7 @@ QUnit.test("tooltip cita o número da conferência só na perda", function (asse
 
 QUnit.test("a legenda lista cada origem uma vez, começando pela normal", function (assert) {
 	const keys = ALLOCATION_ORIGINS.map((o) => o.key);
-	assert.deepEqual(keys, ["Standard", "WarehouseLoss", "DischargeLoss", "DischargeGain", "LoadRefusal", "ReturnRedelivery"]);
+	assert.deepEqual(keys, ["Standard", "WarehouseLoss", "DischargeLoss", "DischargeGain", "LoadRefusal", "ReturnRedelivery", "TransshipmentExit"]);
 	assert.strictEqual(ALLOCATION_ORIGINS[0].legend, "Normal");
 });
 
@@ -83,4 +84,32 @@ QUnit.test("reentrega de devolução baixa o contrato de novo (GAC-1214)", funct
 	assert.strictEqual(
 		allocationOriginTooltip("ReturnRedelivery", null, null, null),
 		"Saída pela liberação de devolução: o contrato foi baixado de novo.");
+});
+
+QUnit.test("saída de transbordo é informativa e não baixa o contrato (GAC-1233)", function (assert) {
+	const origin = ALLOCATION_ORIGINS.find((o) => o.key === "TransshipmentExit");
+	assert.strictEqual(origin?.legend, "Saída de transbordo");
+	assert.strictEqual(allocationOriginText("TransshipmentExit"), "Transbordo");
+	assert.strictEqual(allocationOriginHighlight("TransshipmentExit"), "None");
+	assert.strictEqual(allocationOriginState("TransshipmentExit"), "None");
+	assert.strictEqual(allocationOriginIcon("TransshipmentExit"), "sap-icon://shipping-status");
+	assert.strictEqual(
+		allocationOriginTooltip("TransshipmentExit", null, null, null),
+		"Saída pela liberação de transbordo: o contrato já foi baixado pelo romaneio de compra.");
+});
+
+QUnit.test("compra original da saída de transbordo vira um link por romaneio (GAC-1233)", function (assert) {
+	assert.deepEqual(
+		parseOriginPurchases("a3d10515-fbe7-46f6-929c-e4fce7092b97", "00017645"),
+		[{ key: "a3d10515-fbe7-46f6-929c-e4fce7092b97", code: "00017645" }]);
+	assert.deepEqual(
+		parseOriginPurchases("k1,k2", "00017645,00017700"),
+		[{ key: "k1", code: "00017645" }, { key: "k2", code: "00017700" }]);
+});
+
+QUnit.test("linha sem compra original não gera link (GAC-1233)", function (assert) {
+	assert.deepEqual(parseOriginPurchases(null, null), []);
+	assert.deepEqual(parseOriginPurchases(undefined, undefined), []);
+	assert.deepEqual(parseOriginPurchases("", ""), []);
+	assert.deepEqual(parseOriginPurchases("k1,", "00017645,"), [{ key: "k1", code: "00017645" }]);
 });

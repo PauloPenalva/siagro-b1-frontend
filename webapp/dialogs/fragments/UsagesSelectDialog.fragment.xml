@@ -20,6 +20,8 @@
   rememberSelections="true"
   title="Natureza de Operação"
 >
+<!-- usageValueHelp>/hideCfop: só a view que declara o modelo esconde as colunas de CFOP (Complemento Fiscal
+     do contrato de venda em SAPB1); nas demais telas o modelo não existe e as colunas seguem visíveis. -->
 <columns>
   <Column>
     <header>
@@ -31,12 +33,12 @@
       <Text text="Nome" />
     </header>
   </Column>
-  <Column>
+  <Column visible="{= ${usageValueHelp>/hideCfop} !== true }">
     <header>
       <Text text="CFOP Dentro" />
     </header>
   </Column>
-  <Column>
+  <Column visible="{= ${usageValueHelp>/hideCfop} !== true }">
     <header>
       <Text text="CFOP Fora" />
     </header>

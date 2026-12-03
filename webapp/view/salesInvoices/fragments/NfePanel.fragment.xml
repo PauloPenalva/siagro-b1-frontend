@@ -8,7 +8,7 @@
       <Label text="Situação" />
       <ObjectStatus
         inverted="true"
-        text="{ path: 'NfeStatus', targetType: 'any', formatter: '.formatter.formatNfeStatus' }"
+        text="{ parts: [ { path: 'NfeStatus', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.formatter.formatNfeStatusForMode' }"
         state="{ path: 'NfeStatus', targetType: 'any', formatter: '.formatter.stateNfeStatus' }" />
       <Label text="Chave de acesso" />
       <Text text="{ChaveNFe}" />

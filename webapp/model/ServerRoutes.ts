@@ -69,6 +69,8 @@ export default {
 
   // Regra de ativação da tributação da NF-e STANDALONE (Erp STANDALONE + filial que emite NF-e).
   taxCalculationIsActive: '/TaxCalculationIsActive(...)',
+  // A filial emite NF-e pelo fluxo do Siagro (STANDALONE: motor próprio; SAPB1: esboço + nota pela Service Layer)?
+  nfeIssuanceIsActive: '/NfeIssuanceIsActive(...)',
 
   // Espelhamento do cadastro de usuários do SAP (só responde quando Erp = SAPB1).
   usersSyncFromSap: '/UsersSyncFromSap(...)',
@@ -230,6 +232,9 @@ export default {
   salesInvoiceItemsReport: '/reports/SalesInvoiceItems',
   purchaseInvoiceItemsReport: '/reports/PurchaseInvoiceItems',
   salesReturnsReport: '/reports/SalesReturns',
+  // Devoluções com nota pendente (GAC-1226): PDF e as mesmas linhas em JSON para o Excel no navegador.
+  salesReturnsPendingTaxDocumentReport: '/reports/SalesReturnsPendingTaxDocument',
+  salesReturnsPendingTaxDocumentReportRows: '/reports/SalesReturnsPendingTaxDocument/rows',
   shipmentLoadsByPeriodReport: '/reports/ShipmentLoadsByPeriod',
   salesShipmentReleasesByPeriodReport: '/reports/SalesShipmentReleasesByPeriod',
   shipmentReleasesByPeriodReport: '/reports/ShipmentReleasesByPeriod',
@@ -324,8 +329,15 @@ export default {
   // NF-e STANDALONE no documento de saída: emitir, consultar, concluir a confirmação, XML e DANFE.
   salesInvoicesIssueNfe: '/odata/SalesInvoicesIssueNfe',
   salesInvoicesConsultNfe: '/odata/SalesInvoicesConsultNfe',
+  // SAPB1: relê no SAP a situação da nota transmitida pelo add-on.
+  salesInvoicesRefreshSapStatus: '/odata/SalesInvoicesRefreshSapStatus',
+  salesInvoicesSapLastError: (key: string): string => `/odata/SalesInvoicesSapLastError(Key=${key})`,
   salesInvoicesCompleteNfeConfirmation: '/odata/SalesInvoicesCompleteNfeConfirmation',
+  // Nota da devolução emitida pelo cliente (GAC-1226): informar e remover.
+  salesReturnsInformTaxDocument: '/odata/SalesReturnsInformTaxDocument',
+  salesReturnsRemoveTaxDocument: '/odata/SalesReturnsRemoveTaxDocument',
   salesInvoicesNfeXml: '/odata/SalesInvoicesNfeXml',
+  salesInvoicesSapDanfe: '/odata/SalesInvoicesSapDanfe',
   danfeReport: '/reports/Danfe',
   legacyNfes: '/odata/LegacyNfes',
   legacyNfeDanfeReport: '/reports/Danfe/legacy',
@@ -335,9 +347,16 @@ export default {
   // Complemento de ICMS: cria o documento complementar de uma venda autorizada (bindContext).
   salesInvoicesCreateIcmsComplement: '/SalesInvoicesCreateIcmsComplement(...)',
   // NF-e do Documento de Entrada (entrada própria e devolução de compra).
+  purchaseInvoice: (key: string): string => `/odata/PurchaseInvoices(${key})`,
+  sapWithholdingCodes: '/odata/SapWithholdingCodes()',
+  sapSupplierGroups: '/odata/SapSupplierGroups()',
+  purchaseInvoicesSapDanfe: '/odata/PurchaseInvoicesSapDanfe',
   purchaseInvoicesIssueNfe: '/odata/PurchaseInvoicesIssueNfe',
   purchaseInvoicesConsultNfe: '/odata/PurchaseInvoicesConsultNfe',
   purchaseInvoicesCompleteNfeConfirmation: '/odata/PurchaseInvoicesCompleteNfeConfirmation',
+  // SAPB1 (GAC-1226): nota de entrada do SAP — relê a situação (adota ou estorna, nunca lança) e o último erro do SAP.
+  purchaseInvoicesRefreshSapStatus: '/odata/PurchaseInvoicesRefreshSapStatus',
+  purchaseInvoicesSapLastError: (key: string): string => `/odata/PurchaseInvoicesSapLastError(Key=${key})`,
   purchaseInvoicesNfeXml: '/odata/PurchaseInvoicesNfeXml',
   purchaseInvoicesDanfeReport: '/reports/Danfe/purchase-invoices',
   purchaseInvoicesCreateNfeReturn: '/PurchaseInvoicesCreateNfeReturn(...)',
@@ -481,9 +500,21 @@ export default {
   // Recusa da carga com NF-e de entrada própria (spec 2026-10-09).
   shipmentLoadsPendingRefusal: (key: string): string => `/odata/ShipmentLoadsGetPendingRefusal(Key=${key})`,
   shipmentLoadsCancelRefusal: '/odata/ShipmentLoadsCancelRefusal',
+  shipmentLoadsUnlinkSapInvoices: '/odata/ShipmentLoadsUnlinkSapInvoices',
+  // Prévia do "Vincular NF do SAP" (GAC-1226), chamada por fetch, fora do modelo OData: fora do $batch e sem a
+  // MessageBox global de erro técnico (o erro da prévia aparece só na faixa do rodapé do diálogo).
+  shipmentLoadsSapLinkPreview: (key: string, releaseKey: string, docEntries: number[]): string =>
+    `/odata/ShipmentLoadsGetSapLinkPreview(Key=${key},SalesShipmentReleaseKey=${releaseKey},SapDocEntries='${docEntries.join(",")}')`,
 
   // NF-e STANDALONE (sub-projeto 2a).
   paymentConditions: '/odata/PaymentConditions',
+  // GAC-1226 (Parte B): FUNCTIONS de opções do SAP, lidas por fetch com envelope `{ value: [...] }`.
+  // paymentConditionOptions: `{ Code: texto (pode ser "0" ou NEGATIVO), Name }`, nos dois modos (só o SAPB1 usa).
+  // sapNfSequencesOfBranch e sapWarehouses (`(BranchCode='...')`): `{ Code: string, Name }`; só SAPB1 (400 em STANDALONE).
+  // As sequências da filial incluem as da empresa toda; o servidor só aceita gravar uma delas.
+  paymentConditionOptions: '/odata/PaymentConditionOptions',
+  sapNfSequencesOfBranch: '/odata/SapNfSequencesOfBranch',
+  sapWarehouses: '/odata/SapWarehouses',
   // Manifestação do destinatário (DF-e recebidos da SEFAZ).
   receivedDfes: '/odata/ReceivedDfes',
   receivedDfesSync: '/odata/ReceivedDfesSync',
@@ -586,6 +617,9 @@ export default {
   emailSettingsGet: '/odata/EmailSettingsGet',
   emailSettingsSave: '/odata/EmailSettingsSave',
   emailSettingsSendTest: '/odata/EmailSettingsSendTest',
+  sapIntegrationSettingsGet: '/odata/SapIntegrationSettingsGet',
+  sapIntegrationSettingsSave: '/odata/SapIntegrationSettingsSave',
+  sapInvoiceSyncRunNow: '/odata/SapInvoiceSyncRunNow',
 
   // Troca nota: romaneios de quebra/sobra de descarga (tela "Ajustes de Descarga").
   purchaseDischargesList: '/odata/PurchaseDischargesList',

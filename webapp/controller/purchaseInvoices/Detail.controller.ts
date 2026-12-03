@@ -20,7 +20,7 @@ import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
 import formatter from "siagrob1/model/formatter";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
-import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
+import { sendJson, odataValue, odataCollection, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { nfeOutcomeMessage, NfeOutcome, canCancelNfe, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
@@ -29,12 +29,18 @@ import { ReturnableRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeRetu
 import {
   PURCHASE_ITEM_SELECT, PurchaseNfeState, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe,
   allUsagesAllowCounterNote, canReturnPurchase, canReturnThirdPartyPurchase, counterNoteText, isValidCounterNote, PurchaseReturnItemRow,
+  canRefreshPurchaseSapStatus, hasSapPurchaseNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
+  purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage,
+  sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
+  purchaseCancelQuestion, actionErrorMessageToShow, CounterNoteSapFields, canCreateSapCounterNote, canEditSapWithholding,
+  canIssueSapCounterNote, canRefreshSapCounterNote, counterNoteNfeBanner, isCounterNoteLockedBySap, isSapCounterNote,
+  parseSapWithholdingCodes, toSapWithholdingCodes,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
 import { showCteFreights } from "siagrob1/helpers/CteFreightsBinding";
 import { reconciliationDifference } from "siagrob1/helpers/StorageDepositHelpers";
-import { openDanfeViewer, openNfeCorrectionViewer } from "siagrob1/dialogs/DanfeViewer";
+import { openDanfeViewer, openSapDanfeViewer, openNfeCorrectionViewer } from "siagrob1/dialogs/DanfeViewer";
 import { openNfeCorrectionDialog } from "siagrob1/dialogs/NfeCorrectionDialog";
 import { Button$PressEvent } from "sap/m/Button";
 import { Link$PressEvent } from "sap/m/Link";
@@ -49,6 +55,9 @@ type PurchaseReturnRow = ReturnableRow & PurchaseReturnItemRow & {
 type DocumentLink = { key: string; text: string };
 
 const NO_LINK: DocumentLink = { key: "", text: "" };
+
+/** Opção do MultiComboBox "Retenção (SAP)": `Label` já vem montado ("E008 — Funrural (1.5%)"). */
+type SapWithholdingOption = { Code: string; Name: string; Rate: number; Label: string };
 
 /** Romaneio do retorno de depósito: candidato ou já reconciliado com este documento. */
 type StorageReturnRow = {
@@ -78,6 +87,9 @@ export default class Detail extends BaseController {
   /** Quantidade das linhas de retorno (as que apontam a remessa), base do cálculo da diferença no diálogo. */
   private returnQuantity = 0;
 
+  /** Códigos de retenção do SAP, lidos uma vez por sessão da tela (só contra-nota do SAP precisa). */
+  private sapWithholdingOptions?: SapWithholdingOption[];
+
   onInit(): void {
     this.nfeEmail = new NfeEmailHelper(this.getView(), 2, ServerRoutes.purchaseInvoicesSendNfeEmail);
     this.bindTransportGroupVisibility();
@@ -105,11 +117,14 @@ export default class Detail extends BaseController {
     uiModel.setProperty("/canReturn", false);
     uiModel.setProperty("/canCreateCounterNote", false);
     uiModel.setProperty("/withholdingsRecalculable", false);
+    this.resetSapCounterNote();
     this.generatedTitlesInvoiceKey = id;
     this.suspendGeneratedTitles();
     this.suspendTransportedLists();
     uiModel.setProperty("/cteFreightCount", 0);
     uiModel.setProperty("/cteIcmsWarning", "");
+    // Erro do SAP do documento anterior não pode aparecer neste (SAPB1, GAC-1226).
+    uiModel.setProperty("/purchaseSapLastError", "");
     this.resetStorageReturn();
     uiModel.setProperty("/counterNote", { ...NO_LINK });
     uiModel.setProperty("/producerInvoice", { ...NO_LINK });
@@ -158,6 +173,9 @@ export default class Detail extends BaseController {
       return;
     }
 
+    // `/sapMode` já foi resolvido pelo refreshNfeMode acima.
+    void this.refreshSapLastError(oContext, state);
+
     const nfeMode = uiModel.getProperty("/nfeMode") === true;
     const taxLocked = uiModel.getProperty("/taxLocked") === true;
     const links = state ? await this.readCounterNoteLinks(oContext, state) : undefined;
@@ -174,11 +192,25 @@ export default class Detail extends BaseController {
 
     uiModel.setProperty("/counterNote", links?.counterNote ?? { ...NO_LINK });
     uiModel.setProperty("/producerInvoice", links?.producerInvoice ?? { ...NO_LINK });
-    uiModel.setProperty("/canIssueNfe", !!state && canIssuePurchaseNfe(state, nfeMode));
+    const sapMode = this.readSapMode();
+    const sapDoc = state as CounterNoteSapFields;
+    const sapCounterNote = !!state && isSapCounterNote(sapDoc, sapMode);
+
+    uiModel.setProperty("/canIssueNfe", !!state && (sapCounterNote ? canIssueSapCounterNote(sapDoc, sapMode) :
+      canIssuePurchaseNfe(state, nfeMode)));
     uiModel.setProperty("/canReturn", !!state && (canReturnPurchase(state, nfeMode) ||
       canReturnThirdPartyPurchase(state, taxLocked)));
-    uiModel.setProperty("/canCreateCounterNote", !!state &&
-      canCreateCounterNote(state, taxLocked, !!links?.counterNote.key, links?.allUsagesAllow === true));
+    // SAPB1: o "Gerar contra-nota" tem regra própria (filial com a marca, sem passar pelas naturezas); STANDALONE segue igual.
+    const hasValidNote = !!links?.counterNote.key;
+    // A marca da filial só é lida quando o resto já permite (um GET por documento candidato, nunca no STANDALONE).
+    const sapCanCreate = !!state && canCreateSapCounterNote(state, true, hasValidNote, sapMode) &&
+      await this.readBranchEmitsCounterNote(oContext);
+    if (this.getView().getBindingContext() !== oContext) {
+      return;
+    }
+    uiModel.setProperty("/canCreateCounterNote", !!state && (sapMode === true ? sapCanCreate :
+      canCreateCounterNote(state, taxLocked, hasValidNote, links?.allUsagesAllow === true)));
+    await this.refreshSapCounterNote(oContext, sapDoc, sapMode);
 
     if (oContext) {
       await this.loadStorageReturn(oContext);
@@ -471,6 +503,132 @@ export default class Detail extends BaseController {
     }
   }
 
+  /** Zera o que a contra-nota do SAP escreve no `ui` (do componente): o documento anterior não pode aparecer neste. */
+  private resetSapCounterNote(): void {
+    const uiModel = this.getModel("ui") as JSONModel;
+    uiModel.setProperty("/sapCounterNote", false);
+    uiModel.setProperty("/sapCounterLocked", false);
+    uiModel.setProperty("/sapCounterRefresh", false);
+    uiModel.setProperty("/canCancelSapNfe", false);
+    uiModel.setProperty("/sapWithholding", { editable: false, selected: [], none: false, options: [] });
+  }
+
+  /** A filial do documento marca "Emite contra-nota de produtor"? Falha na leitura = não (o servidor ainda decide). */
+  private async readBranchEmitsCounterNote(ctx: Context): Promise<boolean> {
+    try {
+      const branchCode = await ctx.requestProperty("BranchCode") as string;
+      if (!branchCode) {
+        return false;
+      }
+      const result = await sendJson("GET",
+        `${ServerRoutes.branchs}('${encodeURIComponent(branchCode.replace(/'/g, "''"))}')?$select=IssuesProducerCounterNote`);
+      return result.ok && (odataValue<{ IssuesProducerCounterNote?: boolean }>(result.data))?.IssuesProducerCounterNote === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Contra-nota emitida pelo SAP (SAPB1): botões, trava e campo de retenção. Fora dela (STANDALONE, modo desconhecido
+   * ou outro documento) tudo fica desligado e nada é consultado.
+   */
+  private async refreshSapCounterNote(ctx: Context, doc: CounterNoteSapFields, sapMode: boolean): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    const isNote = !!doc && isSapCounterNote(doc, sapMode);
+
+    uiModel.setProperty("/sapCounterNote", isNote);
+    uiModel.setProperty("/sapCounterLocked", isNote && isCounterNoteLockedBySap(doc, sapMode));
+    uiModel.setProperty("/sapCounterRefresh", isNote && canRefreshSapCounterNote(doc, sapMode));
+    uiModel.setProperty("/canCancelSapNfe", isNote && canCancelNfe(doc.NfeStatus, doc.InvoiceStatus));
+
+    if (!isNote) {
+      return;
+    }
+
+    const parsed = parseSapWithholdingCodes(doc.SapWithholdingCodes);
+    const editable = canEditSapWithholding(doc, sapMode);
+    // Só o Pendente sem nota escolhe: a lista de códigos do SAP é lida apenas então.
+    const options = editable ? await this.loadSapWithholdingOptions() : [];
+
+    if (this.getView().getBindingContext() !== ctx) {
+      return;
+    }
+    uiModel.setProperty("/sapWithholding", { editable, selected: parsed.selected, none: parsed.none, options });
+  }
+
+  private async loadSapWithholdingOptions(): Promise<SapWithholdingOption[]> {
+    if (!this.sapWithholdingOptions) {
+      const result = await sendJson("GET", ServerRoutes.sapWithholdingCodes);
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return [];
+      }
+      this.sapWithholdingOptions = odataCollection<Omit<SapWithholdingOption, "Label">>(result.data).map((o) => ({
+        ...o, Label: `${o.Code} — ${o.Name} (${String(o.Rate).replace(".", ",")}%)`,
+      }));
+    }
+    return this.sapWithholdingOptions;
+  }
+
+  /** Grava a escolha de retenção: PATCH direto (o Detail não deixa alteração pendente no update group). */
+  async onSapWithholdingChange(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    const uiModel = this.getModel("ui") as JSONModel;
+    if (!ctx) {
+      return;
+    }
+
+    const none = uiModel.getProperty("/sapWithholding/none") === true;
+    if (none) {
+      uiModel.setProperty("/sapWithholding/selected", []);
+    }
+    const codes = toSapWithholdingCodes(uiModel.getProperty("/sapWithholding/selected") as string[], none);
+
+    // Nada mudou (fechar a lista sem trocar a escolha): sem PATCH.
+    const saved = parseSapWithholdingCodes(ctx.getProperty("SapWithholdingCodes") as string);
+    if (codes === toSapWithholdingCodes(saved.selected, saved.none)) {
+      return;
+    }
+
+    this.setBusy(true);
+    try {
+      const result = await sendJson("PATCH", ServerRoutes.purchaseInvoice(ctx.getProperty("Key") as string),
+        { SapWithholdingCodes: codes || null });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+      }
+    } finally {
+      await this.requestRefreshQuietly(ctx);
+      void this.refreshDetailNfe(false);
+      this.setBusy(false);
+    }
+  }
+
+  /** Faixa da NF-e da contra-nota (formatters do XML; regra em counterNoteNfeBanner). */
+  counterBannerText(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
+    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): string {
+    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).text;
+  }
+
+  counterBannerType(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
+    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): string {
+    const type = this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).type;
+    return type === "None" ? "Information" : type;
+  }
+
+  isCounterBannerVisible(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
+    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): boolean {
+    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).type !== "None";
+  }
+
+  private counterBanner(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
+    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean) {
+    return counterNoteNfeBanner({
+      IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind, ProducerInvoiceKey: producerInvoiceKey,
+      NfeStatus: nfeStatus, NfeStatusReason: nfeStatusReason,
+    }, sapMode);
+  }
+
   /** Cria a contra-nota da escrituração e abre a tela dela, onde fica o "Emitir NF-e". */
   async onCreateCounterNote() {
     const ctx = this.getView().getBindingContext() as Context;
@@ -499,6 +657,15 @@ export default class Detail extends BaseController {
   async onIssueNfe() {
     const ctx = this.getView().getBindingContext() as Context;
     if (!ctx) return;
+
+    // Contra-nota do SAP: o SAP emite e escolhe a série; sem diálogo de série.
+    if ((this.getModel("ui") as JSONModel).getProperty("/sapCounterNote") === true) {
+      if (await confirmDialog("Emitir a NF-e desta contra-nota pelo SAP ?")) {
+        await this.runNfeAction(ServerRoutes.purchaseInvoicesIssueNfe, ctx);
+      }
+      return;
+    }
+
     const series = await openNfeIssueDialog(this.getView(), {
       title: "Emitir NF-e", message: "Emitir a NF-e deste documento ?", confirmText: "Emitir NF-e",
       branchCode: ctx.getProperty("BranchCode") as string,
@@ -558,8 +725,134 @@ export default class Detail extends BaseController {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Nota de entrada no SAP (SAPB1, GAC-1226)                            */
+  /* ------------------------------------------------------------------ */
+
+  /** Campos da nota no SAP do documento da view; todos ligados em algum controle da view (sem late property). */
+  private sapFieldsOf(ctx: Context): CounterNoteSapFields {
+    return {
+      InvoiceStatus: ctx?.getProperty("InvoiceStatus") as string,
+      IssuerType: ctx?.getProperty("IssuerType") as string,
+      InvoiceType: ctx?.getProperty("InvoiceType") as string,
+      TaxDocumentKind: ctx?.getProperty("TaxDocumentKind") as string,
+      SapDocEntry: ctx?.getProperty("SapDocEntry") as number,
+      SapDocNum: ctx?.getProperty("SapDocNum") as number,
+      SapPendingReason: ctx?.getProperty("SapPendingReason") as string,
+      ProducerInvoiceKey: ctx?.getProperty("ProducerInvoiceKey") as string,
+    };
+  }
+
+  /** `ui>/sapMode`: true = SAPB1, false = STANDALONE, undefined = ainda não lido. */
+  private readSapMode(): boolean {
+    return (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean;
+  }
+
+  /**
+   * Faixa de erro: último pedido do SAP recusado ou incerto. Só o documento acompanhado e não cancelado consulta (no
+   * STANDALONE, fora do alcance ou cancelado a faixa fica vazia, sem chamada). Falha na leitura = sem faixa.
+   */
+  private async refreshSapLastError(ctx: Context, doc: CounterNoteSapFields): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    if (!ctx || !doc || !shouldReadPurchaseSapLastError(doc, this.readSapMode())) {
+      uiModel.setProperty("/purchaseSapLastError", "");
+      return;
+    }
+
+    let error = "";
+    try {
+      const result = await sendJson("GET", ServerRoutes.purchaseInvoicesSapLastError(ctx.getProperty("Key") as string));
+      error = result.ok ? odataValue<string>(result.data) ?? "" : "";
+    } catch {
+      // sem resposta: sem faixa
+    }
+    // O usuário pode ter trocado de documento enquanto a resposta vinha.
+    if (this.getView().getBindingContext() === ctx) {
+      uiModel.setProperty("/purchaseSapLastError", error);
+    }
+  }
+
+  /** Cabeçalho "Nota no SAP: n": regra em sapPurchaseNoteText. */
+  sapNoteText(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): string {
+    return sapPurchaseNoteText({
+      InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
+      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum, ProducerInvoiceKey: producerInvoiceKey,
+    }, sapMode);
+  }
+
+  isSapNoteVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): boolean {
+    return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum,
+      producerInvoiceKey, sapMode) !== "";
+  }
+
+  /** Faixa de erro do SAP: regra em sapPurchaseErrorText (nunca no documento cancelado). */
+  sapErrorText(lastError: string, sapMode?: boolean, invoiceStatus?: string): string {
+    return sapPurchaseErrorText(lastError, sapMode, invoiceStatus);
+  }
+
+  isSapErrorVisible(lastError: string, sapMode?: boolean, invoiceStatus?: string): boolean {
+    return sapPurchaseErrorText(lastError, sapMode, invoiceStatus) !== "";
+  }
+
+  /** Faixa de aviso (SapPendingReason, no Pendente e no Confirmado): regra em sapPurchasePendingWarning. */
+  sapWarningText(sapPendingReason: string, sapMode?: boolean): string {
+    return sapPurchasePendingWarning({ SapPendingReason: sapPendingReason }, sapMode);
+  }
+
+  isSapWarningVisible(sapPendingReason: string, sapMode?: boolean): boolean {
+    return this.sapWarningText(sapPendingReason, sapMode) !== "";
+  }
+
+  /** "Atualizar situação": regra em canRefreshPurchaseSapStatus. */
+  isSapRefreshVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
+    sapDocEntry: number, sapPendingReason: string, lastError: string, sapMode?: boolean): boolean {
+    return canRefreshPurchaseSapStatus({
+      InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
+      SapDocEntry: sapDocEntry, SapPendingReason: sapPendingReason,
+    }, sapMode, lastError);
+  }
+
+  /**
+   * "Atualizar situação" (SAPB1): adota a nota existente ou estorna o documento cuja nota foi cancelada no SAP; nunca
+   * lança. 400 traz a mensagem do servidor; 200 traz a situação em que o documento ficou. Relê o documento e a faixa
+   * de erro nos dois casos.
+   */
+  async onRefreshSapStatus() {
+    const ctx = this.getView().getBindingContext() as Context;
+    if (!ctx) {
+      return;
+    }
+
+    this.setBusy(true);
+    try {
+      const result = await sendJson("POST", ServerRoutes.purchaseInvoicesRefreshSapStatus, { Key: ctx.getProperty("Key") as string });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return;
+      }
+
+      const message = purchaseSapRefreshMessage(normalizePurchaseSapStatus(odataValue<unknown>(result.data)));
+      if (message.type === "warning") {
+        MessageBox.warning(message.text);
+      } else {
+        MessageToast.show(message.text);
+      }
+    } finally {
+      // Também na recusa (400): o documento e as duas faixas são relidos.
+      await this.requestRefreshQuietly(ctx);
+      void this.refreshDetailNfe(false);
+      this.setBusy(false);
+    }
+  }
+
   /** DANFE num diálogo, com Baixar no rodapé (DanfeViewer). */
   async onDanfe() {
+    if ((this.getModel("ui") as JSONModel).getProperty("/sapCounterNote") === true) {
+      await openSapDanfeViewer(ServerRoutes.purchaseInvoicesSapDanfe, this.getView().getBindingContext() as Context);
+      return;
+    }
     await openDanfeViewer(ServerRoutes.purchaseInvoicesDanfeReport, this.getView().getBindingContext() as Context);
   }
 
@@ -822,11 +1115,16 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog("Confirmar este documento de entrada ?", "Confirmar documento")) {
+    // SAPB1, documento acompanhado: a pergunta avisa (condicional) do lançamento no SAP; o número vem do documento relido.
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseConfirmQuestion(this.sapFieldsOf(ctx), sapMode), "Confirmar documento")) {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesConfirm(...)", ctx, "Documento confirmado.");
+    await this.invokeAction("/PurchaseInvoicesConfirm(...)", ctx, () => {
+      const doc = this.sapFieldsOf(ctx);
+      return purchaseConfirmedMessage(hasSapPurchaseNote(doc, sapMode) ? doc.SapDocNum : undefined);
+    });
   }
 
   async onReverseConfirm() {
@@ -836,13 +1134,16 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog(
-      "Estornar a confirmação ? O documento volta a pendente e pode ser alterado.",
-      "Estornar confirmação")) {
+    // SAPB1: a pergunta diz que a nota será cancelada no SAP. A nota é lida ANTES da ação: depois do estorno os campos
+    // do SAP vêm limpos.
+    const doc = this.sapFieldsOf(ctx);
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseReverseQuestion(doc, sapMode), "Estornar confirmação")) {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesReverseConfirm(...)", ctx, "Confirmação estornada.");
+    const hadSapNote = hasSapPurchaseNote(doc, sapMode);
+    await this.invokeAction("/PurchaseInvoicesReverseConfirm(...)", ctx, () => purchaseReversedMessage(hadSapNote));
   }
 
   async onCancelInvoice() {
@@ -861,13 +1162,15 @@ export default class Detail extends BaseController {
       return;
     }
 
-    if (!await confirmDialog(
-      "Cancelar este documento ? A chave da NF-e de terceiro volta a ficar livre.",
-      "Cancelar documento")) {
+    // Mesma regra do estorno: a pergunta avisa do cancelamento no SAP e a nota é lida antes da ação.
+    const doc = this.sapFieldsOf(ctx);
+    const sapMode = this.readSapMode();
+    if (!await confirmDialog(purchaseCancelQuestion(doc, sapMode), "Cancelar documento")) {
       return;
     }
 
-    await this.invokeAction("/PurchaseInvoicesCancel(...)", ctx, "Documento cancelado.");
+    const hadSapNote = hasSapPurchaseNote(doc, sapMode);
+    await this.invokeAction("/PurchaseInvoicesCancel(...)", ctx, () => purchaseCancelledMessage(hadSapNote));
   }
 
   /**
@@ -877,25 +1180,46 @@ export default class Detail extends BaseController {
    * Confirmar, estornar e cancelar mantêm o operador no detalhe: é dali que ele segue (editar depois
    * do estorno, transmitir depois de confirmar). O documento é relido no lugar — situação, botões e o
    * bloco da NF-e dependem dele —, como já faz o runNfeAction.
+   *
+   * `messageOf` roda depois da releitura: a mensagem do Confirmar diz o número da nota que o SAP deu (GAC-1226). Na
+   * falha o servidor já mostrou a mensagem (handler global do OData, como sempre); o documento e a faixa de erro do
+   * SAP são relidos assim mesmo: o servidor pode ter gravado o aviso (`SapPendingReason`) justamente nesse caso (nota
+   * cancelada no SAP e gravação do Siagro falhou), e sem a releitura a faixa de aviso só apareceria recarregando.
    */
-  private async invokeAction(path: string, ctx: Context, message: string) {
+  private async invokeAction(path: string, ctx: Context, messageOf: () => string) {
     const action = (ctx.getModel() as ODataModel).bindContext(path);
     action.setParameter("Key", ctx.getProperty("Key"));
 
     try {
       this.setBusy(true);
-      await action.invoke();
-
-      MessageToast.show(message);
-
       try {
-        await ctx.requestRefresh();
-      } catch {
-        // a releitura falhar não pode deixar a tela ocupada
+        await action.invoke();
+      } catch (error) {
+        await this.requestRefreshQuietly(ctx);
+        void this.refreshSapLastError(ctx, this.sapFieldsOf(ctx));
+        // Não relança: a recusa do servidor já foi mostrada pelo handler global, e relançar só gerava "Event Listener
+        // for event 'press' failed" no console. O erro inesperado (sem resposta, exceção) continua aparecendo.
+        const message = actionErrorMessageToShow(error);
+        if (message) {
+          MessageBox.error(message);
+        }
+        return;
       }
+
+      await this.requestRefreshQuietly(ctx);
+      MessageToast.show(messageOf());
       void this.refreshDetailNfe(false);
     } finally {
       this.setBusy(false);
+    }
+  }
+
+  /** Relê o documento; a releitura falhar não pode deixar a tela ocupada nem esconder o erro original. */
+  private async requestRefreshQuietly(ctx: Context): Promise<void> {
+    try {
+      await ctx.requestRefresh();
+    } catch {
+      // segue com o que já está na tela
     }
   }
 

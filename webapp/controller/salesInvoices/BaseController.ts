@@ -23,6 +23,9 @@ import Title from "sap/ui/core/Title";
 
 export abstract class BaseController extends CommonController {
 
+  /** Resolve quando `ui>/standalone` e `ui>/sapMode` refletem o servidor (ver `refreshNfeHeaderFromContext`). */
+  protected modeReady: Promise<void> = Promise.resolve();
+
   /** Value help do PRODUTO da linha: além do código e da descrição, a unidade e a conta contábil vêm do produto. */
   async openLineItemValueHelp(ev: Input$ValueHelpRequestEvent) {
     const line = ev.getSource().getBindingContext() as Context;
@@ -136,20 +139,27 @@ export abstract class BaseController extends CommonController {
     protected async refreshTaxLock(branchCode: string): Promise<boolean> {
       const uiModel = this.getModel("ui") as JSONModel;
       uiModel.setProperty("/taxLocked", false);
+      uiModel.setProperty("/nfeFlow", false);
 
       if (!branchCode) {
         return false;
       }
 
-      const locked = await this.isTaxCalculationActive(branchCode);
+      const [locked, nfeFlow] = await Promise.all([
+        this.isTaxCalculationActive(branchCode), this.isNfeIssuanceActive(branchCode),
+      ]);
       uiModel.setProperty("/taxLocked", locked);
+      // `ui>/nfeFlow`: a filial emite NF-e pelo Siagro (qualquer modo); `taxLocked` segue sendo só "Siagro calcula tributos".
+      uiModel.setProperty("/nfeFlow", nfeFlow);
       return locked;
     }
 
     /** Mesma consulta, com a filial do documento ligado à view (Edit/Detail). */
     protected async refreshTaxLockFromContext() {
       // Zera antes de esperar a filial: um true velho não pode aparecer no documento de outra filial.
-      (this.getModel("ui") as JSONModel).setProperty("/taxLocked", false);
+      const uiModel = this.getModel("ui") as JSONModel;
+      uiModel.setProperty("/taxLocked", false);
+      uiModel.setProperty("/nfeFlow", false);
       const oContext = this.getView().getBindingContext() as Context;
       const branchCode = oContext ? await oContext.requestProperty("BranchCode") as string : undefined;
 
@@ -158,7 +168,9 @@ export abstract class BaseController extends CommonController {
 
     /** Modo (campos da NF-e) e nome da condição de pagamento do documento ligado à view. */
     protected async refreshNfeHeaderFromContext() {
-      void this.refreshStandaloneFlag();
+      // Quem precisa do modo resolvido (Detail) espera `modeReady`; `refreshStandaloneFlag` grava `ui>/sapMode` só
+      // depois da resposta.
+      this.modeReady = this.refreshStandaloneFlag();
       const oContext = this.getView().getBindingContext() as Context;
       const code = oContext ? await oContext.requestProperty("PaymentConditionCode") as number : undefined;
       await this.refreshPaymentConditionName(code);

@@ -37,3 +37,19 @@ export function unlockedUnitsOfMeasureFilter(): Filter {
     and: false,
   });
 }
+
+/**
+ * Filtro da busca de um value help: `contains` nos campos de texto e, quando o texto digitado é um inteiro, `eq` nos
+ * campos numéricos (digitar "47" acha a natureza 47), tudo unido com `or`. `contains` num campo numérico é inválido no
+ * OData, por isso o número só entra como `eq` e só quando o texto é um inteiro seguro.
+ */
+export function valueHelpSearchFilter(value: string, textFields: string[], numericFields: string[] = []): Filter {
+  const filters = textFields.map((field) => new Filter(field, FilterOperator.Contains, value));
+  const trimmed = (value ?? "").trim();
+  const number = Number(trimmed);
+  if (/^\d+$/.test(trimmed) && Number.isSafeInteger(number)) {
+    numericFields.forEach((field) => filters.push(new Filter(field, FilterOperator.EQ, number)));
+  }
+
+  return new Filter({ filters, and: false });
+}

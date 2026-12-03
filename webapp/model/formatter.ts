@@ -1,3 +1,7 @@
+import {
+  nfeProcessingText, salesReturnTaxDocumentState, nfeStatusText, nfeStatusState, salesReturnTaxDocumentLabel,
+  salesReturnTaxDocumentLabelState, taxDocumentNumberSeriesText,
+} from "siagrob1/helpers/NfeHelpers";
 import { licenseState, trailersText, truckBodyTypeText, truckKindText, truckWheelTypeText } from "siagrob1/helpers/TransportHelpers";
 import {
   allocationOriginHighlight,
@@ -1149,31 +1153,67 @@ const formatter = {
   },
 
   /** Situação da NF-e STANDALONE. "None" (nunca emitida) fica em branco. */
-  formatNfeStatus: (value: string): string => {
-    const m = new Map<string, string>([
-      ["Processing", "Em processamento"],
-      ["Authorized", "Autorizada"],
-      ["Rejected", "Rejeitada"],
-      ["Denied", "Denegada"],
-      ["Cancelled", "Cancelada"],
-      ["Voided", "Inutilizada"],
-    ]);
+  formatNfeStatus: (value: string): string => nfeStatusText(value),
 
-    return m.get(value) ?? "";
+  /** Situação da NF-e conforme o modo: no SAPB1 "em processamento" é a espera pelo add-on do SAP. */
+  formatNfeStatusForMode: (value: string, sapMode: boolean): string => {
+    return value === "Processing" ? nfeProcessingText(sapMode === true) : formatter.formatNfeStatus(value);
   },
 
-  stateNfeStatus: (value: string): string => {
-    const m = new Map<string, string>([
-      ["Processing", "Warning"],
-      ["Authorized", "Success"],
-      ["Rejected", "Error"],
-      ["Denied", "Error"],
-      ["Cancelled", "Error"],
-      ["Voided", "None"],
-    ]);
-
-    return m.get(value) ?? "None";
+  /**
+   * Situação da NF-e na lista de documentos de saída: a devolução marcada para nota mostra o estado da nota (GAC-1226:
+   * "Nota pendente", "Nota do cliente informada"...); os demais documentos seguem `formatNfeStatus`. Booleano com
+   * targetType any: o valor cru do modelo.
+   */
+  formatSalesInvoiceNfeStatus: (nfeStatus: string, isNfeReturn: boolean, invoiceStatus: string,
+    issuedByThirdParty: boolean, sapMode?: boolean): string => {
+    const state = salesReturnTaxDocumentState({
+      NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    });
+    return state === "NotTracked"
+      ? formatter.formatNfeStatus(nfeStatus)
+      : salesReturnTaxDocumentLabel({
+        NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus,
+        TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+      }, sapMode);
   },
+
+  /** Cor da coluna acima, pela mesma regra. */
+  stateSalesInvoiceNfeStatus: (nfeStatus: string, isNfeReturn: boolean, invoiceStatus: string,
+    issuedByThirdParty: boolean): string => {
+    const state = salesReturnTaxDocumentState({
+      NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    });
+    return state === "NotTracked"
+      ? formatter.stateNfeStatus(nfeStatus)
+      : salesReturnTaxDocumentLabelState({
+        NfeStatus: nfeStatus, IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus,
+        TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+      });
+  },
+
+  /**
+   * Situação da nota da devolução (vazio quando o documento não é devolução acompanhada pela nota, e na devolução ainda
+   * Pendente — revisão final A-M6): regra em `salesReturnTaxDocumentLabel`.
+   */
+  formatSalesReturnTaxDocument: (isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean, sapMode?: boolean): string => {
+    return salesReturnTaxDocumentLabel({
+      IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    }, sapMode);
+  },
+
+  stateSalesReturnTaxDocument: (isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean): string => {
+    return salesReturnTaxDocumentLabelState({
+      IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus, TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+    });
+  },
+
+  /** "Nota / Série" (vazio sem nota; teste no navegador N5). */
+  formatTaxDocumentNumberSeries: (number: string, series: string): string => taxDocumentNumberSeriesText(number, series),
+
+  stateNfeStatus: (value: string): string => nfeStatusState(value),
 
   stateSalesInvoiceStatus: (value: string) => {
     const m = new Map<string, string>();
@@ -1303,7 +1343,7 @@ const formatter = {
   stateWeighTicketStatus: (value: string) => {
     const m = new Map<string, string>();
     m.set("Waiting"   , "None");
-    m.set("Canceled"  , "Error");
+    m.set("Cancelled" , "Error");
     m.set("Complete"  , "Success");
     m.set("Processing", "Information");
 
@@ -1344,6 +1384,9 @@ const formatter = {
 
     // Documento de saída: operação sem nota fiscal (GAC-1174).
     m.set("WithoutTaxDocument", "Operação sem nota fiscal");
+
+    // Devolução: NF de devolução do SAP vinculada/desvinculada (GAC-1226).
+    m.set("SapReturnInvoice", "NF de devolução do SAP");
 
     return m.get(value) ?? value;
   },

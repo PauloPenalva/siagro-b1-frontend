@@ -3,7 +3,7 @@
     xmlns:t="sap.ui.table"
     xmlns:core="sap.ui.core"
     core:require="{
-      formatter: 'siagrob1/model/formatter', DoubleType: 'sap/ui/model/odata/type/Double', charges: 'siagrob1/helpers/InvoiceChargeTotalsHelpers', draft: 'siagrob1/helpers/PurchaseInvoiceDraftHelpers'
+      formatter: 'siagrob1/model/formatter', DoubleType: 'sap/ui/model/odata/type/Double', charges: 'siagrob1/helpers/InvoiceChargeTotalsHelpers', draft: 'siagrob1/helpers/PurchaseInvoiceDraftHelpers', nfe: 'siagrob1/helpers/PurchaseInvoiceNfeHelpers'
     }"
 >
   <t:Table
@@ -22,7 +22,17 @@
       <OverflowToolbar>
         <content>
           <Title text="Itens" />
-          <Button text="Tributos do item" icon="sap-icon://simulate" press=".onOpenItemFiscal" visible="{= ${ui>/taxMode} === true }" />
+          <!-- Modo de tributos, como sempre; em SAPB1 também o tipo acompanhado (GAC-1226), só no Detalhe e somente
+               leitura: CFOP, CST, bases e valores lidos do SAP e o código de imposto. Regra em isItemFiscalButtonVisible. -->
+          <Button text="Tributos do item" icon="sap-icon://simulate" press=".onOpenItemFiscal"
+            visible="{ parts: [
+              { path: 'ui>/taxMode', targetType: 'any' },
+              { path: 'ui>/editable', targetType: 'any' },
+              { path: 'ui>/sapMode', targetType: 'any' },
+              { path: 'IssuerType', targetType: 'any' },
+              { path: 'InvoiceType', targetType: 'any' },
+              { path: 'TaxDocumentKind', targetType: 'any' }
+            ], formatter: 'nfe.isItemFiscalButtonVisible' }" />
           <ToolbarSpacer />
           <ObjectNumber
             number="{ui>/documentTotal}"
@@ -61,7 +71,17 @@
       </t:Column>
       <!-- Natureza da linha (própria e terceiro Normal na filial que calcula tributos): só naturezas de Entrada. Na devolução de compra vem da natureza de
            devolução da linha comprada e não muda. -->
-      <t:Column label="Natureza" width="14rem" visible="{= ${ui>/taxMode} === true || ${path: 'InvoiceType', targetType: 'any'} === 'ValueComplement' || ${path: 'InvoiceType', targetType: 'any'} === 'IcmsComplement' || (${path: 'InvoiceType', targetType: 'any'} === 'Normal' &amp;&amp; ${ui>/hasOtherPurchaseUsages} === true) }">
+      <!-- Em SAPB1 também no tipo acompanhado (terceiro, Normal, NF-e: GAC-1226), onde o Confirmar exige a natureza e
+           o modo de tributos é sempre falso; `ui>/taxMode` NÃO é ligado. Regra em isPurchaseUsageColumnVisible. -->
+      <t:Column label="Natureza" width="14rem"
+        visible="{ parts: [
+          { path: 'ui>/taxMode', targetType: 'any' },
+          { path: 'InvoiceType', targetType: 'any' },
+          { path: 'ui>/hasOtherPurchaseUsages', targetType: 'any' },
+          { path: 'ui>/sapMode', targetType: 'any' },
+          { path: 'IssuerType', targetType: 'any' },
+          { path: 'TaxDocumentKind', targetType: 'any' }
+        ], formatter: 'nfe.isPurchaseUsageColumnVisible' }">
         <t:template>
           <!-- ui5lint-disable no-deprecated-api -->
           <Input

@@ -12,7 +12,9 @@ import Table from "sap/ui/table/Table";
 import SearchField from "sap/m/SearchField";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
+import SessionService from "siagrob1/services/SessionService";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
+import { billingCardCode } from "siagrob1/helpers/ShipmentBillingPayload";
 
 /** Carga a faturar — os campos que o diálogo usa. */
 export type BillingLoad = {
@@ -41,6 +43,8 @@ export type BillingDialogHost = {
   validateForm(formId: string): boolean,
   registerTableLayouts(root: ManagedObject): void,
   isTaxCalculationActive(branchCode: string): Promise<boolean>,
+  /** A filial emite NF-e (em SAPB1, cria o rascunho da nota no SAP). */
+  isNfeIssuanceActive(branchCode: string): Promise<boolean>,
   /**
    * Depois de faturar (também no erro): a tela atualiza o que precisa. Com sucesso, recebe a chave e o número do
    * documento criado (o detalhe da carga leva o usuário direto a ele); no erro, nada.
@@ -69,16 +73,27 @@ type BillingForm = {
   ItemCode?: string,
   FreightTerms?: string,
   FreightCost?: number,
-  /** "Nfe" ou "Other" — só aparece (e só vale) na filial que emite NF-e pelo Siagro. */
+  /** "Nfe" ou "Other" — o Select só aparece na filial que emite NF-e pelo Siagro ou em SAPB1. */
   TaxDocumentKind?: string,
   /** Só exibição — a filial da carga emite NF-e pelo Siagro (TaxCalculationGate). */
   TaxLocked?: boolean,
+  /** Só exibição — a filial da carga emite NF-e (NfeIssuanceIsActive); libera o complemento fiscal e o "Cliente da nota". */
+  NfeFlow?: boolean,
+  /** Cliente para o qual a nota é emitida (SAPB1 com NfeFlow); vazio = cliente do contrato. */
+  InvoiceCardCode?: string,
+  /** Só exibição — preenchido pelo value help, não vai no payload. */
+  InvoiceCardName?: string,
+  /**
+   * Só exibição — integração SAP Business One: o Select de tipo de documento (NF-e ou Outros / Sem NF) também
+   * aparece, como na filial que emite NF-e; a nota fiscal é informada depois em "Informar Nota Fiscal" (GAC-1226).
+   */
+  SapMode?: boolean,
   /** Chave da carga faturada — substitui `SalesTransactions` no payload. */
   ShipmentLoadKey?: string,
   ShipmentLoadCode?: string,
   /** Saldo da carga no momento da abertura, limite da quantidade a faturar. */
   AvailableQuantity?: number,
-  /** Só exibição — complemento fiscal do contrato da liberação escolhida (só com TaxLocked); null se o contrato não tem. */
+  /** Só exibição — complemento fiscal do contrato da liberação escolhida (só com NfeFlow); null se o contrato não tem. */
   FiscalComplement?: FiscalComplement,
   /** Só exibição — contrato da liberação escolhida; vazio = nenhuma liberação escolhida. */
   FiscalContractKey?: string,
@@ -101,11 +116,15 @@ type FiscalComplement = {
 }
 
 /** Liberação de entrega de venda selecionada, usada na montagem do documento de saída. */
-type BilledRelease = {
+export type BilledRelease = {
   SalesShipmentReleaseKey?: string,
   SalesContractKey?: string,
   SalesContractCode?: string,
+  Complement?: string,
   CardCode?: string,
+  CardName?: string,
+  DeliveryLocationCode?: string,
+  DeliveryLocationName?: string,
   Price?: string | number,
   UnitOfMeasureCode?: string,
   AvailableQuantity?: string | number,
@@ -113,6 +132,18 @@ type BilledRelease = {
   CommercialPrice?: string | number,
   /** Só exibição — acompanha CommercialPrice. */
   CommercialUnitOfMeasureCode?: string,
+}
+
+/**
+ * Liberações de venda disponíveis do item (function OData, resposta é array cru sem envelope). Compartilhada com o
+ * diálogo de vínculo da NF do SAP, que oferece as mesmas liberações do faturamento.
+ */
+export async function requestAvailableSalesReleases(model: ODataModel, itemCode: string): Promise<BilledRelease[]> {
+  const func = model.bindContext("/SalesShipmentReleasesGetAvailable(...)");
+  func.setParameter("ItemCode", itemCode);
+  await func.invoke();
+  const data = func.getBoundContext().getObject() as unknown;
+  return Array.isArray(data) ? data as BilledRelease[] : [];
 }
 
 /**
@@ -161,6 +192,9 @@ export default class ShipmentBillingDialog {
     const contractsTable = this.host.view.byId("shipmentBillingSalesContractsTable") as Table;
     const billingModel = this.host.view.getModel("billing") as JSONModel;
 
+    // O tipo de documento padrão é NF-e nos dois modos; SAPB1 só ganha o Select de tipo.
+    const sapMode = SessionService.isSapMode();
+
     billingModel.setData({
       // Emissão sugerida = hoje (a NF-e recusa outra data). ISO completo: o campo é DateTimeOffset,
       // mesmo padrão de salesInvoices/Add.
@@ -183,6 +217,10 @@ export default class ShipmentBillingDialog {
       BranchCode: load.BranchCode,
       TaxDocumentKind: "Nfe",
       TaxLocked: false,
+      NfeFlow: false,
+      InvoiceCardCode: "",
+      InvoiceCardName: "",
+      SapMode: sapMode,
       FiscalComplement: null,
       FiscalContractKey: "",
       FiscalContractCode: "",
@@ -191,7 +229,12 @@ export default class ShipmentBillingDialog {
     });
     this._fiscalRequestId++;
 
-    billingModel.setProperty("/TaxLocked", await this.host.isTaxCalculationActive(load.BranchCode));
+    const [taxLocked, nfeFlow] = await Promise.all([
+      this.host.isTaxCalculationActive(load.BranchCode),
+      this.host.isNfeIssuanceActive(load.BranchCode),
+    ]);
+    billingModel.setProperty("/TaxLocked", taxLocked);
+    billingModel.setProperty("/NfeFlow", nfeFlow);
 
     contractsTable.clearSelection();
     // Cada abertura começa sem busca: o texto da carga anterior esconderia liberações desta.
@@ -256,7 +299,12 @@ export default class ShipmentBillingDialog {
           const salesInvoice = {
             InvoiceDate: billing?.InvoiceDate,
             BranchCode: billing?.BranchCode,
-            CardCode: release?.CardCode,
+            // "Cliente da nota": só vale em SAPB1 com NF-e; em "Outros / Sem NF" a nota sai para o cliente da liberação.
+            CardCode: billingCardCode({
+              SapMode: billing?.SapMode,
+              NfeFlow: billing?.NfeFlow === true && (billing?.TaxDocumentKind ?? "Nfe") === "Nfe",
+              InvoiceCardCode: billing?.InvoiceCardCode,
+            }, release?.CardCode),
             GrossWeight: +billing?.Volume,
             NetWeight: +billing?.Volume,
             TruckingCompanyCode: billing?.TruckingCompanyCode,
@@ -318,8 +366,8 @@ export default class ShipmentBillingDialog {
   }
 
   /**
-   * Seleção da tabela de liberações mudou: com a filial emitindo NF-e, busca o complemento
-   * fiscal do contrato da liberação. Sem TaxLocked nada é buscado nem exibido.
+   * Seleção da tabela de liberações mudou: com a filial emitindo NF-e (NfeFlow), busca o complemento
+   * fiscal do contrato da liberação. Sem NfeFlow nada é buscado nem exibido.
    */
   async onReleaseSelect(): Promise<void> {
     const billingModel = this.host.view.getModel("billing") as JSONModel;
@@ -331,7 +379,15 @@ export default class ShipmentBillingDialog {
     billingModel.setProperty("/FiscalLoading", false);
     billingModel.setProperty("/FiscalError", false);
 
-    if (billingModel.getProperty("/TaxLocked") !== true) {
+    // "Cliente da nota" começa no cliente da liberação escolhida e continua editável.
+    const selectedIndex = (this.host.view.byId("shipmentBillingSalesContractsTable") as Table).getSelectedIndex();
+    const selectedRelease = selectedIndex >= 0
+      ? (this.host.view.byId("shipmentBillingSalesContractsTable") as Table).getContextByIndex(selectedIndex)?.getObject() as BilledRelease
+      : undefined;
+    billingModel.setProperty("/InvoiceCardCode", selectedRelease?.CardCode ?? "");
+    billingModel.setProperty("/InvoiceCardName", selectedRelease?.CardName ?? "");
+
+    if (billingModel.getProperty("/NfeFlow") !== true) {
       return;
     }
 
@@ -443,15 +499,11 @@ export default class ShipmentBillingDialog {
 
   private async loadAvailableReleases(itemCode: string): Promise<void> {
     const model = this.host.view.getModel() as ODataModel;
-    const func = model.bindContext("/SalesShipmentReleasesGetAvailable(...)");
-    func.setParameter("ItemCode", itemCode);
 
     this.host.setBusy(true);
     try {
-      await func.invoke();
       const releasesModel = this.host.view.getModel("billingReleases") as JSONModel;
-      const data = func.getBoundContext().getObject() as unknown;
-      this._allReleases = Array.isArray(data) ? data as BilledRelease[] : [];
+      this._allReleases = await requestAvailableSalesReleases(model, itemCode);
       releasesModel.setData(this._allReleases);
     } finally {
       this.host.setBusy(false);

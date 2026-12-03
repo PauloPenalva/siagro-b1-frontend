@@ -1,5 +1,6 @@
 import Dialog from "sap/m/Dialog";
 import MessageBox from "sap/m/MessageBox";
+import Log from "sap/base/Log";
 import MessageToast from "sap/m/MessageToast";
 import Fragment from "sap/ui/core/Fragment";
 import { Route$MatchedEvent } from "sap/ui/core/routing/Route";
@@ -8,8 +9,10 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import Context from "sap/ui/model/odata/v4/Context";
 import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import ODataModel from "sap/ui/model/odata/v4/ODataModel";
-import SapMTable from "sap/m/Table";
 import Table from "sap/ui/table/Table";
+import Filter from "sap/ui/model/Filter";
+import FilterOperator from "sap/ui/model/FilterOperator";
+import Sorter from "sap/ui/model/Sorter";
 import RoyaltyFieldsHelper from "siagrob1/controller/royalties/RoyaltyFieldsHelper";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
@@ -17,9 +20,12 @@ import formatter from "siagrob1/model/formatter";
 import { closedLoadWarning } from "siagrob1/helpers/TransshipmentHelpers";
 import { BaseController } from "./BaseController";
 import ShipmentBillingDialog, { BillingLoad } from "siagrob1/helpers/ShipmentBillingDialog";
+import SapInvoiceLinkDialog, { SapLinkLoad } from "siagrob1/helpers/SapInvoiceLinkDialog";
+import { SAP_INVOICE_LINK_ENABLED, canUnlinkSapInvoices, formatMoney, linkTypeText, divergenceStatusText } from "siagrob1/helpers/SapInvoiceLinkHelpers";
 import { sendJson, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   destinationParameters, RefusalSuccessKind, refusalSuccessKind, transitLossConfirmText, validateRefusalForm,
+  refusalReturnsPendingNote, refusalConfirmText,
 } from "siagrob1/helpers/refusalPayload";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -113,9 +119,23 @@ type ChangeReleaseRow = {
   NewCardName?: string;
   NewWarehouseCode?: string;
   NewWarehouseName?: string;
+  // Textos compostos só de exibição: a tabela mostra, ordena e filtra pelo mesmo valor.
+  ContractText?: string;
+  NewContractText?: string;
+  WarehouseText?: string;
+  NewWarehouseText?: string;
 };
 
-type ReleaseTarget = { ShipmentReleaseKey: string };
+type ReleaseTarget = {
+  ShipmentReleaseKey: string;
+  Origin?: number;
+  StandardCashFlowDate?: string;
+  DeliveryLocationCode?: string;
+  DeliveryLocationName?: string;
+  OriginText?: string;
+  StandardCashFlowDateText?: string;
+  DeliveryLocationText?: string;
+};
 
 type ChangeReleaseForm = {
   IsSwap: boolean;
@@ -131,6 +151,18 @@ type ChangeReleaseForm = {
 export default class Detail extends BaseController {
 
   formatter = formatter;
+
+  // Helpers do vínculo de NF do SAP usados pelas colunas da tabela de divergências.
+  formatMoney = formatMoney;
+
+  /** Visibilidade do "Desvincular NFs do SAP": parts ainda indefinidas no primeiro binding valem false. */
+  canUnlinkSapInvoices(status?: string, sapMode?: boolean): boolean {
+    return canUnlinkSapInvoices(status ?? "", sapMode === true);
+  }
+
+  linkTypeText = linkTypeText;
+
+  divergenceStatusText = divergenceStatusText;
 
   private _loadKey: string;
 
@@ -155,10 +187,14 @@ export default class Detail extends BaseController {
 
   private _billing: ShipmentBillingDialog;
 
+  private _sapLink: SapInvoiceLinkDialog;
+
+
   onInit(): void {
     this.getView().setModel(new JSONModel({}), "ship");
     this.getView().setModel(new JSONModel([]), "shipReleases");
     this.getView().setModel(new JSONModel({ visible: false, Rows: [] }), "pendingRefusal");
+    this.initSapLinkFlags();
 
     // O value help do armazém grava com setValue, que não dispara `change` no Input: a lista de
     // liberações acompanha o modelo.
@@ -172,6 +208,7 @@ export default class Detail extends BaseController {
       validateForm: (formId) => this.validateForm(formId),
       registerTableLayouts: (root) => this.registerTableLayouts(root),
       isTaxCalculationActive: (branchCode) => this.isTaxCalculationActive(branchCode),
+      isNfeIssuanceActive: (branchCode) => this.isNfeIssuanceActive(branchCode),
       // Faturou: leva o usuário direto ao documento de saída, onde está o "Transmitir NF-e". No erro, fica na carga
       // e atualiza (o romaneio pode já ter mudado de situação).
       onBilled: (created) => {
@@ -183,8 +220,51 @@ export default class Detail extends BaseController {
       },
     });
 
+    // Vínculo de NFs do SAP (GAC-1226): um documento de saída por NF. Com um só, SÓ navega até ele (sem
+    // refreshAll): as recargas assíncronas da carga rejeitariam ao sair da view e mostrariam caixas de erro
+    // falsas; ao voltar, o route matched recarrega a carga. Com vários, fica na carga e a atualiza.
+    this._sapLink = new SapInvoiceLinkDialog({
+      view: this.getView(),
+      registerTableLayouts: (root) => this.registerTableLayouts(root),
+      onLinked: (created) => {
+        if (created.length === 1 && created[0].key) {
+          this.navTo("salesInvoicesDetail", { id: created[0].key });
+          return;
+        }
+        this.refreshAll();
+      },
+    });
+
     this.getRouter().getRoute("shipmentLoadsDetail")
       .attachPatternMatched((ev) => this.detailRouteMatched(ev));
+  }
+
+  /**
+   * "Vincular NF do SAP" e as colunas de vínculo só existem em SAPB1. As flags nascem `false` UMA vez (no
+   * init), o que evita a armadilha do `visible` com binding indefinido (valeria true até a resposta chegar). O
+   * route matched só grava o valor resolvido, sem zerar antes: zerar a cada entrada fazia botão e colunas piscarem.
+   * O modelo `ui` é do Component: no onInit a view ainda não o herdou, daí o fallback.
+   */
+  private initSapLinkFlags(): void {
+    const uiModel = (this.getView()?.getModel("ui") ?? this.getOwnerComponent()?.getModel("ui")) as JSONModel;
+    if (!uiModel) {
+      return;
+    }
+    for (const flag of ["/sapInvoiceLinkVisible", "/sapMode"]) {
+      if (uiModel.getProperty(flag) === undefined) {
+        uiModel.setProperty(flag, false);
+      }
+    }
+  }
+
+  private async applySapLinkVisibility(): Promise<boolean> {
+    const uiModel = this.getModel("ui") as JSONModel;
+
+    const systemInfo = await this.getSystemInfo();
+    const sapMode = systemInfo?.erp === "SAPB1";
+    uiModel.setProperty("/sapInvoiceLinkVisible", sapMode && SAP_INVOICE_LINK_ENABLED);
+    uiModel.setProperty("/sapMode", sapMode);
+    return sapMode;
   }
 
   private detailRouteMatched(ev: Route$MatchedEvent): void {
@@ -192,6 +272,20 @@ export default class Detail extends BaseController {
     if (id == null) return;
 
     this._loadKey = id;
+    // Síncrono, antes do round trip: a view sobrevive à troca de carga e a tabela não pode mostrar (nem
+    // recarregar, no refreshAll) as divergências da carga anterior. Modo SAP já conhecido: liga na hora; senão desliga.
+    // Desconhecido, o modo chega depois: as divergências são ligadas (e requisitadas) só se ele valer true e a carga
+    // da rota ainda for a mesma.
+    if (SAP_INVOICE_LINK_ENABLED && (this.getModel("ui") as JSONModel)?.getProperty("/sapMode") === true) {
+      this.bindDivergences(id);
+    } else {
+      this.unbindDivergences();
+    }
+    this.applySapLinkVisibility().then(sapMode => {
+      if (SAP_INVOICE_LINK_ENABLED && sapMode && this._loadKey === id && this._divergencesKey !== id) {
+        this.bindDivergences(id);
+      }
+    }).catch((e: unknown) => Log.error("Não foi possível obter o modo de integração do sistema.", (e as Error)?.message));
     this.bindElement(`/ShipmentLoads(${id})`);
 
     // Passa a chave explícita: bindElement não espera a resposta, e currentLoadKey() leria a
@@ -204,10 +298,68 @@ export default class Detail extends BaseController {
       () => MessageBox.error("Erro ao carregar a situação dos transbordos."));
     this.refreshRemovalPurchaseLegs(id).catch(
       () => MessageBox.error("Erro ao carregar os romaneios de compra da carga."));
+    this.bindRefusalSalesReturns(id);
     // A view sobrevive à troca de carga: o painel da carga anterior não pode aparecer até a resposta chegar.
     (this.getView().getModel("pendingRefusal") as JSONModel).setData({ visible: false, Rows: [] });
     this.refreshPendingRefusal(id).catch(
       () => MessageBox.error("Erro ao carregar a recusa aguardando NF-e."));
+  }
+
+  /**
+   * Documentos de devolução da carga (GAC-1226), com a situação da nota de cada um. As devoluções levam o
+   * `ShipmentLoadKey` da venda de origem. `$filter` estático: `InvoiceType` é enum e o `sap.ui.model.Filter` não sabe
+   * formatá-lo. Os campos lidos pelos formatters vão no `$select` explícito, para não dependerem de coluna visível.
+   */
+  private bindRefusalSalesReturns(loadKey: string): void {
+    const table = this.byId("loadRefusalSalesReturnsTable") as Table;
+    if (!table) {
+      Log.error("Tabela das devoluções da recusa (loadRefusalSalesReturnsTable) não encontrada.");
+      return;
+    }
+    table.bindRows({
+      path: "/SalesInvoices",
+      sorter: new Sorter("RowId", true),
+      parameters: {
+        $filter: `ShipmentLoadKey eq ${loadKey} and InvoiceType eq 'Return'`,
+        $select: "Key,InvoiceNumber,InvoiceDate,CardCode,CardName,InvoiceStatus,IsNfeReturn,NfeStatus,"
+          + "TaxDocumentIssuedByThirdParty,TaxDocumentNumber,TaxDocumentSeries",
+        $$ownRequest: true,
+      },
+    });
+  }
+
+  /** Abre o documento da devolução da linha. */
+  onOpenRefusalSalesReturn(ev: Link$PressEvent): void {
+    const key = (ev.getSource().getBindingContext() as Context)?.getProperty("Key") as string;
+    if (key) this.navTo("salesInvoicesDetail", { id: key });
+  }
+
+  /** Desliga a tabela de divergências (fora do modo SAP, ou enquanto o modo não é conhecido). */
+  private unbindDivergences(): void {
+    this._divergencesKey = "";
+    (this.byId("loadDivergencesTable") as Table)?.unbindRows();
+  }
+
+  /**
+   * Liga a tabela de divergências ao conjunto SalesInvoiceDivergences filtrado pela carga: o servidor não
+   * serve a navegação `InvoiceDivergences` da carga (só métodos dedicados, como `Invoices`).
+   */
+  private bindDivergences(loadKey: string): void {
+    const table = this.byId("loadDivergencesTable") as Table;
+    if (!table) {
+      Log.error("Tabela de divergências (loadDivergencesTable) não encontrada.");
+      return;
+    }
+    this._divergencesKey = loadKey;
+    table.bindRows({
+      path: "/SalesInvoiceDivergences",
+      filters: [new Filter("ShipmentLoadKey", FilterOperator.EQ, loadKey)],
+      sorter: new Sorter("CreatedAt", true),
+      parameters: {
+        $select: "Key,LinkType,EffectiveQuantity,InvoiceQuantity,QuantityDifference,EffectiveValue,InvoiceValue,ValueDifference,Status,CreatedAt",
+        $expand: "SalesInvoice($select=InvoiceNumber,TaxDocumentNumber)",
+      },
+    });
   }
 
   async onShip(): Promise<void> {
@@ -249,6 +401,8 @@ export default class Detail extends BaseController {
     }) as Promise<Dialog>).then((dialog) => {
       this.getView().addDependent(dialog);
       this._shipDialog = dialog;
+      // Ordem e largura das colunas da tabela de liberações por usuário (ids estáveis no fragmento).
+      this.registerTableLayouts(dialog);
       return dialog;
     });
     await this._shipDialogLoading;
@@ -262,7 +416,7 @@ export default class Detail extends BaseController {
       ItemCode: string; WarehouseCode: string;
     };
     const releases = this.getView().getModel("shipReleases") as JSONModel;
-    (this.byId("shipReleasesTable") as SapMTable | undefined)?.removeSelections(true);
+    (this.byId("shipReleasesTable") as Table | undefined)?.clearSelection();
     this._shipReleasesWarehouse = ship.WarehouseCode;
 
     if (!ship.ItemCode || !ship.WarehouseCode) {
@@ -298,8 +452,11 @@ export default class Detail extends BaseController {
         LoadKey: string; WarehouseCode: string; TruckDriverCode: string;
         TransactionDate: string; GrossWeight: string | number; Comments: string;
       };
-      const selected = (this.byId("shipReleasesTable") as SapMTable).getSelectedItem();
-      const releaseKey = selected?.getBindingContext("shipReleases")?.getProperty("ShipmentReleaseKey") as string;
+      // Seleção da sap.ui.table é por índice do binding: o contexto do índice é a linha que o usuário vê marcada.
+      const releasesTable = this.byId("shipReleasesTable") as Table;
+      const selectedIndex = releasesTable.getSelectedIndex();
+      const releaseKey = (selectedIndex < 0 ? undefined
+        : releasesTable.getContextByIndex(selectedIndex)?.getProperty("ShipmentReleaseKey")) as string;
 
       if (!releaseKey) {
         MessageBox.warning("Selecione a liberação de embarque.");
@@ -349,6 +506,11 @@ export default class Detail extends BaseController {
     }
   }
 
+  /** Filtrar/ordenar muda os índices do binding: limpa a seleção para não apontar para outra liberação. */
+  onShipReleasesFilterOrSort(): void {
+    (this.byId("shipReleasesTable") as Table | undefined)?.clearSelection();
+  }
+
   onCloseShip(): void {
     this._shipDialog.close();
   }
@@ -364,6 +526,16 @@ export default class Detail extends BaseController {
     const values = await ctx.requestProperty(fields as string[]) as unknown[];
     const load = Object.fromEntries(fields.map((f, i) => [f, values[i]])) as BillingLoad;
     await this._billing.open(load);
+  }
+
+  async onLinkSapInvoice(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    if (!ctx) return;
+
+    const fields: (keyof SapLinkLoad)[] = ["Key", "Code", "ItemCode", "CardCode"];
+    const values = await ctx.requestProperty(fields as string[]) as unknown[];
+    const load = Object.fromEntries(fields.map((f, i) => [f, values[i]])) as SapLinkLoad;
+    await this._sapLink.open(load);
   }
 
   saveBillingDialog() {
@@ -676,6 +848,15 @@ export default class Detail extends BaseController {
       rows[1].NewWarehouseName = rows[0].WarehouseName;
     }
 
+    for (const row of rows) {
+      row.ContractText = `${row.ContractCode ?? ""} ${row.CardName ?? ""}`.trim();
+      row.WarehouseText = `(${row.WarehouseCode ?? ""}) ${row.WarehouseName ?? ""}`;
+      if (isSwap) {
+        row.NewContractText = `${row.NewContractCode ?? ""} ${row.NewCardName ?? ""}`.trim();
+        row.NewWarehouseText = `(${row.NewWarehouseCode ?? ""}) ${row.NewWarehouseName ?? ""}`;
+      }
+    }
+
     this.setBusy(true);
     try {
       let targets: ReleaseTarget[] = [];
@@ -692,7 +873,14 @@ export default class Detail extends BaseController {
         // Coleção pode chegar como array ou como envelope { value: [...] }.
         const result = func.getBoundContext().getObject() as ReleaseTarget[] | { value?: ReleaseTarget[] };
         const all = Array.isArray(result) ? result : result?.value ?? [];
-        targets = all.filter(t => t.ShipmentReleaseKey?.toLowerCase() !== rows[0].ShipmentReleaseKey.toLowerCase());
+        targets = all
+          .filter(t => t.ShipmentReleaseKey?.toLowerCase() !== rows[0].ShipmentReleaseKey.toLowerCase())
+          .map(t => ({
+            ...t,
+            OriginText: formatter.releaseOriginText(t.Origin),
+            StandardCashFlowDateText: formatter.formatDate(t.StandardCashFlowDate),
+            DeliveryLocationText: `(${t.DeliveryLocationCode ?? ""}) ${t.DeliveryLocationName ?? ""}`,
+          }));
       }
 
       this.getView().setModel(new JSONModel({
@@ -706,9 +894,12 @@ export default class Detail extends BaseController {
           controller: this,
         }) as Dialog;
         this.getView().addDependent(this._changeReleaseDialog);
+        // Ordem e largura das colunas das duas tabelas por usuário (ids estáveis no fragmento).
+        this.registerTableLayouts(this._changeReleaseDialog);
       }
 
-      (this.byId("changeReleaseTargets") as SapMTable).removeSelections(true);
+      // Reabrir não herda a escolha da vez anterior.
+      (this.byId("changeReleaseTargets") as Table).clearSelection();
       this._changeReleaseDialog.open();
     } catch (e) {
       MessageBox.error((e as Error).message);
@@ -736,12 +927,15 @@ export default class Detail extends BaseController {
       salesKeys = [data.Rows[0].Key, data.Rows[1].Key];
       targetKeys = [data.Rows[1].ShipmentReleaseKey, data.Rows[0].ShipmentReleaseKey];
     } else {
-      const item = (this.byId("changeReleaseTargets") as SapMTable).getSelectedItem();
-      if (!item) {
+      const targetsTable = this.byId("changeReleaseTargets") as Table;
+      const index = targetsTable.getSelectedIndex();
+      const target = index >= 0
+        ? targetsTable.getContextByIndex(index)?.getObject() as ReleaseTarget
+        : undefined;
+      if (!target) {
         MessageBox.warning("Selecione a liberação de destino.");
         return;
       }
-      const target = item.getBindingContext("changeRelease").getObject() as ReleaseTarget;
       salesKeys = [data.Rows[0].Key];
       targetKeys = [target.ShipmentReleaseKey];
     }
@@ -766,6 +960,11 @@ export default class Detail extends BaseController {
       form.setProperty("/busy", false);
       this._changeReleaseInFlight = false;
     }
+  }
+
+  /** Filtrar/ordenar muda os índices do binding: limpa a seleção para não enviar outra liberação que a vista. */
+  onChangeReleaseTargetsFilterOrSort(): void {
+    (this.byId("changeReleaseTargets") as Table | undefined)?.clearSelection();
   }
 
   onCloseChangeRelease(): void {
@@ -916,26 +1115,18 @@ export default class Detail extends BaseController {
       }
 
       const params = destinationParameters(form);
-      const toWarehouse = params.Destination === "Warehouse";
-      const toTransshipment = params.Destination === "Transshipment";
       const toTransitLoss = params.Destination === "TransitLoss";
 
-      // Spec 2026-10-09: na filial que emite NF-e pelo Siagro a recusa nasce pendente, aguardando as
-      // NF-e de entrada das devoluções. Falha na consulta = false, como no faturamento.
+      // Na filial que emite NF-e pelo Siagro as devoluções nascem marcadas para nota: a recusa conclui na hora, com
+      // elas confirmadas e a nota pendente (GAC-1226). Falha na consulta = false, como no faturamento: só muda o texto
+      // da confirmação; a mensagem de sucesso segue a resposta do servidor.
       const ctx = this.getView().getBindingContext() as Context;
       const branchCode = (await ctx?.requestProperty("BranchCode")) as string;
       const withNfe = await this.isTaxCalculationActive(branchCode);
 
       const confirmed = toTransitLoss
         ? await this.confirmTransitLoss(withNfe)
-        : await DialogHelper.confirmDialog(
-        withNfe
-          ? "Confirma a recusa ? Serão criadas as devoluções com NF-e de entrada; a recusa só é concluída depois que todas forem autorizadas."
-          : toTransshipment
-          ? "Confirma a recusa ? A mercadoria seguirá para transbordo no armazém informado."
-          : toWarehouse
-            ? "Confirma a recusa, devolvendo a mercadoria ao armazém informado ?"
-            : "Confirma a recusa ? A carga voltará a ficar disponível para faturamento.");
+        : await DialogHelper.confirmDialog(refusalConfirmText(params.Destination, withNfe));
 
       if (!confirmed) return;
 
@@ -958,17 +1149,23 @@ export default class Detail extends BaseController {
         refusalModel.setProperty("/busy", false);
       }
 
+      // A resposta traz a chave da recusa só quando as devoluções nasceram marcadas para nota: a recusa já está
+      // concluída, com elas confirmadas e a nota pendente (GAC-1226). Sem a chave, segue a mensagem do destino.
+      const returnsPendingNote = refusalReturnsPendingNote(
+        action.getBoundContext()?.getObject() as { refusalKey?: string; RefusalKey?: string });
+
       this._refusalDialog.close();
       this.refreshAll();
 
       const successMessages: Record<RefusalSuccessKind, string> = {
-        PendingNfe: "Recusa registrada. Emita as NF-e de entrada no painel \"Recusa aguardando NF-e\".",
+        ReturnsPendingNote: "Recusa registrada e devoluções confirmadas. A nota fiscal de cada devolução está pendente: " +
+          "transmita a NF-e ou informe a nota do cliente no documento da devolução.",
         TransitLoss: "Recusa registrada. Quebra de trajeto lançada.",
         Transshipment: "Recusa registrada. Mercadoria seguirá para transbordo no armazém informado.",
         Warehouse: "Recusa registrada. Mercadoria devolvida ao armazém.",
         Rebilling: "Recusa registrada. Carga disponível para novo faturamento.",
       };
-      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, withNfe)]);
+      MessageToast.show(successMessages[refusalSuccessKind(params.Destination, returnsPendingNote)], { duration: 6000 });
     } catch (e) {
       MessageBox.error((e as Error).message);
     } finally {
@@ -1423,6 +1620,8 @@ export default class Detail extends BaseController {
       "loadInvoicesTable",
       "loadMovementsTable",
       "loadRefusalReturnsTable",
+      "loadRefusalSalesReturnsTable",
+      "loadDivergencesTable",
       "loadDischargesTable",
       "loadTransshipmentsTable",
       "loadPlannedPurchaseTable",
@@ -1549,6 +1748,43 @@ export default class Detail extends BaseController {
     } finally {
       this.setBusy(false);
       this.refreshAll();
+    }
+  }
+
+  private _unlinkInFlight = false;
+
+  /** Chave da carga a que a tabela de divergências está ligada (vazio = desligada). */
+  private _divergencesKey = "";
+
+  /** Desfaz o vínculo das NFs do SAP da carga; o servidor recusa o que não puder (descarga, recusa, cancelamento). */
+  async onUnlinkSapInvoices(): Promise<void> {
+    if (this._unlinkInFlight) return;
+    this._unlinkInFlight = true;
+    try {
+      const confirmed = await new Promise<boolean>(resolve => {
+        MessageBox.confirm(
+          "Desvincular as notas fiscais do SAP desta carga? Os documentos de saída vinculados serão cancelados.", {
+            actions: ["Sim", "Não"],
+            emphasizedAction: "Sim",
+            onClose: (action: string) => resolve(action === "Sim"),
+          });
+      });
+      if (!confirmed) return;
+
+      this.setBusy(true);
+      try {
+        const result = await sendJson("POST", ServerRoutes.shipmentLoadsUnlinkSapInvoices, { Key: this._loadKey });
+        if (!result.ok) {
+          MessageBox.error(result.message);
+          return;
+        }
+        MessageToast.show("Notas fiscais do SAP desvinculadas.");
+        this.refreshAll();
+      } finally {
+        this.setBusy(false);
+      }
+    } finally {
+      this._unlinkInFlight = false;
     }
   }
 }

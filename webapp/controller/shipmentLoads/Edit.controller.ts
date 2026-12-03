@@ -71,6 +71,7 @@ export default class Edit extends FormController {
         BranchCode: load.BranchCode as string,
         LoadDate: (load.LoadDate as string)?.slice(0, 10),
         TruckCode: load.TruckCode as string,
+        TrailerPlates: (load.TrailerPlates as string) ?? "",
         TruckDriverCode: load.TruckDriverCode as string,
         TruckDriverName: load.TruckDriverName as string,
         CarrierCardCode: load.CarrierCardCode as string,

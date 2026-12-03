@@ -72,6 +72,17 @@ export const ALLOCATION_ORIGINS: AllocationOrigin[] = [
     state: "Information",
     icon: "sap-icon://redo",
   },
+  {
+    // GAC-1233: saída pela liberação de TRANSBORDO. Linha só informativa, com quantidade ZERO: o contrato
+    // já foi baixado pela Compra na saída do fornecedor; o peso do romaneio vem no Motivo. Sem faixa de
+    // cor de propósito — não é ocorrência, é rastreio.
+    key: "TransshipmentExit",
+    legend: "Saída de transbordo",
+    text: "Transbordo",
+    highlight: "None",
+    state: "None",
+    icon: "sap-icon://shipping-status",
+  },
 ];
 
 const STANDARD = ALLOCATION_ORIGINS[0];
@@ -126,5 +137,30 @@ export function allocationOriginTooltip(
     return "Saída pela liberação de devolução: o contrato foi baixado de novo.";
   }
 
+  if (origin === "TransshipmentExit") {
+    return "Saída pela liberação de transbordo: o contrato já foi baixado pelo romaneio de compra.";
+  }
+
   return "";
+}
+
+/** GAC-1233: romaneio de compra que baixou o contrato pelo volume de uma saída de transbordo. */
+export interface OriginPurchase {
+  key: string;
+  code: string;
+}
+
+/**
+ * GAC-1233: o backend manda as compras de origem em dois textos paralelos, separados por vírgula
+ * (`OriginPurchaseKeys` e `OriginPurchaseCodes`, na mesma ordem); a coluna "Compra original" mostra um
+ * link por romaneio. Par sem chave ou sem código é descartado.
+ */
+export function parseOriginPurchases(keys?: string, codes?: string): OriginPurchase[] {
+  if (!keys || !codes) return [];
+
+  const codeList = codes.split(",");
+  return keys
+    .split(",")
+    .map((key, index) => ({ key: key.trim(), code: (codeList[index] ?? "").trim() }))
+    .filter((purchase) => purchase.key !== "" && purchase.code !== "");
 }

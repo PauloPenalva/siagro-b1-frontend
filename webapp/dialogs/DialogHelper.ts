@@ -10,7 +10,7 @@ import { ValueState } from "sap/ui/core/library";
 import Controller from "sap/ui/core/mvc/Controller";
 import Device from "sap/ui/Device";
 import Filter from "sap/ui/model/Filter";
-import FilterOperator from "sap/ui/model/FilterOperator";
+import { valueHelpSearchFilter } from "siagrob1/helpers/FilterHelpers";
 import Context from "sap/ui/model/odata/v4/Context";
 import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import formatter from "siagrob1/model/formatter";
@@ -37,17 +37,22 @@ const selectDialogCache = new Map<string, TableSelectDialog>();
  */
 const selectDialogFilters = new Map<string, Filter[]>();
 
+/** Campos numéricos que a busca de cada diálogo compara por `eq` (ver `valueHelpSearchFilter`); mesmo ciclo do mapa acima. */
+const selectDialogNumericFields = new Map<string, string[]>();
+
 async function getSelectDialog(
   oController: Controller,
   name: string,
   filters: string[],
-  defaultFilters: Filter[]
+  defaultFilters: Filter[],
+  numericFields: string[] = []
 ): Promise<TableSelectDialog> {
   const view = oController.getView();
   const key = `${view.getId()}_${name}`;
   const oCached = selectDialogCache.get(key);
 
   selectDialogFilters.set(key, defaultFilters);
+  selectDialogNumericFields.set(key, numericFields);
 
   // A view é destruída ao navegar (clearControlAggregation), levando junto os
   // seus dependents - por isso o cache precisa validar antes de reaproveitar.
@@ -64,14 +69,8 @@ async function getSelectDialog(
   // A busca não depende da abertura, então é ligada uma única vez.
   oDlg.attachSearch(ev => {
     const value = ev.getParameter("value");
-    const aFilters = filters.map(propertyName =>
-      new Filter(propertyName, FilterOperator.Contains, value)
-    );
-
-    const oFilters = new Filter({
-      filters: aFilters,
-      and: false,
-    });
+    // `contains` nos campos de texto; texto inteiro também por `eq` nos campos numéricos da abertura VIGENTE.
+    const oFilters = valueHelpSearchFilter(value, filters, selectDialogNumericFields.get(key) ?? []);
 
     // Lê o filtro VIGENTE, não o da criação do diálogo.
     const aCurrentDefaults = selectDialogFilters.get(key) ?? [];
@@ -156,9 +155,10 @@ export default {
     defaultFilters: Filter[] = [],
     elementPath?: string,
     staticFilter?: string,
-    includeInactive = false
+    includeInactive = false,
+    numericSearchFields: string[] = []
   ): Promise<Context | undefined> => {
-    const oDlg = await getSelectDialog(oController, name, filters, defaultFilters);
+    const oDlg = await getSelectDialog(oController, name, filters, defaultFilters, numericSearchFields);
     // o mesmo fragmento pode ter sido aberto em múltipla seleção nesta view
     oDlg.setMultiSelect(false);
 

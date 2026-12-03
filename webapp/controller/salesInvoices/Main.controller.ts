@@ -12,7 +12,10 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import Dialog from "sap/m/Dialog";
 import { Input$LiveChangeEvent } from "sap/m/Input";
 import Fragment from "sap/ui/core/Fragment";
-import { isEmittedNfeStatus, isManualTaxDocumentBlocked, canCancelNfe, canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome } from "siagrob1/helpers/NfeHelpers";
+import {
+  isEmittedNfeStatus, isIssuedBySiagroInSap, isLinkedToSapInvoice, isManualTaxDocumentBlocked, cancelsThroughSefaz,
+  canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome, salesInvoiceNfeStatusFilter,
+} from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { sendJson, odataValue } from "siagrob1/helpers/FetchHelpers";
@@ -74,6 +77,7 @@ export default class Main extends BaseController {
     // Status em múltipla seleção: abre com todos menos Cancelado (nenhum marcado = todos).
     this.createFilterModel({ InvoiceStatus: ["Pending", "Confirmed", "Returned"] });
     this.getView().setModel(new JSONModel([]), "branches");
+    this.initSapModeFlag();
 
     this.getRouter().getRoute("salesInvoices")
       .attachPatternMatched(() => {
@@ -82,10 +86,34 @@ export default class Main extends BaseController {
           this._branchesLoaded = true;
           void this.loadBranches();
         }
-        void this.refreshStandaloneFlag().then(() => this.refreshAnyBranchIssuesNfe());
+        // `modeReady`: o Cancelar escolhe o caminho (SEFAZ ou comum) só com o modo resolvido.
+        this.modeReady = this.refreshStandaloneFlag();
+        void this.modeReady.then(() => this.refreshAnyBranchIssuesNfe()).catch((): void => undefined);
+        void this.applySapModeVisibility();
         this.applyFilters();
       });
 	}
+
+  /**
+   * As colunas de vínculo com o SAP (Doc. SAP, Canc. SAP pendente) só fazem sentido em SAPB1.
+   * `ui>/sapMode` nasce `false` UMA vez (no init), o que evita a armadilha do `visible` com binding
+   * indefinido (valeria true e exibiria as colunas até a resposta chegar). O route matched só grava o valor
+   * resolvido, sem voltar a `false` antes: zerar a cada entrada fazia as colunas piscarem.
+   * O modelo `ui` é do Component: no onInit a view ainda não o herdou, daí o fallback.
+   */
+  private initSapModeFlag(): void {
+    const uiModel = (this.getView()?.getModel("ui") ?? this.getOwnerComponent()?.getModel("ui")) as JSONModel;
+    if (uiModel && uiModel.getProperty("/sapMode") === undefined) {
+      uiModel.setProperty("/sapMode", false);
+    }
+  }
+
+  private async applySapModeVisibility(): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+
+    const systemInfo = await this.getSystemInfo();
+    uiModel.setProperty("/sapMode", systemInfo?.erp === "SAPB1");
+  }
 
   /**
    * O Select de Filial da FilterBar carrega a lista UMA vez num JSONModel, em vez de bind direto
@@ -146,8 +174,11 @@ export default class Main extends BaseController {
       // formatar enum: estoura "Unsupported type: SIAGROB1.SalesInvoiceType" num diálogo, com a
       // lista sem filtrar nada. Cair no `else` seria pior ainda — `contains(InvoiceType,'Return')`
       // é recusado pelo backend.
-      if (filterKey == "InvoiceType" || filterKey == "NfeStatus"
-        || filterKey == "TaxDocumentKind") {
+      if (filterKey == "NfeStatus") {
+        // Situação da NF-e ou as duas da devolução acompanhada (nota pendente / informada): regra no helper.
+        const nfeFilter = salesInvoiceNfeStatusFilter(value);
+        if (nfeFilter) filters.push(nfeFilter);
+      } else if (filterKey == "InvoiceType" || filterKey == "TaxDocumentKind") {
         filters.push(`${filterKey} eq '${esc(value)}'`)
       } else if (filterKey == "DateFrom") {
         filters.push(`InvoiceDate ge ${value}`)
@@ -234,8 +265,21 @@ export default class Main extends BaseController {
 
     const ctx = table.getContextByIndex(selectedInvoice[0]) as Context;
 
-    // NF-e autorizada: o cancelamento vai pela SEFAZ, com justificativa.
-    if (canCancelNfe(ctx.getProperty("NfeStatus") as string, ctx.getProperty("InvoiceStatus") as string)) {
+    // Resolve o modo antes de escolher o caminho: em SAPB1 o Siagro não cancela NF-e na SEFAZ.
+    try {
+      await this.modeReady;
+    } catch {
+      MessageBox.error("Não foi possível identificar o modo de integração. Tente novamente.");
+      return;
+    }
+
+    // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
+    // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
+    if (cancelsThroughSefaz({
+      NfeStatus: ctx.getProperty("NfeStatus") as string,
+      InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
+      SapDraftEntry: ctx.getProperty("SapDraftEntry") as number,
+    }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
       const justification = await openNfeCancelDialog(this.getView());
       if (justification === null) {
         return;
@@ -289,12 +333,33 @@ export default class Main extends BaseController {
 
     const ctx = table.getContextByIndex(selectedInvoice[0]);
 
+    // Documento cujo esboço o Siagro criou no SAP: número, série e chave vêm da nota que o SAP emite.
+    if (isIssuedBySiagroInSap(ctx.getProperty("SapDraftEntry") as number)) {
+      MessageBox.information("Este documento é emitido pelo Siagro no SAP: número, série e chave vêm da nota fiscal do SAP.");
+      return;
+    }
+
+    // Vínculo antigo com a NF do SAP (nota vinculada sem esboço): o servidor também recusa, com o mesmo texto.
+    if (isLinkedToSapInvoice(ctx.getProperty("SapDocEntry") as number, ctx.getProperty("SapDraftEntry") as number)) {
+      MessageBox.information("Número, série e chave deste documento vêm da nota fiscal do SAP.");
+      return;
+    }
+
     // Na filial que emite NF-e pelo Siagro, número/série/chave do documento Normal vêm da emissão
     // (o servidor também recusa). A devolução própria (Devolver) também vem da emissão; as demais
     // devoluções seguem manuais: o cliente emite a NF-e dele e o número é digitado.
     // Fora do STANDALONE (SAPB1) a regra de tributação nem é consultada.
     const nfeStatus = ctx.getProperty("NfeStatus") as string;
     const invoiceType = ctx.getProperty("InvoiceType") as string;
+
+    // Devolução própria sem NF-e emitida (GAC-1226): a nota do cliente é informada no documento da devolução, com
+    // chave e data de emissão, e não por este diálogo.
+    if (ctx.getProperty("IsNfeReturn") === true && !isEmittedNfeStatus(nfeStatus)) {
+      MessageBox.information(
+        "A nota desta devolução é informada no próprio documento: abra a devolução e use \"Informar Nota Fiscal\".");
+      return;
+    }
+
     const standalone = (this.getModel("ui") as JSONModel).getProperty("/standalone") === true;
     const taxLocked = standalone && !isEmittedNfeStatus(nfeStatus)
       ? await this.refreshTaxLock(ctx.getProperty("BranchCode") as string)
@@ -436,6 +501,8 @@ export default class Main extends BaseController {
         MessageToast.show(successMessage);
         this.refreshData();
       })
+      // O erro já aparece pela mensageria global do OData; o catch só evita a rejeição não tratada.
+      .catch((): void => undefined)
       .finally(() => this.setBusy(false));
   }
 

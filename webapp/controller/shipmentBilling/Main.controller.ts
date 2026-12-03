@@ -26,6 +26,7 @@ export default class Main extends BaseController {
       validateForm: (formId) => this.validateForm(formId),
       registerTableLayouts: (root) => this.registerTableLayouts(root),
       isTaxCalculationActive: (branchCode) => this.isTaxCalculationActive(branchCode),
+      isNfeIssuanceActive: (branchCode) => this.isNfeIssuanceActive(branchCode),
       onBilled: () => this.refreshData(),
       onClosed: () => (this.byId("shipmentBillingTable") as Table).clearSelection(),
     });

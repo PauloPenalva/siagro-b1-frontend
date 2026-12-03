@@ -1,3 +1,4 @@
+import { normalizeTrailerPlates } from "siagrob1/helpers/PlateHelpers";
 import MessageBox from "sap/m/MessageBox";
 import MessageToast from "sap/m/MessageToast";
 import JSONModel from "sap/ui/model/json/JSONModel";
@@ -38,6 +39,8 @@ export type LoadForm = {
   BranchCode?: string,
   LoadDate?: string,
   TruckCode?: string,
+  /** Placas do reboque (GAC-1226): até 60 caracteres, separadas por "/". */
+  TrailerPlates?: string,
   TruckDriverCode?: string,
   TruckDriverName?: string,
   CarrierCardCode?: string,
@@ -118,6 +121,12 @@ export abstract class FormController extends BaseController {
     }
   }
 
+  /** Placas do reboque: normaliza ao sair do campo (maiúsculas, sem espaço, "/" como separador). */
+  onTrailerPlatesChange(): void {
+    const model = this.formModel();
+    model.setProperty("/TrailerPlates", normalizeTrailerPlates(model.getProperty("/TrailerPlates") as string));
+  }
+
   protected formModel(): JSONModel {
     return this.getModel("form") as JSONModel;
   }
@@ -162,6 +171,7 @@ export abstract class FormController extends BaseController {
       action.setParameter("BranchCode", form.BranchCode);
       action.setParameter("LoadDate", form.LoadDate);
       action.setParameter("TruckCode", form.TruckCode);
+      action.setParameter("TrailerPlates", normalizeTrailerPlates(form.TrailerPlates));
       action.setParameter("TruckDriverCode", form.TruckDriverCode ?? "");
       action.setParameter("TruckDriverName", form.TruckDriverName ?? "");
       action.setParameter("CarrierCardCode", form.CarrierCardCode ?? "");

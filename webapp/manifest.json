@@ -1074,6 +1074,11 @@
           "target": "emailSettings"
         },
         {
+          "pattern": "sap-integration-settings",
+          "name": "sapIntegrationSettings",
+          "target": "sapIntegrationSettings"
+        },
+        {
           "pattern": "usages",
           "name": "usages",
           "target": "usages"
@@ -1423,6 +1428,11 @@
           "pattern": "sales-returns/report",
           "name": "salesReturnsReport",
           "target": "salesReturnsReport"
+        },
+        {
+          "pattern": "sales-returns/pending-tax-document-report",
+          "name": "salesReturnsPendingTaxDocumentReport",
+          "target": "salesReturnsPendingTaxDocumentReport"
         },
         {
           "pattern": "shipment-loads/report",
@@ -2870,6 +2880,12 @@
           "name": "siagrob1.view.emailSettings.Main",
           "clearControlAggregation": true
         },
+        "sapIntegrationSettings": {
+          "id": "sapIntegrationSettings",
+          "level": 1,
+          "name": "siagrob1.view.sapIntegrationSettings.Main",
+          "clearControlAggregation": true
+        },
         "usages": {
 					"id": "usages",
           "level": 1,
@@ -3300,6 +3316,12 @@
           "id": "salesReturnsReport",
           "level": 1,
           "name": "siagrob1.view.reports.salesReturns.Main",
+          "clearControlAggregation": true
+        },
+        "salesReturnsPendingTaxDocumentReport": {
+          "id": "salesReturnsPendingTaxDocumentReport",
+          "level": 1,
+          "name": "siagrob1.view.reports.salesReturnsPendingTaxDocument.Main",
           "clearControlAggregation": true
         },
         "shipmentLoadsReport": {

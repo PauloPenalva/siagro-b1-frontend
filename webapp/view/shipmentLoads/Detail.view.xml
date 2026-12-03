@@ -36,6 +36,17 @@
 						type="Emphasized"
 						press=".onBill"
 						visible="{= ${path: 'LoadType', targetType: 'any'} === 'Normal' &amp;&amp; (${path: 'Status', targetType: 'any'} === 'Open' || ${path: 'Status', targetType: 'any'} === 'PartiallyInvoiced') &amp;&amp; +${path: 'AvailableQuantity', targetType: 'any'} > 0 }"/>
+					<!-- GAC-1226: só em SAPB1 (flag iniciada false no controller); mesma condição do Faturar. -->
+					<Button
+						text="Vincular NF do SAP"
+						press=".onLinkSapInvoice"
+						visible="{= ${ui>/sapInvoiceLinkVisible} === true &amp;&amp; ${path: 'LoadType', targetType: 'any'} === 'Normal' &amp;&amp; (${path: 'Status', targetType: 'any'} === 'Open' || ${path: 'Status', targetType: 'any'} === 'PartiallyInvoiced') &amp;&amp; +${path: 'AvailableQuantity', targetType: 'any'} > 0 }"/>
+					<!-- GAC-1226: desfaz o vínculo; só SAPB1 e carga já faturada. -->
+					<Button
+						text="Desvincular NFs do SAP"
+						type="Transparent"
+						press=".onUnlinkSapInvoices"
+						visible="{ parts: [ { path: 'Status', targetType: 'any' }, { path: 'ui>/sapInvoiceLinkVisible', targetType: 'any' } ], formatter: '.canUnlinkSapInvoices' }"/>
 					<Button
 						text="Recalcular Saldo"
 						type="Transparent"
@@ -112,6 +123,13 @@
 						],
 						formatter: '.formatter.formatDischargedAgainstLoaded'
 					}"/>
+				<!-- GAC-1226: peso da carga menos o das NFs vinculadas; negativo quando a NF é maior. -->
+				<ObjectStatus
+					class="sapUiMediumMarginBegin"
+					title="Divergência de NF"
+					state="Warning"
+					visible="{= Math.abs(+${path: 'InvoiceDivergenceQuantity', targetType: 'any'}) > 0 }"
+					text="{ path: 'InvoiceDivergenceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } } {UnitOfMeasureCode}"/>
 			</HBox>
 		</uxap:headerContent>
 		<uxap:sections>
@@ -144,6 +162,9 @@
 											</f:FormElement>
 											<f:FormElement label="Veículo">
 												<f:fields><Text text="{TruckCode}"/></f:fields>
+											</f:FormElement>
+											<f:FormElement label="Placas do reboque" visible="{= !!${path: 'TrailerPlates', targetType: 'any'} }">
+												<f:fields><Text text="{TrailerPlates}"/></f:fields>
 											</f:FormElement>
 											<f:FormElement label="Motorista">
 												<f:fields><Text text="({TruckDriverCode}) {TruckDriverName}"/></f:fields>
@@ -403,7 +424,7 @@
 								selectionMode="None"
 								class="sapUiSizeCondensed"
 								visibleRowCount="6"
-								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true } }">
+								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason' } }">
 								<t:columns>
 									<t:Column label="Número" width="9rem">
 										<t:template><Text text="{InvoiceNumber}" wrapping="false"/></t:template>
@@ -420,6 +441,9 @@
 											<Text wrapping="false" text="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.formatSalesInvoiceType' }"/>
 										</t:template>
 									</t:Column>
+									<t:Column label="Doc. SAP" hAlign="Center" width="7rem" visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true }">
+										<t:template><Text text="{path: 'SapDocNum', targetType: 'any'}" wrapping="false"/></t:template>
+									</t:Column>
 									<t:Column label="Status" hAlign="Center" width="14rem">
 										<t:template>
 											<!-- GAC-1171 (rateio): nota Confirmada com parte devolvida pela Recusa. -->
@@ -433,6 +457,14 @@
 													state="Warning"
 													text="Dev. parcial"
 													visible="{ parts: [ { path: 'InvoiceStatus', targetType: 'any' }, { path: 'ReturnedQuantity', targetType: 'any' } ], formatter: '.formatter.isPartiallyReturned' }"/>
+												<!-- GAC-1226: o SAP cancelou a NF vinculada; o cancelamento aqui é do usuário.
+												     targetType any: o Boolean OData chegaria como texto localizado, sempre truthy. -->
+												<ObjectStatus
+													class="sapUiTinyMarginBegin"
+													state="Error"
+													text="Pendência SAP"
+													tooltip="{SapCancelPendingReason}"
+													visible="{= ${path: 'ui>/sapMode', targetType: 'any'} === true &amp;&amp; ${path: 'SapCancelPending', targetType: 'any'} === true }"/>
 											</HBox>
 										</t:template>
 									</t:Column>
@@ -549,6 +581,71 @@
 							</t:Table>
 						</uxap:blocks>
 					</uxap:ObjectPageSubSection>
+					<!-- GAC-1226: divergências dos vínculos de NF do SAP. Sem navegação própria no servidor
+					     (Invoices tem método dedicado, InvoiceDivergences não): o controller liga as linhas ao
+					     conjunto SalesInvoiceDivergences filtrando pela chave da carga. -->
+					<uxap:ObjectPageSubSection title="Divergências"
+						visible="{= ${path: 'ui>/sapInvoiceLinkVisible', targetType: 'any'} === true }">
+						<uxap:blocks>
+							<t:Table
+								id="loadDivergencesTable"
+								selectionMode="None"
+								class="sapUiSizeCondensed"
+								visibleRowCount="4"
+								noData="Nenhuma divergência registrada.">
+								<t:columns>
+									<t:Column id="divergenceColumnDocument" label="Documento" width="9rem">
+										<t:template><Text text="{SalesInvoice/InvoiceNumber}" wrapping="false"/></t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnTaxDocument" label="NF" width="7rem">
+										<t:template><Text text="{SalesInvoice/TaxDocumentNumber}" wrapping="false"/></t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnType" label="Tipo" width="16rem">
+										<t:template>
+											<Text wrapping="false" text="{ path: 'LinkType', targetType: 'any', formatter: '.linkTypeText' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnEffectiveQuantity" label="Efetivo (kg)" hAlign="End" width="10rem">
+										<t:template>
+											<ObjectNumber textAlign="End" number="{ path: 'EffectiveQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnInvoiceQuantity" label="NF (kg)" hAlign="End" width="10rem">
+										<t:template>
+											<ObjectNumber textAlign="End" number="{ path: 'InvoiceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnQuantityDifference" label="Diferença (kg)" hAlign="End" width="10rem">
+										<t:template>
+											<ObjectNumber textAlign="End" number="{ path: 'QuantityDifference', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnEffectiveValue" label="Valor efetivo" hAlign="End" width="10rem">
+										<t:template>
+											<Text textAlign="End" wrapping="false" text="{ path: 'EffectiveValue', targetType: 'any', formatter: '.formatMoney' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnInvoiceValue" label="Valor da NF" hAlign="End" width="10rem">
+										<t:template>
+											<Text textAlign="End" wrapping="false" text="{ path: 'InvoiceValue', targetType: 'any', formatter: '.formatMoney' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnValueDifference" label="Diferença (R$)" hAlign="End" width="10rem">
+										<t:template>
+											<Text textAlign="End" wrapping="false" text="{ path: 'ValueDifference', targetType: 'any', formatter: '.formatMoney' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column id="divergenceColumnStatus" label="Situação" hAlign="Center" width="8rem">
+										<t:template>
+											<ObjectStatus
+												state="{= ${path: 'Status', targetType: 'any'} === 'Open' ? 'Warning' : 'None' }"
+												text="{ path: 'Status', targetType: 'any', formatter: '.divergenceStatusText' }"/>
+										</t:template>
+									</t:Column>
+								</t:columns>
+							</t:Table>
+						</uxap:blocks>
+					</uxap:ObjectPageSubSection>
 				</uxap:subSections>
 			</uxap:ObjectPageSection>
 
@@ -656,6 +753,66 @@
 									</t:Column>
 									<t:Column label="Observações" width="30rem">
 										<t:template><Text text="{Comments}" wrapping="false"/></t:template>
+									</t:Column>
+								</t:columns>
+							</t:Table>
+						</uxap:blocks>
+					</uxap:ObjectPageSubSection>
+					<!-- Documentos de devolução da carga e a situação da nota de cada um (GAC-1226). Ligada no
+					     controller (bindRefusalSalesReturns): o filtro depende da chave da carga. -->
+					<uxap:ObjectPageSubSection title="Documentos de devolução" titleUppercase="false">
+						<uxap:blocks>
+							<t:Table
+								id="loadRefusalSalesReturnsTable"
+								selectionMode="None"
+								class="sapUiSizeCondensed"
+								visibleRowCount="5">
+								<t:columns>
+									<t:Column label="Devolução" width="10rem">
+										<t:template>
+											<Link text="{InvoiceNumber}" press=".onOpenRefusalSalesReturn"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Data" width="8rem">
+										<t:template>
+											<Text wrapping="false" text="{ path: 'InvoiceDate', targetType: 'any', formatter: '.formatter.formatDate' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Cliente" width="22rem">
+										<t:template><Text text="{CardCode} - {CardName}" wrapping="false"/></t:template>
+									</t:Column>
+									<t:Column label="Status" hAlign="Center" width="9rem">
+										<t:template>
+											<ObjectStatus
+												inverted="true"
+												state="{ path: 'InvoiceStatus', targetType: 'any', formatter: '.formatter.stateSalesInvoiceStatus' }"
+												text="{ path: 'InvoiceStatus', targetType: 'any', formatter: '.formatter.formatSalesInvoiceStatus' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Situação da nota" hAlign="Center" width="16rem">
+										<t:template>
+											<!-- Devolução sem acompanhamento da nota cai na situação da NF-e, como na lista. -->
+											<ObjectStatus
+												text="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
+													{ path: 'IsNfeReturn', targetType: 'any' },
+													{ path: 'InvoiceStatus', targetType: 'any' },
+													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' },
+													{ path: 'ui>/sapMode', targetType: 'any' }
+												], formatter: '.formatter.formatSalesInvoiceNfeStatus' }"
+												state="{ parts: [
+													{ path: 'NfeStatus', targetType: 'any' },
+													{ path: 'IsNfeReturn', targetType: 'any' },
+													{ path: 'InvoiceStatus', targetType: 'any' },
+													{ path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
+												], formatter: '.formatter.stateSalesInvoiceNfeStatus' }"/>
+										</t:template>
+									</t:Column>
+									<t:Column label="Nota / Série" width="10rem">
+										<t:template><Text text="{ parts: [
+											{ path: 'TaxDocumentNumber', targetType: 'any' },
+											{ path: 'TaxDocumentSeries', targetType: 'any' }
+										], formatter: '.formatter.formatTaxDocumentNumberSeries' }" wrapping="false"/></t:template>
 									</t:Column>
 								</t:columns>
 							</t:Table>

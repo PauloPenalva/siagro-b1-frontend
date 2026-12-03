@@ -296,7 +296,7 @@
 					</uxap:ObjectPageSubSection>
 				</uxap:subSections>
 			</uxap:ObjectPageSection>
-      <uxap:ObjectPageSection titleUppercase="false" title="Complemento Fiscal" visible="{= ${ui>/standalone} === true }">
+      <uxap:ObjectPageSection titleUppercase="false" title="Complemento Fiscal">
         <uxap:subSections>
           <uxap:ObjectPageSubSection titleUppercase="false">
             <core:Fragment fragmentName="siagrob1.view.salesContracts.fragments.SalesContractFiscalComplement" type="XML" />

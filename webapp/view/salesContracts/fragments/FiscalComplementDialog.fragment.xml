@@ -31,20 +31,30 @@
               <f:FormElement label="Condição de pagamento">
                 <f:fields>
                   <Input
+                    visible="{= ${ui>/sapMode} !== true }"
                     value="{fiscalComplementDialog>/PaymentConditionCode}"
                     description="{fiscalComplementDialog>/PaymentConditionName}"
                     showValueHelp="true"
                     valueHelpOnly="true"
                     valueHelpRequest=".openFiscalComplementPaymentConditionValueHelp" />
-                  <Button text="Limpar" press=".onClearFiscalComplementPaymentCondition" />
+                  <Button text="Limpar" visible="{= ${ui>/sapMode} !== true }" press=".onClearFiscalComplementPaymentCondition" />
+                  <!-- SAPB1: a condição vem do SAP (function PaymentConditionOptions), num JSONModel carregado antes de abrir. -->
+                  <Select
+                    visible="{= ${ui>/sapMode} === true }"
+                    width="100%"
+                    forceSelection="false"
+                    selectedKey="{fiscalComplementDialog>/PaymentConditionKey}"
+                    items="{paymentConditionOptions>/}">
+                    <core:Item key="{paymentConditionOptions>Key}" text="{paymentConditionOptions>Name}" />
+                  </Select>
                 </f:fields>
               </f:FormElement>
-              <f:FormElement label="Pedido do cliente">
+              <f:FormElement label="Pedido do cliente" visible="{= ${ui>/sapMode} !== true }">
                 <f:fields>
                   <Input value="{fiscalComplementDialog>/CustomerOrderNumber}" maxLength="15" />
                 </f:fields>
               </f:FormElement>
-              <f:FormElement label="Item do pedido">
+              <f:FormElement label="Item do pedido" visible="{= ${ui>/sapMode} !== true }">
                 <f:fields>
                   <Input value="{fiscalComplementDialog>/CustomerOrderItem}" maxLength="6" />
                 </f:fields>

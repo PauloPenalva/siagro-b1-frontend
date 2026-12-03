@@ -562,6 +562,43 @@
               icon="sap-icon://synchronize"
               visible="{= ${ui>/otherPurchaseDoc} === true &amp;&amp; ${ui>/editable} === true &amp;&amp; ${ui>/withholdingsRecalculable} === true }"
               press=".onRecalculateWithholdings" />
+
+          <!-- Contra-nota emitida pelo SAP (GAC-1226, só SAPB1): retenção escolhida antes de emitir, e o que o SAP reteve
+               depois. As ligações a SapWithholdingCodes e SapWithheldAmount estão aqui de propósito: lidas só no controller
+               virariam late property (404). Regras em nfeHelpers (sapWithholdingText, sapNetPayable). -->
+          <Label text="Retenção (SAP)" visible="{= ${ui>/sapCounterNote} === true }" />
+          <!-- Combo e "Sem retenção" empilhados num VBox: lado a lado na mesma linha os dois ficavam cortados. -->
+          <VBox width="100%" visible="{= ${ui>/sapCounterNote} === true &amp;&amp; ${ui>/sapWithholding/editable} === true }">
+            <MultiComboBox
+                enabled="{= ${ui>/sapWithholding/none} !== true }"
+                width="100%"
+                items="{ui>/sapWithholding/options}"
+                selectedKeys="{ui>/sapWithholding/selected}"
+                selectionFinish=".onSapWithholdingChange">
+              <core:Item key="{ui>Code}" text="{ui>Label}" />
+            </MultiComboBox>
+            <CheckBox
+                text="Sem retenção"
+                selected="{ui>/sapWithholding/none}"
+                select=".onSapWithholdingChange" />
+            <layoutData><l:GridData span="XL8 L8 M8 S12" /></layoutData>
+          </VBox>
+          <Text
+              visible="{= ${ui>/sapCounterNote} === true &amp;&amp; ${ui>/sapWithholding/editable} !== true }"
+              text="{ path: 'SapWithholdingCodes', targetType: 'any', formatter: 'nfeHelpers.sapWithholdingText' }" />
+
+          <Label text="Retido no SAP" visible="{= ${ui>/sapCounterNote} === true &amp;&amp; !!${path: 'SapDocEntry', targetType: 'any'} }" />
+          <Text
+              visible="{= ${ui>/sapCounterNote} === true &amp;&amp; !!${path: 'SapDocEntry', targetType: 'any'} }"
+              text="{ path: 'SapWithheldAmount', targetType: 'any', formatter: 'nfeHelpers.sapMoneyText' }" />
+
+          <Label text="Líquido a pagar" visible="{= ${ui>/sapCounterNote} === true &amp;&amp; !!${path: 'SapDocEntry', targetType: 'any'} }" />
+          <Text
+              visible="{= ${ui>/sapCounterNote} === true &amp;&amp; !!${path: 'SapDocEntry', targetType: 'any'} }"
+              text="{
+                parts: [ { path: 'TotalDocumentValue', targetType: 'any' }, { path: 'SapWithheldAmount', targetType: 'any' } ],
+                formatter: 'nfeHelpers.sapNetPayableText'
+              }" />
         </f:content>
     </f:SimpleForm>
 </core:FragmentDefinition>

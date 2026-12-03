@@ -1,8 +1,12 @@
 import MarketModuleService from "siagrob1/services/MarketModuleService";
 
+// O stub troca o fetch global: devolve o original depois de cada teste, senão quem roda depois herda o stub.
+const originalFetch = globalThis.fetch;
+
 QUnit.module("MarketModuleService - sonda do módulo", {
   afterEach: function () {
     MarketModuleService.resetForTests();
+    globalThis.fetch = originalFetch;
   },
 });
 

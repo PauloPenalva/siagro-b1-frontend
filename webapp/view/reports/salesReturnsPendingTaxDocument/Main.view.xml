@@ -1,0 +1,71 @@
+<mvc:View
+	controllerName="siagrob1.controller.reports.salesReturnsPendingTaxDocument.Main"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	xmlns:l="sap.ui.layout">
+	<!-- Devoluções com nota pendente (GAC-1226, spec 2026-11-30 §6.7): mesmo formulário de Devoluções de Venda;
+	     PDF pelo Reports e Excel montado no navegador a partir das mesmas linhas. -->
+	<Page title="Devoluções com nota pendente" busyIndicatorDelay="0" busy="{ui>/busy}">
+		<f:SimpleForm
+			id="salesReturnsPendingTaxDocumentReportForm"
+			editable="true"
+			layout="ResponsiveGridLayout"
+			labelSpanXL="4"
+			labelSpanL="4"
+			labelSpanM="4"
+			labelSpanS="12"
+			adjustLabelSpan="false"
+			emptySpanXL="0"
+			emptySpanL="0"
+			emptySpanM="0"
+			emptySpanS="0"
+			columnsXL="2"
+			columnsL="2"
+			columnsM="2"
+			singleContainerFullSize="false"
+			busyIndicatorDelay="0">
+			<f:content>
+				<core:Title text="Período da devolução" emphasized="true"/>
+				<Label text="Devolução de" required="true"/>
+				<DatePicker value="{params>/DateFrom}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy" required="true"/>
+				<Label text="Devolução até" required="true"/>
+				<DatePicker value="{params>/DateTo}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy" required="true"/>
+				<Label text="Incluir já resolvidas"/>
+				<CheckBox selected="{params>/IncludeResolved}" text="Mostra também as notas já emitidas ou informadas"/>
+				<core:Title text="Filtros" emphasized="true"/>
+				<Label text="Filial"/>
+				<Input showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".openBranchsValueHelp"
+					value="{params>/BranchCode}">
+					<layoutData><l:GridData span="XL3 L3 M3 S12"/></layoutData>
+					<customData>
+						<core:CustomData key="descriptionProperty" value="BranchName:ShortName"/>
+					</customData>
+				</Input>
+				<Input value="{params>/BranchName}" editable="false">
+					<layoutData><l:GridData span="XL5 L5 M5 S12"/></layoutData>
+				</Input>
+				<Label text="Cliente"/>
+				<Input showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".openCostumersValueHelp"
+					value="{params>/CardCode}">
+					<layoutData><l:GridData span="XL3 L3 M3 S12"/></layoutData>
+					<customData>
+						<core:CustomData key="descriptionProperty" value="CardName"/>
+					</customData>
+				</Input>
+				<Input value="{params>/CardName}" editable="false">
+					<layoutData><l:GridData span="XL5 L5 M5 S12"/></layoutData>
+				</Input>
+			</f:content>
+		</f:SimpleForm>
+		<footer>
+			<OverflowToolbar>
+				<ToolbarSpacer/>
+				<Button text="Excel" icon="sap-icon://excel-attachment" press=".onExportExcel"/>
+				<Button text="PDF" type="Emphasized" icon="sap-icon://pdf-attachment" press=".onPrintReport"/>
+			</OverflowToolbar>
+		</footer>
+	</Page>
+</mvc:View>
