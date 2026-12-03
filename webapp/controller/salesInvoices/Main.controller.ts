@@ -34,8 +34,8 @@ const TOTAL_FORMAT = NumberFormat.getFloatInstance({
   decimals: 2, decimalSeparator: ",", groupingEnabled: true, groupingSeparator: ".",
 });
 
-/** Filtros que só existem na nota do Siagro: filtram pela navegação e tiram o legado do resultado. */
-const SIAGRO_ONLY_FILTERS = ["InvoiceType", "TaxDocumentKind", "TruckCode", "WithoutTaxDocument"];
+/** Filtros de texto que só existem na nota do Siagro (os de enum e o checkbox têm ramo próprio): filtram pela navegação e tiram o legado do resultado. */
+const SIAGRO_ONLY_FILTERS = ["TruckCode"];
 
 /** Um romaneio do documento que ainda pode ser devolvido — linha da grade do retorno. */
 interface ReturnableShipment {
