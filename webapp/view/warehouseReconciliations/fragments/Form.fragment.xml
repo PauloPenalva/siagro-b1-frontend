@@ -64,7 +64,7 @@
                 required="true"
                 selectedKey="{BranchCode}"
                 items="{ path: '/Branchs', sorter: { path: 'Code' } }">
-                <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}"/>
+                <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}" enabled="{= ${path: 'Inactive', targetType: 'any'} !== true }"/>
               </Select>
             </f:fields>
           </f:FormElement>

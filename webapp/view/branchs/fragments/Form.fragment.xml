@@ -89,6 +89,9 @@
             <core:ListItem key="Cumulative" text="Cumulativo (Lucro Presumido)" />
             <core:ListItem key="NonCumulative" text="Não cumulativo (Lucro Real)" />
           </Select>
+          <!-- Filial só histórica: some das escolhas de documento, segue nos filtros de consulta. -->
+          <Label text="Inativa" />
+          <CheckBox selected="{Inactive}" />
           <!-- Nos dois modos (GAC-1226): em SAPB1, ligada, o faturamento da carga cria a nota no SAP. -->
           <Label text="Emite NF-e pelo Siagro ?" />
           <CheckBox selected="{IssuesNfe}" />

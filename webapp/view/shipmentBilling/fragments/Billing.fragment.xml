@@ -39,7 +39,7 @@
           selectedKey="{billing>/BranchCode}"
           items="{billingBranches>/}"
           >
-          <core:ListItem key="{billingBranches>Code}" text="{billingBranches>ShortName}" additionalText="{billingBranches>Code}"/>
+          <core:ListItem key="{billingBranches>Code}" text="{billingBranches>ShortName}" additionalText="{billingBranches>Code}" enabled="{= !${billingBranches>Inactive} }"/>
         </Select>
         <Label text="Emissao" />
         <DatePicker

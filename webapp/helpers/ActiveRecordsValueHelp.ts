@@ -12,7 +12,9 @@ const ACTIVE_ONLY_DIALOGS = new Set([
 	"SuppliersSelectDialog",
 	"CostumersSelectDialog",
 	"WarehousesSelectDialog",
-	"ItemsSelectDialog"
+	"ItemsSelectDialog",
+	// Filial inativa (só histórica): fora das escolhas de documento, visível nos filtros de consulta.
+	"BranchsSelectDialog"
 ]);
 
 export const ACTIVE_RECORDS_FILTER = "Inactive eq false";

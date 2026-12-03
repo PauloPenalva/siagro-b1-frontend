@@ -70,7 +70,7 @@
 								forceSelection="false"
 								selectedKey="{form>/BranchCode}"
 								items="{ path: 'branches>/', templateShareable: false }">
-								<core:Item key="{branches>Code}" text="{branches>ShortName}"/>
+								<core:Item key="{branches>Code}" text="{branches>ShortName}" enabled="{= !${branches>Inactive} }"/>
 							</Select>
 						</f:fields>
 					</f:FormElement>

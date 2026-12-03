@@ -70,7 +70,7 @@
             change=".onBranchChange"
             items="{ path: '/Branchs', sorter: { path: 'Code' } }"
             width="100%">
-            <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}" />
+            <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}"  enabled="{= ${path: 'Inactive', targetType: 'any'} !== true }"/>
           </Select>
 
           <!-- O tipo define a natureza do documento e as regras que o acompanham; mudá-lo depois

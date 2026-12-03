@@ -72,6 +72,13 @@
               }" />
 						</t:template>
 					</t:Column>
+					<t:Column label="Situação" width="8rem" sortProperty="Inactive">
+						<t:template>
+							<ObjectStatus
+								text="{= ${path: 'Inactive', targetType: 'any'} === true ? 'Inativa' : 'Ativa' }"
+								state="{= ${path: 'Inactive', targetType: 'any'} === true ? 'Warning' : 'Success' }" />
+						</t:template>
+					</t:Column>
 				</t:columns>
 
 			</t:Table>

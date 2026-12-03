@@ -12,6 +12,12 @@ QUnit.test("parceiro, armazém e produto abrem só com os ativos num documento",
 	}
 });
 
+QUnit.test("filial inativa (só histórica) fica fora da escolha num documento e visível no filtro", function (assert) {
+	assert.strictEqual(isActiveOnlyDialog("BranchsSelectDialog"), true);
+	assert.strictEqual(activeRecordsStaticFilter("BranchsSelectDialog", undefined, false), ACTIVE_RECORDS_FILTER);
+	assert.strictEqual(activeRecordsStaticFilter("BranchsSelectDialog", undefined, true), undefined);
+});
+
 QUnit.test("o filtro estático do chamador é preservado e combinado", function (assert) {
 	assert.strictEqual(
 		activeRecordsStaticFilter("SuppliersSelectDialog", "CardType eq 'S' or CardType eq 'C'", false),

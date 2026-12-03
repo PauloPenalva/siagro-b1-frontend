@@ -67,7 +67,7 @@
                 }
               }"
               >
-              <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}"/>
+              <core:ListItem key="{Code}" text="{ShortName}" additionalText="{Code}" enabled="{= ${path: 'Inactive', targetType: 'any'} !== true }"/>
             </Select>
             <Label text="Data" />
             <!-- GAC-18: com formatter a ligação é só de leitura e a data digitada nunca era gravada. -->

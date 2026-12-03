@@ -24,6 +24,7 @@
                 id="requiredBranchTable"
                 items="{
                     path: '/Branchs',
+                    filters: [{ path: 'Inactive', operator: 'EQ', value1: false }],
                     sorter: {
                         path: 'Code',
                         descending: false
