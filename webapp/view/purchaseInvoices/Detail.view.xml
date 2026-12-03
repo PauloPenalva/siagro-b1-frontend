@@ -44,7 +44,8 @@
         <ObjectAttribute class="sapUiMediumMarginEnd" title="Número da NF-e" text="{TaxDocumentNumber}"/>
         <ObjectAttribute title="Série" text="{TaxDocumentSeries}"/>
         <!-- SAPB1 (GAC-1226): a nota de entrada lançada no SAP pelo Confirmar. Regra em sapPurchaseNoteText
-             (PurchaseInvoiceNfeHelpers); no STANDALONE fica vazio. Estas partes também põem SapDocEntry e SapDocNum
+             (PurchaseInvoiceNfeHelpers): o terceiro lançado pelo Confirmar e a contra-nota emitida pelo SAP; no
+             STANDALONE fica vazio. Estas partes também põem SapDocEntry e SapDocNum
              no $select: o controller os lê depois de confirmar e antes de estornar. -->
         <ObjectStatus class="sapUiMediumMarginBegin" state="Information"
           text="{ parts: [
@@ -54,6 +55,7 @@
             { path: 'TaxDocumentKind', targetType: 'any' },
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ProducerInvoiceKey', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.sapNoteText' }"
           visible="{ parts: [
@@ -63,6 +65,7 @@
             { path: 'TaxDocumentKind', targetType: 'any' },
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
+            { path: 'ProducerInvoiceKey', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.isSapNoteVisible' }" />
       </HBox>
@@ -72,6 +75,8 @@
       <uxap:ObjectPageSection titleUppercase="false" title="Dados do Documento">
         <uxap:subSections>
           <uxap:ObjectPageSubSection title=" " titleUppercase="false">
+            <!-- Um bloco só: com várias faixas como irmãs do formulário, o ObjectPageSubSection distribui cada uma numa coluna e desalinha o formulário. -->
+            <VBox width="100%">
             <!-- Aviso de ICMS do CT-e aqui (e não no cabeçalho): continua visível com o cabeçalho recolhido. -->
             <MessageStrip
               text="{ui>/cteIcmsWarning}"
@@ -97,7 +102,29 @@
             <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
               text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
               visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />
+            <!-- Contra-nota emitida pelo SAP (GAC-1226): situação da NF-e. Regra em counterNoteNfeBanner; as partes também
+                 ligam ProducerInvoiceKey e NfeStatusReason (sem isso viram late property, 404). -->
+            <MessageStrip showIcon="true" class="sapUiTinyMarginBottom"
+              type="{ parts: [
+                { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
+                { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
+                { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
+                { path: 'ui>/sapMode', targetType: 'any' }
+              ], formatter: '.counterBannerType' }"
+              text="{ parts: [
+                { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
+                { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
+                { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
+                { path: 'ui>/sapMode', targetType: 'any' }
+              ], formatter: '.counterBannerText' }"
+              visible="{ parts: [
+                { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
+                { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
+                { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
+                { path: 'ui>/sapMode', targetType: 'any' }
+              ], formatter: '.isCounterBannerVisible' }" />
             <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.Form" type="XML" />
+            </VBox>
           </uxap:ObjectPageSubSection>
         </uxap:subSections>
       </uxap:ObjectPageSection>
@@ -190,10 +217,10 @@
                 e o botão apareceria antes de o documento carregar. -->
         <Button text="Emitir NF-e" type="Emphasized" icon="sap-icon://paper-plane" visible="{ui>/canIssueNfe}" press=".onIssueNfe" />
         <Button text="Consultar situação" icon="sap-icon://synchronize"
-                visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' }"
+                visible="{= ${ui>/sapCounterNote} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === 'Processing' || ${path: 'NfeStatus', targetType: 'any'} === 'Authorized') }"
                 press=".onConsultNfe" />
         <Button text="Carta de Correção" icon="sap-icon://edit-outside" press=".onNfeCorrection"
-                visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'IssuerType', targetType: 'any'} === 'Own' }" />
+                visible="{= ${ui>/sapCounterNote} !== true &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'IssuerType', targetType: 'any'} === 'Own' }" />
         <Button text="Concluir confirmação"
                 visible="{= ${path: 'NfeStatus', targetType: 'any'} === 'Authorized' &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' }"
                 press=".onCompleteNfeConfirmation" />
@@ -228,27 +255,32 @@
                   { path: 'ui>/purchaseSapLastError' },
                   { path: 'ui>/sapMode', targetType: 'any' }
                 ], formatter: '.isSapRefreshVisible' }" />
+        <!-- Contra-nota do SAP (GAC-1226): mesma rota de "Atualizar situação"; adota o rascunho ou a nota que ficou no SAP. -->
+        <Button text="Atualizar situação" icon="sap-icon://synchronize" press=".onRefreshSapStatus"
+                visible="{= ${ui>/sapCounterRefresh} === true }" />
+        <Button text="Cancelar NF-e" icon="sap-icon://decline" press=".onCancelInvoice"
+                visible="{= ${ui>/canCancelSapNfe} === true }" />
         <Button text="Reconciliar romaneios" icon="sap-icon://accept" visible="{storageReturn>/canReconcile}" press=".onOpenReconcileDialog" />
         <Button text="Gerar contra-nota" icon="sap-icon://create-form" visible="{ui>/canCreateCounterNote}" press=".onCreateCounterNote" />
         <Button text="Devolver" icon="sap-icon://undo" visible="{ui>/canReturn}" press=".onNfeReturn" />
         <Button
           text="Editar"
           icon="sap-icon://edit"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${ui>/sapCounterLocked} !== true }"
           press=".onEdit" />
         <Button
           text="Confirmar"
           type="Emphasized"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${ui>/nfeMode} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === undefined || ${path: 'NfeStatus', targetType: 'any'} === null || ${path: 'NfeStatus', targetType: 'any'} === 'None') }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${ui>/nfeMode} !== true &amp;&amp; ${ui>/sapCounterNote} !== true &amp;&amp; (${path: 'NfeStatus', targetType: 'any'} === undefined || ${path: 'NfeStatus', targetType: 'any'} === null || ${path: 'NfeStatus', targetType: 'any'} === 'None') }"
           press=".onConfirm" />
         <Button
           text="Estornar"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true }"
           press=".onReverseConfirm" />
         <Button
           text="Cancelar Documento"
           icon="sap-icon://decline"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true &amp;&amp; ${ui>/canCancelSapNfe} !== true }"
           press=".onCancelInvoice" />
         <Button text="Voltar" press=".onBack" />
       </OverflowToolbar>

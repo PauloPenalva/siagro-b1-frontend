@@ -35,6 +35,17 @@
 							</f:FormElement>
 						</f:formElements>
 					</f:FormContainer>
+					<f:FormContainer title="Contra-nota de produtor rural">
+						<f:formElements>
+							<f:FormElement label="Grupos de produtor rural">
+								<MultiComboBox width="100%" selectedKeys="{sap>/RuralProducerGroupKeys}"
+									items="{sap>/SupplierGroups}" enabled="{= ${sap>/SapMode} === true }"
+									placeholder="Grupos de fornecedor do SAP que são produtor rural">
+									<core:Item key="{sap>Code}" text="{sap>Code} — {sap>Name}" />
+								</MultiComboBox>
+							</f:FormElement>
+						</f:formElements>
+					</f:FormContainer>
 				</f:formContainers>
 			</f:Form>
 		</content>
