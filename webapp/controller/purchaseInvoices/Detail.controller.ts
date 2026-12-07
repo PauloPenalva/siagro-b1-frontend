@@ -33,8 +33,8 @@ import {
   purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage,
   sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
   purchaseCancelQuestion, actionErrorMessageToShow, CounterNoteSapFields, canCreateSapCounterNote, canEditSapWithholding,
-  canIssueSapCounterNote, canRefreshSapCounterNote, counterNoteNfeBanner, isCounterNoteLockedBySap, isSapCounterNote,
-  parseSapWithholdingCodes, toSapWithholdingCodes,
+  canIssueSapCounterNote, canRefreshSapCounterNote, sapOwnNoteNfeBanner, isSapOwnNoteLocked, isSapOwnPurchaseNote,
+  canReturnSapPurchase, parseSapWithholdingCodes, toSapWithholdingCodes,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
@@ -194,12 +194,13 @@ export default class Detail extends BaseController {
     uiModel.setProperty("/producerInvoice", links?.producerInvoice ?? { ...NO_LINK });
     const sapMode = this.readSapMode();
     const sapDoc = state as CounterNoteSapFields;
-    const sapCounterNote = !!state && isSapCounterNote(sapDoc, sapMode);
+    const sapCounterNote = !!state && isSapOwnPurchaseNote(sapDoc, sapMode);
 
     uiModel.setProperty("/canIssueNfe", !!state && (sapCounterNote ? canIssueSapCounterNote(sapDoc, sapMode) :
       canIssuePurchaseNfe(state, nfeMode)));
-    uiModel.setProperty("/canReturn", !!state && (canReturnPurchase(state, nfeMode) ||
-      canReturnThirdPartyPurchase(state, taxLocked)));
+    // SAPB1: "Devolver" só onde o servidor aceita (nota no SAP); STANDALONE segue pelas regras de sempre.
+    uiModel.setProperty("/canReturn", !!state && (sapMode === true ? canReturnSapPurchase(sapDoc, sapMode) :
+      (canReturnPurchase(state, nfeMode) || canReturnThirdPartyPurchase(state, taxLocked))));
     // SAPB1: o "Gerar contra-nota" tem regra própria (filial com a marca, sem passar pelas naturezas); STANDALONE segue igual.
     const hasValidNote = !!links?.counterNote.key;
     // A marca da filial só é lida quando o resto já permite (um GET por documento candidato, nunca no STANDALONE).
@@ -534,10 +535,11 @@ export default class Detail extends BaseController {
    */
   private async refreshSapCounterNote(ctx: Context, doc: CounterNoteSapFields, sapMode: boolean): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
-    const isNote = !!doc && isSapCounterNote(doc, sapMode);
+    // Contra-nota ou devolução de compra emitida pelo SAP (os nomes `sapCounterNote`/`sapCounterLocked` ficaram da fatia 4).
+    const isNote = !!doc && isSapOwnPurchaseNote(doc, sapMode);
 
     uiModel.setProperty("/sapCounterNote", isNote);
-    uiModel.setProperty("/sapCounterLocked", isNote && isCounterNoteLockedBySap(doc, sapMode));
+    uiModel.setProperty("/sapCounterLocked", isNote && isSapOwnNoteLocked(doc, sapMode));
     uiModel.setProperty("/sapCounterRefresh", isNote && canRefreshSapCounterNote(doc, sapMode));
     uiModel.setProperty("/canCancelSapNfe", isNote && canCancelNfe(doc.NfeStatus, doc.InvoiceStatus));
 
@@ -604,28 +606,28 @@ export default class Detail extends BaseController {
     }
   }
 
-  /** Faixa da NF-e da contra-nota (formatters do XML; regra em counterNoteNfeBanner). */
+  /** Faixa da NF-e da contra-nota (formatters do XML; regra em sapOwnNoteNfeBanner). */
   counterBannerText(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
-    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): string {
-    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).text;
+    nfeStatus: string, nfeStatusReason: string, isNfeReturn: boolean, sapMode?: boolean): string {
+    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, isNfeReturn, sapMode).text;
   }
 
   counterBannerType(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
-    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): string {
-    const type = this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).type;
+    nfeStatus: string, nfeStatusReason: string, isNfeReturn: boolean, sapMode?: boolean): string {
+    const type = this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, isNfeReturn, sapMode).type;
     return type === "None" ? "Information" : type;
   }
 
   isCounterBannerVisible(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
-    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean): boolean {
-    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, sapMode).type !== "None";
+    nfeStatus: string, nfeStatusReason: string, isNfeReturn: boolean, sapMode?: boolean): boolean {
+    return this.counterBanner(issuerType, invoiceType, taxDocumentKind, producerInvoiceKey, nfeStatus, nfeStatusReason, isNfeReturn, sapMode).type !== "None";
   }
 
   private counterBanner(issuerType: string, invoiceType: string, taxDocumentKind: string, producerInvoiceKey: string,
-    nfeStatus: string, nfeStatusReason: string, sapMode?: boolean) {
-    return counterNoteNfeBanner({
+    nfeStatus: string, nfeStatusReason: string, isNfeReturn: boolean, sapMode?: boolean) {
+    return sapOwnNoteNfeBanner({
       IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind, ProducerInvoiceKey: producerInvoiceKey,
-      NfeStatus: nfeStatus, NfeStatusReason: nfeStatusReason,
+      NfeStatus: nfeStatus, NfeStatusReason: nfeStatusReason, IsNfeReturn: isNfeReturn,
     }, sapMode);
   }
 
@@ -658,9 +660,11 @@ export default class Detail extends BaseController {
     const ctx = this.getView().getBindingContext() as Context;
     if (!ctx) return;
 
-    // Contra-nota do SAP: o SAP emite e escolhe a série; sem diálogo de série.
+    // Contra-nota ou devolução do SAP: o SAP emite e escolhe a série; sem diálogo de série.
     if ((this.getModel("ui") as JSONModel).getProperty("/sapCounterNote") === true) {
-      if (await confirmDialog("Emitir a NF-e desta contra-nota pelo SAP ?")) {
+      const question = ctx.getProperty("InvoiceType") === "Return" ?
+        "Emitir a NF-e desta devolução pelo SAP ?" : "Emitir a NF-e desta contra-nota pelo SAP ?";
+      if (await confirmDialog(question)) {
         await this.runNfeAction(ServerRoutes.purchaseInvoicesIssueNfe, ctx);
       }
       return;
@@ -740,6 +744,8 @@ export default class Detail extends BaseController {
       SapDocNum: ctx?.getProperty("SapDocNum") as number,
       SapPendingReason: ctx?.getProperty("SapPendingReason") as string,
       ProducerInvoiceKey: ctx?.getProperty("ProducerInvoiceKey") as string,
+      IsNfeReturn: ctx?.getProperty("IsNfeReturn") as boolean,
+      NfeStatus: ctx?.getProperty("NfeStatus") as string,
     };
   }
 
@@ -774,17 +780,17 @@ export default class Detail extends BaseController {
 
   /** Cabeçalho "Nota no SAP: n": regra em sapPurchaseNoteText. */
   sapNoteText(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
-    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): string {
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, isNfeReturn: boolean, sapMode?: boolean): string {
     return sapPurchaseNoteText({
       InvoiceStatus: invoiceStatus, IssuerType: issuerType, InvoiceType: invoiceType, TaxDocumentKind: taxDocumentKind,
-      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum, ProducerInvoiceKey: producerInvoiceKey,
+      SapDocEntry: sapDocEntry, SapDocNum: sapDocNum, ProducerInvoiceKey: producerInvoiceKey, IsNfeReturn: isNfeReturn,
     }, sapMode);
   }
 
   isSapNoteVisible(invoiceStatus: string, issuerType: string, invoiceType: string, taxDocumentKind: string,
-    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, sapMode?: boolean): boolean {
+    sapDocEntry: number, sapDocNum: number, producerInvoiceKey: string, isNfeReturn: boolean, sapMode?: boolean): boolean {
     return this.sapNoteText(invoiceStatus, issuerType, invoiceType, taxDocumentKind, sapDocEntry, sapDocNum,
-      producerInvoiceKey, sapMode) !== "";
+      producerInvoiceKey, isNfeReturn, sapMode) !== "";
   }
 
   /** Faixa de erro do SAP: regra em sapPurchaseErrorText (nunca no documento cancelado). */
@@ -1029,8 +1035,9 @@ export default class Detail extends BaseController {
       rows: prefillNfeReturnRows(rows).map((row) => ({ ...row, TypedItemNumber: null as number })),
       reason: "",
       busy: false,
-      // A coluna "Item na NF" só existe na entrada de terceiro (a própria sempre tem o nItem da nossa emissão).
-      thirdParty: ctx.getProperty("IssuerType") === "ThirdParty",
+      // A coluna "Item na NF" só existe na entrada de terceiro (a própria sempre tem o nItem da nossa emissão) e nunca
+      // em SAPB1, onde o SAP monta a nota de crédito pelas linhas da nota de origem.
+      thirdParty: ctx.getProperty("IssuerType") === "ThirdParty" && this.readSapMode() !== true,
     }), "nfeReturn");
 
     this._nfeReturnDialog ??= await DialogHelper.createDialog(
@@ -1064,11 +1071,13 @@ export default class Detail extends BaseController {
       return;
     }
 
-    const numbers = buildPurchaseItemNumbers(
+    // SAPB1: sem `ItemNumbers` (o parâmetro é opcional no servidor); STANDALONE segue enviando.
+    const sapMode = this.readSapMode() === true;
+    const numbers = sapMode ? undefined : buildPurchaseItemNumbers(
       model.getProperty("/rows") as PurchaseReturnRow[], built.payload.OriginItemKeys,
       ctx.getProperty("IssuerType") === "ThirdParty");
 
-    if (numbers.ok === false) {
+    if (numbers?.ok === false) {
       MessageBox.warning(numbers.message);
       return;
     }
@@ -1079,8 +1088,10 @@ export default class Detail extends BaseController {
       action.setParameter("Key", ctx.getProperty("Key"));
       action.setParameter("OriginItemKeys", built.payload.OriginItemKeys);
       action.setParameter("Quantities", built.payload.Quantities);
-      // Sempre enviado: parâmetro declarado que falta faz a action chegar nula no servidor.
-      action.setParameter("ItemNumbers", numbers.itemNumbers);
+      if (numbers?.ok === true) {
+        // STANDALONE: sempre enviado, parâmetro declarado que falta faz a action chegar nula no servidor.
+        action.setParameter("ItemNumbers", numbers.itemNumbers);
+      }
       action.setParameter("Reason", built.payload.Reason);
       await action.invoke();
 

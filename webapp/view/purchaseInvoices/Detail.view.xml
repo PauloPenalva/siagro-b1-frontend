@@ -56,6 +56,7 @@
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
             { path: 'ProducerInvoiceKey', targetType: 'any' },
+            { path: 'IsNfeReturn', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.sapNoteText' }"
           visible="{ parts: [
@@ -66,6 +67,7 @@
             { path: 'SapDocEntry', targetType: 'any' },
             { path: 'SapDocNum', targetType: 'any' },
             { path: 'ProducerInvoiceKey', targetType: 'any' },
+            { path: 'IsNfeReturn', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.isSapNoteVisible' }" />
       </HBox>
@@ -102,26 +104,26 @@
             <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
               text="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.sapWarningText' }"
               visible="{ parts: [ { path: 'SapPendingReason', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' } ], formatter: '.isSapWarningVisible' }" />
-            <!-- Contra-nota emitida pelo SAP (GAC-1226): situação da NF-e. Regra em counterNoteNfeBanner; as partes também
+            <!-- Contra-nota ou devolução emitida pelo SAP (GAC-1226): situação da NF-e. Regra em sapOwnNoteNfeBanner; as partes também
                  ligam ProducerInvoiceKey e NfeStatusReason (sem isso viram late property, 404). -->
             <MessageStrip showIcon="true" class="sapUiTinyMarginBottom"
               type="{ parts: [
                 { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
                 { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
                 { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
-                { path: 'ui>/sapMode', targetType: 'any' }
+                { path: 'IsNfeReturn', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' }
               ], formatter: '.counterBannerType' }"
               text="{ parts: [
                 { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
                 { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
                 { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
-                { path: 'ui>/sapMode', targetType: 'any' }
+                { path: 'IsNfeReturn', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' }
               ], formatter: '.counterBannerText' }"
               visible="{ parts: [
                 { path: 'IssuerType', targetType: 'any' }, { path: 'InvoiceType', targetType: 'any' },
                 { path: 'TaxDocumentKind', targetType: 'any' }, { path: 'ProducerInvoiceKey', targetType: 'any' },
                 { path: 'NfeStatus', targetType: 'any' }, { path: 'NfeStatusReason', targetType: 'any' },
-                { path: 'ui>/sapMode', targetType: 'any' }
+                { path: 'IsNfeReturn', targetType: 'any' }, { path: 'ui>/sapMode', targetType: 'any' }
               ], formatter: '.isCounterBannerVisible' }" />
             <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.Form" type="XML" />
             </VBox>
