@@ -553,7 +553,10 @@ export function sapOwnNoteNfeBanner(
 	}
 }
 
-/** Faixa da contra-nota (mesmos textos de {@link sapOwnNoteNfeBanner}); `None` esconde a faixa. */
+/**
+ * Faixa da contra-nota (mesmos textos de {@link sapOwnNoteNfeBanner}); `None` esconde a faixa.
+ * @deprecated Compatibilidade da fatia 4: as telas usam {@link sapOwnNoteNfeBanner}.
+ */
 export function counterNoteNfeBanner(
 	doc: CounterNoteSapFields, sapMode?: boolean
 ): { type: "Information" | "Success" | "Error" | "None"; text: string } {
@@ -584,7 +587,10 @@ export function canRefreshSapCounterNote(doc: CounterNoteSapFields, sapMode?: bo
 	return isSapOwnPurchaseNote(doc, sapMode) && doc.InvoiceStatus !== "Cancelled";
 }
 
-/** Com a nota no SAP (`SapDocEntry`) a contra-nota não é editada, excluída, cancelada nem estornada pelo Siagro. */
+/**
+ * Com a nota no SAP (`SapDocEntry`) a contra-nota não é editada, excluída, cancelada nem estornada pelo Siagro.
+ * @deprecated Compatibilidade da fatia 4: as telas usam {@link isSapOwnNoteLocked} (contra-nota e devolução).
+ */
 export function isCounterNoteLockedBySap(doc: CounterNoteSapFields, sapMode?: boolean): boolean {
 	return isSapCounterNote(doc, sapMode) && present(doc.SapDocEntry);
 }

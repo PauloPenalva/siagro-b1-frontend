@@ -33,7 +33,7 @@ import {
   purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage,
   sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
   purchaseCancelQuestion, actionErrorMessageToShow, CounterNoteSapFields, canCreateSapCounterNote, canEditSapWithholding,
-  canIssueSapCounterNote, canRefreshSapCounterNote, sapOwnNoteNfeBanner, isSapOwnNoteLocked, isSapOwnPurchaseNote,
+  canIssueSapCounterNote, canRefreshSapCounterNote, sapOwnNoteNfeBanner, isSapOwnNoteLocked, isSapOwnPurchaseNote, isSapPurchaseReturn,
   canReturnSapPurchase, parseSapWithholdingCodes, toSapWithholdingCodes,
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { cteIcmsWarning } from "siagrob1/helpers/TransportedDocumentsHelpers";
@@ -662,7 +662,7 @@ export default class Detail extends BaseController {
 
     // Contra-nota ou devolução do SAP: o SAP emite e escolhe a série; sem diálogo de série.
     if ((this.getModel("ui") as JSONModel).getProperty("/sapCounterNote") === true) {
-      const question = ctx.getProperty("InvoiceType") === "Return" ?
+      const question = isSapPurchaseReturn(this.sapFieldsOf(ctx), this.readSapMode()) ?
         "Emitir a NF-e desta devolução pelo SAP ?" : "Emitir a NF-e desta contra-nota pelo SAP ?";
       if (await confirmDialog(question)) {
         await this.runNfeAction(ServerRoutes.purchaseInvoicesIssueNfe, ctx);
