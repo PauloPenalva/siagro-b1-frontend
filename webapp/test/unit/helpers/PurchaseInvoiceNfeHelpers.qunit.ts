@@ -8,7 +8,8 @@ import {
 	purchaseCancelQuestion, isPurchaseUsageColumnVisible, isItemFiscalButtonVisible, purchaseUsageDirectionFilter,
 	actionErrorMessageToShow, CounterNoteSapFields, isSapCounterNote, canEditSapWithholding, sapWithholdingText,
 	toSapWithholdingCodes, parseSapWithholdingCodes, counterNoteNfeBanner, canCreateSapCounterNote, canIssueSapCounterNote,
-	canRefreshSapCounterNote, isCounterNoteLockedBySap, sapNetPayable, sapMoneyText, sapNetPayableText
+	canRefreshSapCounterNote, isCounterNoteLockedBySap, isSapPurchaseReturn, isSapOwnPurchaseNote, canReturnSapPurchase,
+	sapOwnNoteNfeBanner, isSapOwnNoteLocked, sapNetPayable, sapMoneyText, sapNetPayableText
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 
 QUnit.module("PurchaseInvoiceNfeHelpers - NF-e do documento de entrada");
@@ -657,4 +658,77 @@ QUnit.test("líquido a pagar em texto", function (assert) {
 	assert.strictEqual(sapNetPayableText(125, 2.04), "122,96");
 	assert.strictEqual(sapNetPayableText(125, undefined), "125,00");
 	assert.strictEqual(sapNetPayableText(undefined, 2), "");
+});
+
+/* Devolução de compra emitida pelo SAP (GAC-1226 fatia 5) */
+
+const purchaseReturn: CounterNoteSapFields = {
+	InvoiceStatus: "Pending", IssuerType: "Own", InvoiceType: "Return", IsNfeReturn: true, TaxDocumentKind: "Nfe", NfeStatus: "None",
+};
+
+QUnit.test("devolução do SAP: só SAPB1, própria, Return, IsNfeReturn e NF-e", function (assert) {
+	assert.strictEqual(isSapPurchaseReturn(purchaseReturn, true), true);
+	assert.strictEqual(isSapPurchaseReturn(purchaseReturn, false), false, "STANDALONE");
+	assert.strictEqual(isSapPurchaseReturn(purchaseReturn, undefined), false, "modo desconhecido");
+	assert.strictEqual(isSapPurchaseReturn({ ...purchaseReturn, IssuerType: "ThirdParty" }, true), false, "devolução do cliente");
+	assert.strictEqual(isSapPurchaseReturn({ ...purchaseReturn, IsNfeReturn: false }, true), false, "sem IsNfeReturn");
+	assert.strictEqual(isSapPurchaseReturn({ ...purchaseReturn, InvoiceType: "Normal" }, true), false);
+	assert.strictEqual(isSapPurchaseReturn({ ...purchaseReturn, TaxDocumentKind: "Cte" }, true), false);
+	assert.strictEqual(isSapOwnPurchaseNote(purchaseReturn, true), true);
+	assert.strictEqual(isSapOwnPurchaseNote(counter, true), true, "contra-nota");
+	assert.strictEqual(isSapOwnPurchaseNote(counter, false), false);
+	assert.strictEqual(isSapOwnPurchaseNote({ ...counter, ProducerInvoiceKey: undefined }, true), false, "própria comum");
+});
+
+QUnit.test("Devolver em SAPB1", function (assert) {
+	const third: CounterNoteSapFields = {
+		InvoiceStatus: "Confirmed", IssuerType: "ThirdParty", InvoiceType: "Normal", TaxDocumentKind: "Nfe", SapDocEntry: 5,
+	};
+	const note: CounterNoteSapFields = { ...counter, InvoiceStatus: "Confirmed", NfeStatus: "Authorized", SapDocEntry: 9 };
+	assert.strictEqual(canReturnSapPurchase(third, true), true, "terceiro confirmado com nota no SAP");
+	assert.strictEqual(canReturnSapPurchase(note, true), true, "contra-nota autorizada");
+	assert.strictEqual(canReturnSapPurchase(third, false), false, "STANDALONE");
+	assert.strictEqual(canReturnSapPurchase(third, undefined), false, "modo desconhecido");
+	assert.strictEqual(canReturnSapPurchase({ ...third, SapDocEntry: undefined }, true), false, "legado ou só no Siagro");
+	assert.strictEqual(canReturnSapPurchase({ ...third, InvoiceStatus: "Pending" }, true), false);
+	assert.strictEqual(canReturnSapPurchase({ ...third, InvoiceStatus: "Cancelled" }, true), false);
+	assert.strictEqual(canReturnSapPurchase({ ...third, TaxDocumentKind: "Cte" }, true), false);
+	assert.strictEqual(canReturnSapPurchase({ ...note, NfeStatus: "Processing" }, true), false, "contra-nota não autorizada");
+	assert.strictEqual(canReturnSapPurchase({ ...note, SapDocEntry: undefined }, true), false, "contra-nota sem nota no SAP");
+	assert.strictEqual(canReturnSapPurchase({ ...note, ProducerInvoiceKey: undefined }, true), false, "própria comum");
+	assert.strictEqual(canReturnSapPurchase({ ...purchaseReturn, InvoiceStatus: "Confirmed", SapDocEntry: 3 }, true), false,
+		"a própria devolução não se devolve");
+});
+
+QUnit.test("faixa, emitir, atualizar e trava da devolução do SAP", function (assert) {
+	assert.deepEqual(sapOwnNoteNfeBanner({ ...purchaseReturn, NfeStatus: "Processing" }, true),
+		{ type: "Information", text: "NF-e enviada ao SAP. Aguardando autorização." });
+	assert.deepEqual(sapOwnNoteNfeBanner({ ...purchaseReturn, NfeStatus: "Authorized" }, true), { type: "Success", text: "NF-e autorizada." });
+	assert.deepEqual(sapOwnNoteNfeBanner({ ...purchaseReturn, NfeStatus: "Rejected", NfeStatusReason: "Erro 1" }, true),
+		{ type: "Error", text: "NF-e rejeitada: Erro 1" });
+	assert.deepEqual(sapOwnNoteNfeBanner({ ...purchaseReturn, NfeStatus: "Authorized" }, false), { type: "None", text: "" });
+	assert.deepEqual(counterNoteNfeBanner({ ...counter, NfeStatus: "Authorized" }, true),
+		sapOwnNoteNfeBanner({ ...counter, NfeStatus: "Authorized" }, true), "counterNoteNfeBanner delega");
+	assert.strictEqual(canIssueSapCounterNote(purchaseReturn, true), true);
+	assert.strictEqual(canIssueSapCounterNote({ ...purchaseReturn, InvoiceStatus: "Confirmed" }, true), false);
+	assert.strictEqual(canIssueSapCounterNote({ ...purchaseReturn, SapDocEntry: 1 }, true), false);
+	assert.strictEqual(canIssueSapCounterNote({ ...purchaseReturn, NfeStatus: "Processing" }, true), false);
+	assert.strictEqual(canIssueSapCounterNote(purchaseReturn, false), false);
+	assert.strictEqual(canRefreshSapCounterNote(purchaseReturn, true), true);
+	assert.strictEqual(canRefreshSapCounterNote({ ...purchaseReturn, InvoiceStatus: "Cancelled" }, true), false);
+	assert.strictEqual(isSapOwnNoteLocked({ ...purchaseReturn, SapDocEntry: 4 }, true), true);
+	assert.strictEqual(isSapOwnNoteLocked(purchaseReturn, true), false, "sem SapDocEntry");
+	assert.strictEqual(isSapOwnNoteLocked({ ...purchaseReturn, SapDocEntry: 4 }, false), false, "STANDALONE");
+	assert.strictEqual(isSapOwnNoteLocked({ ...counter, SapDocEntry: 4 }, true), true, "contra-nota");
+});
+
+QUnit.test("cabeçalho e faixa de erro do SAP incluem a devolução", function (assert) {
+	const booked = { ...purchaseReturn, InvoiceStatus: "Confirmed", SapDocEntry: 4, SapDocNum: 1700 };
+	assert.strictEqual(sapPurchaseNoteText(booked, true), "Nota de crédito no SAP: 1700");
+	assert.strictEqual(sapPurchaseNoteText(purchaseReturn, true), "", "sem nota");
+	assert.strictEqual(sapPurchaseNoteText(booked, false), "", "STANDALONE");
+	assert.strictEqual(shouldReadPurchaseSapLastError(purchaseReturn, true), true);
+	assert.strictEqual(shouldReadPurchaseSapLastError({ ...purchaseReturn, InvoiceStatus: "Cancelled" }, true), false);
+	assert.strictEqual(shouldReadPurchaseSapLastError(purchaseReturn, false), false);
+	assert.strictEqual(shouldReadPurchaseSapLastError(purchaseReturn, undefined), false);
 });
