@@ -463,7 +463,11 @@ export abstract class BaseController extends CommonController {
       aCols.push({
         label: "Emissão",
         property: "InvoiceDate",
-        type: EdmType.Date,
+        // InvoiceDate carrega a HORA da emissão: EdmType.Date converte para o dia em UTC e a nota
+        // emitida depois das 21h (Brasília) saía com o dia seguinte. utc: false = dia da tela.
+        type: EdmType.DateTime,
+        utc: false,
+        format: "dd/mm/yyyy",
       });
       
       aCols.push({

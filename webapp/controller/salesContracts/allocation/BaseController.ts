@@ -17,7 +17,16 @@ export class BaseController extends CommonController {
     aCols.push({ label: "Nota Fiscal", property: "SalesInvoiceItem/SalesInvoice/TaxDocumentNumber", type: EdmType.String });
     aCols.push({ label: "Documento", property: "SalesInvoiceItem/SalesInvoice/InvoiceNumber", type: EdmType.String });
     aCols.push({ label: "Carga", property: "SalesInvoiceItem/SalesInvoice/ShipmentLoad/Code", type: EdmType.String });
-    aCols.push({ label: "Emissão", property: "SalesInvoiceItem/SalesInvoice/InvoiceDate", type: EdmType.Date });
+    // InvoiceDate carrega a HORA da emissão. EdmType.Date converte para o dia em UTC, e toda nota
+    // emitida depois das 21h (Brasília) saía na planilha com o dia seguinte. DateTime com
+    // utc: false usa o fuso do navegador, o mesmo dia que a tela mostra.
+    aCols.push({
+      label: "Emissão",
+      property: "SalesInvoiceItem/SalesInvoice/InvoiceDate",
+      type: EdmType.DateTime,
+      utc: false,
+      format: "dd/mm/yyyy"
+    });
     aCols.push({
       label: "Origem",
       property: "Origin",
