@@ -246,7 +246,8 @@
                     { path: 'SalesInvoiceItem/Quantity', targetType: 'any' },
                     { path: 'SalesInvoiceItem/DeliveredQuantity', targetType: 'any' },
                     { path: 'SalesInvoiceItem/QuantityLoss', targetType: 'any' },
-                    { path: 'SalesInvoiceItem/DeliveryStatus', targetType: 'any' }
+                    { path: 'SalesInvoiceItem/DeliveryStatus', targetType: 'any' },
+                    { path: 'SalesInvoiceItem/ReturnedQuantityAtDelivery', targetType: 'any' }
                   ],
                   formatter: '.formatter.formatAllocationEffectiveVolume'
                 }"/>
@@ -260,7 +261,8 @@
                     { path: 'SalesInvoiceItem/Quantity', targetType: 'any' },
                     { path: 'SalesInvoiceItem/DeliveredQuantity', targetType: 'any' },
                     { path: 'SalesInvoiceItem/QuantityLoss', targetType: 'any' },
-                    { path: 'SalesInvoiceItem/DeliveryStatus', targetType: 'any' }
+                    { path: 'SalesInvoiceItem/DeliveryStatus', targetType: 'any' },
+                    { path: 'SalesInvoiceItem/ReturnedQuantityAtDelivery', targetType: 'any' }
                   ],
                   formatter: '.formatter.formatAllocationDeliveryDifference'
                 }"/>

@@ -270,7 +270,9 @@ const formatter = {
   },
 
   /**
-   * Diferença da conferência de entrega: o que foi entregue menos o que foi faturado.
+   * Diferença da conferência de entrega: o que foi entregue menos o que foi faturado e ainda não
+   * havia voltado. Na digitação o devolvido é o atual (ReturnedQuantity); na entrega já encerrada é a
+   * fotografia da conferência (ReturnedQuantityAtDelivery).
    * Fica negativa quando chegou menos do que a nota diz, que é o caso comum de quebra.
    * Existe como coluna persistida no banco (DeliveryDifference, computed column), mas na
    * tela é calculada no cliente para acompanhar a digitação de Qtd.Entregue — a coluna do
@@ -285,13 +287,14 @@ const formatter = {
   formatDeliveryDifference: (
     delivered: number | string,
     quantity: number | string,
-    deliveryStatus: string
+    deliveryStatus: string,
+    returned: number | string
   ) => {
     const deliveredQuantity = Number(delivered ?? 0);
 
     const difference = deliveredQuantity === 0 && deliveryStatus === "Open"
       ? 0
-      : deliveredQuantity - Number(quantity ?? 0);
+      : deliveredQuantity - (Number(quantity ?? 0) - Number(returned ?? 0));
 
     if (!Number.isFinite(difference)) {
       return "";
@@ -632,11 +635,12 @@ const formatter = {
     quantity: number | string,
     delivered: number | string,
     loss: number | string,
-    deliveryStatus: string
+    deliveryStatus: string,
+    returnedAtDelivery: number | string
   ) => {
     const nominal = Number(volume ?? 0);
     const shortage = ownsDifference && deliveryStatus === "Closed"
-      ? Number(quantity ?? 0) - (Number(delivered ?? 0) - Number(loss ?? 0))
+      ? Number(quantity ?? 0) - Number(returnedAtDelivery ?? 0) - (Number(delivered ?? 0) - Number(loss ?? 0))
       : 0;
 
     const effective = nominal - shortage;
@@ -665,13 +669,15 @@ const formatter = {
     quantity: number | string,
     delivered: number | string,
     loss: number | string,
-    deliveryStatus: string
+    deliveryStatus: string,
+    returnedAtDelivery: number | string
   ) => {
     if (!ownsDifference || deliveryStatus !== "Closed") {
       return "";
     }
 
-    const difference = (Number(delivered ?? 0) - Number(loss ?? 0)) - Number(quantity ?? 0);
+    const difference = (Number(delivered ?? 0) - Number(loss ?? 0))
+      - (Number(quantity ?? 0) - Number(returnedAtDelivery ?? 0));
 
     if (!Number.isFinite(difference)) {
       return "";

@@ -22,7 +22,7 @@
   items="{
     path: '/SalesInvoicesItems',
     parameters: {
-      $filter: 'SalesInvoice/InvoiceStatus eq \'Confirmed\' and DeliveryStatus eq \'Closed\' and Quantity gt DeliveredQuantity sub QuantityLoss',
+      $filter: 'SalesInvoice/InvoiceStatus eq \'Confirmed\' and DeliveryStatus eq \'Closed\' and Quantity sub ReturnedQuantityAtDelivery gt DeliveredQuantity sub QuantityLoss',
       $expand: 'SalesInvoice,SalesContract'
     }
   }"
