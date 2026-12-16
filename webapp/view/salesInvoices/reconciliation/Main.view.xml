@@ -176,6 +176,18 @@
 						</t:template>
 					</t:Column>
           <t:Column
+						label="Devolvido"
+						hAlign="Center"
+            width="7rem"
+						>
+						<t:template>
+							<!-- Já voltou em devolução confirmada: a Qtd.Entregue é informada SEM este peso. -->
+							<Text
+								wrapping="false"
+								text="{ path: 'ReturnedQuantity', targetType: 'any', formatter: '.formatter.formatDecimal3' }"/>
+						</t:template>
+					</t:Column>
+          <t:Column
 						label="Un.Med"
 						hAlign="Center"
             width="5rem"
@@ -268,7 +280,8 @@
                 parts: [
                   { path: 'DeliveredQuantity', targetType: 'any' },
                   { path: 'Quantity', targetType: 'any' },
-                  { path: 'DeliveryStatus', targetType: 'any' }
+                  { path: 'DeliveryStatus', targetType: 'any' },
+                  { path: 'ReturnedQuantity', targetType: 'any' }
                 ],
                 formatter: '.formatter.formatDeliveryDifference'
               }" />

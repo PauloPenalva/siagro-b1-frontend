@@ -279,3 +279,19 @@ QUnit.test("devolução acompanhada mostra o estado da nota; as demais, a situa�
 	assert.strictEqual(formatter.stateSalesInvoiceNfeStatus("None", true, "Confirmed", false), "Warning");
 	assert.strictEqual(formatter.stateSalesInvoiceNfeStatus("Rejected", false, "Confirmed", false), "Error");
 });
+
+QUnit.module("formatter - diferença da entrega com devolução parcial");
+
+QUnit.test("o que voltou antes da conferência não é quebra", function (assert) {
+	assert.strictEqual(formatter.formatDeliveryDifference(27900, "40000.000", "Closed", "12000.000"), "-100");
+	assert.strictEqual(formatter.formatDeliveryDifference(37900, "40000.000", "Closed", "0.000"), "-2.100");
+	assert.strictEqual(formatter.formatDeliveryDifference(0, "40000.000", "Open", "12000.000"), "0");
+});
+
+QUnit.test("a alocação dona mostra só a quebra que baixou do contrato", function (assert) {
+	assert.strictEqual(
+		formatter.formatAllocationDeliveryDifference(true, "40000.000", "27900.000", "0.000", "Closed", "12000.000"), "-100,000");
+	assert.strictEqual(
+		formatter.formatAllocationEffectiveVolume("40000.000", true, "40000.000", "27900.000", "0.000", "Closed", "12000.000"),
+		"39.900,000", "a linha negativa da devolução já tira os 12.000");
+});
