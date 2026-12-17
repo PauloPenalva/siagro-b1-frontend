@@ -21,6 +21,11 @@ import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1
 import { loadPaymentConditionOptions, selectKeyToInt, withCurrentOption } from "siagrob1/helpers/SapOptions";
 import { fiscalComplementUsageFilter } from "siagrob1/helpers/NfeHelpers";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
+import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
+import ServerRoutes from "siagrob1/model/ServerRoutes";
+import {
+  ContractCoverageView, contractCoverageView, FiscalCoverageDelivery,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Complemento fiscal do contrato (DTO PascalCase da function; vem nulo quando ainda não existe). */
 type FiscalComplement = {
@@ -51,6 +56,8 @@ export default class Detail extends SalesContractsBaseController {
   private _fiscalComplementDialog: Dialog;
   private _fiscalSaving = false;
   private _financialContractKey: string;
+  /** Cobertura fiscal (GAC-1226 §9): modelo `coverage`; desligada, só as opções da sessão. */
+  private _coverage: FiscalCoverageSection<ContractCoverageView>;
 
 	onInit(): void  {	
 		this.getView().setModel(new JSONModel({}), "fiscalComplement");
@@ -60,6 +67,8 @@ export default class Detail extends SalesContractsBaseController {
 		this.getView().setModel(new JSONModel({ hideCfop: false }), "usageValueHelp");
 		this.getView().setModel(new JSONModel({ rows: [], summary: contractFinancialSummary([]) }), "contractFinancial");
 		this.initContractDrafts();
+		this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.fiscalCoverageForContract, contractCoverageView,
+			"Não foi possível ler a cobertura fiscal do contrato");
     this.marketSection = new ContractMarketSection(this.getView(), this.getRouter(), "salesContractsDetail");
 		this.getRouter().getRoute("salesContractsDetail").attachPatternMatched((ev) => {
       // Os argumentos são lidos já: o evento do roteador é reaproveitado depois do disparo.
@@ -94,6 +103,7 @@ export default class Detail extends SalesContractsBaseController {
 			this.bindElement(sPath);
       this.getInvoices(id);
       void this.loadContractFinancial(id);
+      void this._coverage.open(id);
       this.getAttachments(id);
       void this.reloadContractDrafts(id);
       void this.applyPostApprovalEditable(sPath);
@@ -133,6 +143,17 @@ export default class Detail extends SalesContractsBaseController {
 
     const rows = odataCollection<FinancialDocumentByContract>(result.data);
     model.setData({ rows: visibleContractFinancialRows(rows), summary: contractFinancialSummary(rows) });
+  }
+
+  /** A NF da entrega abre o documento de saída (GAC-1226 §9). */
+  onOpenCoverageInvoice(ev: Link$PressEvent): void {
+    const row = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageDelivery;
+    if (row?.SalesInvoiceKey) this.navTo("salesInvoicesDetail", { id: row.SalesInvoiceKey });
+  }
+
+  onOpenCoverageLoad(ev: Link$PressEvent): void {
+    const row = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageDelivery;
+    if (row?.ShipmentLoadKey) this.navTo("shipmentLoadsDetail", { id: row.ShipmentLoadKey });
   }
 
   onOpenContractFinancialDocument(ev: Link$PressEvent): void {

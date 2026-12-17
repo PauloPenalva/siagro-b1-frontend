@@ -427,3 +427,279 @@ export function mayHaveAdvanceNote(
 	return status === "AdvanceInvoiced" || Number(invoiceExcessQuantity) > QUANTITY_TOLERANCE
 		|| hasLiveAdvanceInvoice === true;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Modelo das seções (carga, contrato, documento)                      */
+/* ------------------------------------------------------------------ */
+
+/** Partes do quadro da carga calculadas do resumo. `null` = sem resumo (lendo ou falhou): tudo vazio. */
+export type LoadCoverageView = { Board: CoverageBoardRow[]; UnassessedText: string };
+
+export type ContractCoverageView = {
+	Board: CoverageBoardRow[];
+	UnassessedText: string;
+	/** "Entregas anteriores a dd/mm/aaaa não entram.", só quando o contrato tem alguma. */
+	OlderText: string;
+	Deliveries: FiscalCoverageDelivery[];
+};
+
+/** Vínculo da NF com o número do documento da entrega coberta (das entregas do próprio resumo). */
+export type InvoiceCoverageLink = FiscalCoverageLink & { DeliveryNumber: string };
+
+/** Linha do documento com o saldo ainda sem vínculo, em kg e R$. */
+export type InvoiceCoverageLine = FiscalCoverageLineBalance & {
+	RemainingQuantity: number;
+	RemainingAmount: number;
+	/** Sobra kg e R$ para "Vincular saldo" (a permissão a tela confere à parte). */
+	CanLink: boolean;
+};
+
+export type InvoiceCoverageView = {
+	CurrentLinks: InvoiceCoverageLink[];
+	ReversedLinks: InvoiceCoverageLink[];
+	Lines: InvoiceCoverageLine[];
+	/** Há vínculo pendente: com a nota informada à mão (sem esboço), "Conferir chave" faz sentido. */
+	HasPendingLink: boolean;
+	UnitWarning: string;
+};
+
+/** Modelo `coverage` de uma seção: opções da sessão, o resumo e as partes da tela, e o estado da leitura. */
+export type CoverageModelData<T extends object> = FiscalCoverageOptions & T & {
+	Summary: FiscalCoverageSummary;
+	Loading: boolean;
+	Loaded: boolean;
+	Error: string;
+};
+
+/** R$ com 2 casas e kg com 3: evita 0,1 + 0,2 de ponto flutuante na comparação com o limite. */
+function round(value: number, decimals: number): number {
+	const factor = 10 ** decimals;
+	return Math.round(Number(value) * factor) / factor;
+}
+
+export function loadCoverageView(s: FiscalCoverageSummary): LoadCoverageView {
+	if (!s) return { Board: [], UnassessedText: "" };
+	return { Board: coverageBoard(s), UnassessedText: unassessedText(s) };
+}
+
+/** yyyy-MM-dd (ou ISO) → "Entregas anteriores a dd/mm/aaaa não entram."; sem data, vazio. */
+export function startDateNotice(date: string): string {
+	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+	return match ? `Entregas anteriores a ${match[3]}/${match[2]}/${match[1]} não entram.` : "";
+}
+
+/** Contrato (§9): só Real, Fiscal e Saldo; o expedido é da carga. */
+export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverageView {
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] };
+	return {
+		Board: coverageBoard(s).filter(r => r.Label === "Real" || r.Label === "Fiscal" || r.Label === "Saldo"),
+		UnassessedText: unassessedText(s),
+		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
+		Deliveries: s.Deliveries,
+	};
+}
+
+/** Documento (§5.4): vínculos vigentes apartados dos estornados e o saldo de cada linha. */
+export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageView {
+	if (!s) return { CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "" };
+
+	const numbers = new Map(s.Deliveries.map(d => [d.DeliveryItemKey, d.TaxDocumentNumber || d.InvoiceNumber]));
+	const links = s.Links.map(l => ({ ...l, DeliveryNumber: numbers.get(l.DeliveryItemKey) ?? "" }));
+	const lines = s.LineBalances.map(l => {
+		const remainingQuantity = round(l.LineQuantity - l.LinkedQuantity, 3);
+		const remainingAmount = round(l.LineAmount - l.LinkedAmount, 2);
+		return {
+			...l,
+			RemainingQuantity: remainingQuantity,
+			RemainingAmount: remainingAmount,
+			CanLink: remainingQuantity > QUANTITY_TOLERANCE && remainingAmount > 0,
+		};
+	});
+
+	return {
+		CurrentLinks: links.filter(l => l.Status !== "Reversed"),
+		ReversedLinks: links.filter(l => l.Status === "Reversed"),
+		Lines: lines,
+		HasPendingLink: links.some(l => l.Status === "Pending"),
+		UnitWarning: s.UnitWarning,
+	};
+}
+
+/**
+ * Dados iniciais do modelo `coverage`: as opções e as partes VAZIAS. `Loaded` só vira true com a resposta da function;
+ * antes dela (e depois de uma falha) as tabelas não aparecem, para zero não passar por número real. Com a cobertura
+ * ligada a leitura vem em seguida: a seção já nasce ocupada.
+ */
+export function coverageModelData<T extends object>(
+	options: FiscalCoverageOptions, present: (s: FiscalCoverageSummary) => T): CoverageModelData<T> {
+	return {
+		...options,
+		...present(null),
+		Summary: normalizeCoverage(null),
+		Loading: options.Enabled === true,
+		Loaded: false,
+		Error: "",
+	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Vincular saldo (§5.4)                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Número digitado em pt-BR: ponto é milhar, vírgula é decimal ("1.234,567"). Vazio → null; qualquer outra forma → NaN
+ * ("4.25" não é pt-BR: seria 425 ou 4,25?).
+ */
+export function parseBrNumber(text: string): number {
+	const raw = (text ?? "").trim();
+	if (!raw) return null;
+	if (!/^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(raw)) return NaN;
+	return Number(raw.replace(/\./g, "").replace(",", "."));
+}
+
+/**
+ * Limites do vínculo à mão: o saldo da linha da NF (o servidor recusa acima dele) e o que falta de NF na entrega
+ * (Saldo = Real − Fiscal; positivo é falta). Entrega sem apuração ou sem preço: a falta é desconhecida (null) e vale só
+ * a linha.
+ */
+export type CoverageLinkLimits = {
+	LineQuantity: number;
+	LineAmount: number;
+	LackQuantity: number;
+	LackAmount: number;
+	MaxQuantity: number;
+	MaxAmount: number;
+};
+
+function lack(balance: number, decimals: number): number {
+	if (balance === null || balance === undefined) return null;
+	return Math.max(0, round(balance, decimals));
+}
+
+export function linkLimits(line: FiscalCoverageLineBalance, delivery: FiscalCoverageDelivery): CoverageLinkLimits {
+	const lineQuantity = Math.max(0, round(line.LineQuantity - line.LinkedQuantity, 3));
+	const lineAmount = Math.max(0, round(line.LineAmount - line.LinkedAmount, 2));
+	const lackQuantity = lack(delivery?.BalanceQuantity, 3);
+	const lackAmount = lack(delivery?.BalanceAmount, 2);
+	return {
+		LineQuantity: lineQuantity,
+		LineAmount: lineAmount,
+		LackQuantity: lackQuantity,
+		LackAmount: lackAmount,
+		MaxQuantity: lackQuantity === null ? lineQuantity : Math.min(lineQuantity, lackQuantity),
+		MaxAmount: lackAmount === null ? lineAmount : Math.min(lineAmount, lackAmount),
+	};
+}
+
+/** Sugestão ao escolher a entrega: o máximo em kg e o R$ proporcional ao preço da linha, dentro do limite em R$. */
+export function suggestLink(limits: CoverageLinkLimits): { Quantity: number; Amount: number } {
+	const quantity = limits.MaxQuantity;
+	const proportional = limits.LineQuantity > 0 ? round(limits.LineAmount * quantity / limits.LineQuantity, 2) : 0;
+	return { Quantity: quantity, Amount: Math.min(proportional, limits.MaxAmount) };
+}
+
+/** "" quando kg e R$ digitados cabem nos limites; senão a mensagem para o usuário. */
+export function validateLink(quantityText: string, amountText: string, limits: CoverageLinkLimits): string {
+	const quantity = parseBrNumber(quantityText);
+	const amount = parseBrNumber(amountText);
+	if (Number.isNaN(quantity) || Number.isNaN(amount)) return "Número inválido: use o formato 1.234,56.";
+	if (!(quantity > 0) || !(amount > 0)) return "Informe kg e valor maiores que zero.";
+
+	if (limits.LackQuantity !== null && limits.LackQuantity <= QUANTITY_TOLERANCE) {
+		return "Esta entrega não tem falta de NF a cobrir.";
+	}
+
+	const q = round(quantity, 3);
+	const a = round(amount, 2);
+	if (q > limits.LineQuantity) return `O kg passa do saldo da linha da NF (${formatKg(limits.LineQuantity)} kg).`;
+	if (limits.LackQuantity !== null && q > limits.LackQuantity) {
+		return `O kg passa do que falta de NF na entrega (${formatKg(limits.LackQuantity)} kg).`;
+	}
+	if (a > limits.LineAmount) return `O valor passa do saldo da linha da NF (${formatBrl(limits.LineAmount)}).`;
+	if (limits.LackAmount !== null && a > limits.LackAmount) {
+		return `O valor passa do que falta de NF na entrega (${formatBrl(limits.LackAmount)}).`;
+	}
+	return "";
+}
+
+/* ------------------------------------------------------------------ */
+/* Aviso antes de cancelar a NF (§8, RG10)                             */
+/* ------------------------------------------------------------------ */
+
+/** Espelho de NfeCancellationWarningDto. Vazio (sem texto, sem dependentes) com a cobertura desligada. */
+export type NfeCancellationWarning = {
+	AuthorizedAt: string;
+	/** Horas completas desde a autorização; null sem NF-e autorizada. */
+	HoursSinceAuthorization: number;
+	DeadlineHours: number;
+	PastDeadline: boolean;
+	LoadShipped: boolean;
+	LoadDischarged: boolean;
+	Text: string;
+	/** Já descritos pelo servidor: "devolução 000123 (Confirmada)". */
+	Dependents: string[];
+};
+
+export function normalizeCancellationWarning(raw: unknown): NfeCancellationWarning {
+	const envelope = raw && typeof raw === "object" ? (raw as { value?: unknown }).value : undefined;
+	const pick = reader(envelope && typeof envelope === "object" && !Array.isArray(envelope) ? envelope : raw);
+	const dependents = pick("Dependents");
+	return {
+		AuthorizedAt: toText(pick("AuthorizedAt")) || null,
+		HoursSinceAuthorization: toNullableNumber(pick("HoursSinceAuthorization")),
+		DeadlineHours: toNumber(pick("DeadlineHours")),
+		PastDeadline: pick("PastDeadline") === true,
+		LoadShipped: pick("LoadShipped") === true,
+		LoadDischarged: pick("LoadDischarged") === true,
+		Text: toText(pick("Text")),
+		Dependents: Array.isArray(dependents) ? dependents.map(toText).filter(d => d !== "") : [],
+	};
+}
+
+/**
+ * Linhas do aviso, na ordem: há quanto tempo foi autorizada (e se o prazo passou), se a mercadoria saiu ou foi
+ * descarregada, o texto configurado e os dependentes. Sem aviso (cobertura desligada ou consulta falha): nenhuma.
+ */
+export function cancellationWarningLines(w: NfeCancellationWarning): string[] {
+	if (!w) return [];
+	const lines: string[] = [];
+
+	if (w.HoursSinceAuthorization !== null && w.HoursSinceAuthorization !== undefined) {
+		const elapsed = plural(w.HoursSinceAuthorization, "hora", "horas");
+		const deadline = plural(w.DeadlineHours, "hora", "horas");
+		lines.push(w.PastDeadline
+			? `NF autorizada há ${elapsed}. O prazo regular é de ${deadline} e já passou.`
+			: `NF autorizada há ${elapsed}. O prazo regular é de ${deadline}.`);
+	}
+
+	if (w.LoadDischarged) {
+		lines.push("A mercadoria já foi descarregada.");
+	} else if (w.LoadShipped) {
+		lines.push("A mercadoria já saiu.");
+	}
+
+	if (w.Text) lines.push(w.Text);
+
+	if (w.Dependents.length > 0) {
+		lines.push(`Cancele antes os documentos dependentes: ${w.Dependents.join(", ")}.`);
+	}
+	return lines;
+}
+
+/** Dependentes vivos: o servidor recusa o cancelamento, então o botão de confirmar não habilita. */
+export function cancellationBlocked(w: NfeCancellationWarning): boolean {
+	return (w?.Dependents?.length ?? 0) > 0;
+}
+
+/**
+ * Aviso de cancelamento do documento de saída. Cobertura desligada ou STANDALONE: nenhuma requisição além das opções já
+ * guardadas. Falha da consulta: `null`, e o diálogo abre sem o aviso (avisa, não bloqueia; quem recusa é o servidor).
+ */
+export async function requestCancellationWarning(invoiceKey: string): Promise<NfeCancellationWarning> {
+	const options = await requestFiscalCoverageOptions();
+	if (!options.Enabled || !invoiceKey) return null;
+
+	const result = await sendJson("GET", ServerRoutes.salesInvoicesGetCancellationWarning(invoiceKey));
+	return result.ok ? normalizeCancellationWarning(result.data) : null;
+}

@@ -1,0 +1,148 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers'
+	}">
+	<!-- Cobertura fiscal do documento de saída (GAC-1226 §5.4 e §9): o saldo de cada linha em kg e R$, os vínculos
+	     vigentes e, à parte, os estornados (motivo, quem e quando). Lidos de FiscalCoverageForInvoice para o JSONModel
+	     `coverage` pela FiscalCoverageSection. "Vincular saldo", "Estornar vínculo" e "Conferir chave" só com a
+	     permissão (CanManage). Antes da resposta, ou depois de uma falha, as tabelas não aparecem. -->
+	<VBox busy="{coverage>/Loading}" busyIndicatorDelay="0">
+		<MessageStrip
+			type="Error"
+			showIcon="true"
+			text="{coverage>/Error}"
+			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Warning"
+			showIcon="true"
+			text="{coverage>/UnitWarning}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/UnitWarning} }"
+			class="sapUiSmallMarginBottom"/>
+		<Table
+			id="invoiceCoverageLinesTable"
+			class="sapUiSizeCondensed"
+			items="{coverage>/Lines}"
+			visible="{= ${coverage>/Loaded} === true }"
+			noDataText="Nenhuma linha na cobertura fiscal.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Saldo da NF" level="H3"/>
+					<ToolbarSpacer/>
+					<!-- Nota informada à mão (sem esboço do Siagro) com vínculo pendente: confere a chave no TaxPlus. -->
+					<Button
+						text="Conferir chave"
+						icon="sap-icon://validate"
+						press=".onCoverageVerifyKey"
+						visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>/HasPendingLink} === true &amp;&amp; !${path: 'SapDraftEntry', targetType: 'any'} }"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="14rem"><Text text="Produto"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg da linha"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg vinculado"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ da linha"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ vinculado"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+				<Column width="9rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
+						<ObjectNumber number="{ path: 'coverage>LineQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LinkedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemainingQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LineAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LinkedAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemainingAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Button
+							text="Vincular saldo"
+							press=".onCoverageLinkOpen"
+							visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>CanLink} === true }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="invoiceCoverageLinksTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/CurrentLinks}"
+			visible="{= ${coverage>/Loaded} === true }"
+			noDataText="Nenhum vínculo vigente.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos vigentes" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="Entrega"/></Column>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Carga"/></Column>
+				<Column width="7rem"><Text text="Tipo"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="7rem"><Text text="Vínculo"/></Column>
+				<Column width="6rem"><Text text="Origem"/></Column>
+				<Column width="10rem"><Text text="Criado"/></Column>
+				<Column width="9rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>DeliveryNumber}"/>
+						<Text text="{coverage>ContractCode}"/>
+						<Text text="{coverage>LoadCode}"/>
+						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus
+							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
+							state="{= ${coverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
+						<Text text="{= ${coverage>Origin} === 'Manual' ? 'Manual' : 'Sistema' }"/>
+						<Text text="{ parts: [ 'coverage>CreatedBy', 'coverage>CreatedAt' ], formatter: '.formatCoverageWhoWhen' }"/>
+						<Button
+							text="Estornar vínculo"
+							type="Reject"
+							press=".onCoverageReverseOpen"
+							visible="{= ${coverage>/CanManage} === true }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="invoiceCoverageReversedTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/ReversedLinks}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/ReversedLinks}.length &gt; 0 }">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos estornados" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="Entrega"/></Column>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column><Text text="Motivo"/></Column>
+				<Column width="12rem"><Text text="Estornado"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>DeliveryNumber}"/>
+						<Text text="{coverage>ContractCode}"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>ReversalReason}"/>
+						<Text text="{ parts: [ 'coverage>ReversedBy', 'coverage>ReversedAt' ], formatter: '.formatCoverageWhoWhen' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

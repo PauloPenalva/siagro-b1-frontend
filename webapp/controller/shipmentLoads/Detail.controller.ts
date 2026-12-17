@@ -34,9 +34,10 @@ import { Link$PressEvent } from "sap/m/Link";
 import SearchField, { SearchField$LiveChangeEvent, SearchField$SearchEvent } from "sap/m/SearchField";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import {
-  COVERAGE_OFF, acceptsShipments, cachedFiscalCoverageOptions, canBillLoad, coverageBoard, FiscalCoverageLink,
-  FiscalCoverageOptions, mayHaveAdvanceNote, normalizeCoverage, requestFiscalCoverageOptions, unassessedText,
+  acceptsShipments, canBillLoad, FiscalCoverageLink, LoadCoverageView, loadCoverageView, mayHaveAdvanceNote,
+  requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
+import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
   filterPlannedPurchaseReleases, findRowIndex, parsePlannedQuantity, PlannedContractType, PlannedPurchaseRelease,
   PlannedSalesRelease, plannedReleaseKey,
@@ -205,13 +206,17 @@ export default class Detail extends BaseController {
 
   private _sapLink: SapInvoiceLinkDialog;
 
+  /** Cobertura fiscal (GAC-1226 §9): modelo `coverage`, nasce desligado; as opções chegam no route matched. */
+  private _coverage: FiscalCoverageSection<LoadCoverageView>;
+
 
   onInit(): void {
     this.getView().setModel(new JSONModel({}), "ship");
     this.getView().setModel(new JSONModel([]), "shipReleases");
     this.getView().setModel(new JSONModel({ visible: false, Rows: [] }), "pendingRefusal");
     // Cobertura fiscal (GAC-1226): nasce desligada; as opções chegam no route matched.
-    this.getView().setModel(new JSONModel(this.coverageData(cachedFiscalCoverageOptions() ?? COVERAGE_OFF)), "coverage");
+    this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.fiscalCoverageForLoad, loadCoverageView,
+      "Não foi possível ler a cobertura fiscal da carga");
     this.initSapLinkFlags();
 
     // O value help do armazém grava com setValue, que não dispara `change` no Input: a lista de
@@ -291,8 +296,7 @@ export default class Detail extends BaseController {
 
     this._loadKey = id;
     // A view sobrevive à troca de carga: o quadro da carga anterior não pode aparecer até a resposta chegar.
-    const knownCoverage = cachedFiscalCoverageOptions();
-    (this.getView().getModel("coverage") as JSONModel).setData(this.coverageData(knownCoverage ?? COVERAGE_OFF));
+    const knownCoverage = this._coverage.reset(id);
     // Síncrono, antes do round trip: a view sobrevive à troca de carga e a tabela não pode mostrar (nem
     // recarregar, no refreshAll) as divergências da carga anterior. Modo SAP já conhecido e cobertura sabidamente
     // desligada: liga na hora; senão desliga. Com a cobertura ligada (GAC-1226 §9) o quadro da cobertura substitui as
@@ -310,8 +314,8 @@ export default class Detail extends BaseController {
         this.bindDivergences(id);
       }
       if (options.Enabled) {
-        (this.getView().getModel("coverage") as JSONModel).setData(this.coverageData(options));
-        void this.refreshCoverage(id);
+        this._coverage.applyOptions(options);
+        void this._coverage.refresh(id);
       }
     }).catch((e: unknown) => Log.error("Não foi possível obter o modo de integração do sistema.", (e as Error)?.message));
     this.bindElement(`/ShipmentLoads(${id})`);
@@ -1696,64 +1700,12 @@ export default class Detail extends BaseController {
 
     // GAC-1226 §9: faturar, expedir, desvincular e cancelar mudam Real, Fiscal e Saldo. Só com a cobertura ligada:
     // desligada, a tela não faz requisição nova.
-    if ((this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true) {
-      void this.refreshCoverage(loadKey);
-    }
+    void this._coverage.refresh(loadKey);
   }
 
   /* ------------------------------------------------------------------ */
   /* Cobertura fiscal (GAC-1226 §6, §8 e §9)                             */
   /* ------------------------------------------------------------------ */
-
-  /**
-   * Dados do modelo `coverage`: as opções da sessão e o quadro VAZIO. `Loaded` só vira true com a resposta da function:
-   * antes dela (e depois de uma falha) o quadro e os vínculos não aparecem, para zero não passar por número real.
-   */
-  private coverageData(options: FiscalCoverageOptions): object {
-    return {
-      ...options,
-      Summary: normalizeCoverage(null),
-      Board: [],
-      UnassessedText: "",
-      // Com a cobertura ligada a leitura vem em seguida (route matched): a seção já nasce ocupada.
-      Loading: options.Enabled === true,
-      Loaded: false,
-      Error: "",
-    };
-  }
-
-  /**
-   * Lê Real, Fiscal e Saldo da carga (FiscalCoverageForLoad) para o quadro. Resposta de outra carga é descartada. Durante
-   * a leitura a seção fica ocupada; numa releitura o quadro anterior (real) continua à vista até a resposta. A falha
-   * esvazia o quadro e fica escrita na própria seção.
-   */
-  private async refreshCoverage(loadKey: string): Promise<void> {
-    if (!loadKey) return;
-    const model = this.getView().getModel("coverage") as JSONModel;
-    model.setProperty("/Loading", true);
-
-    const result = await sendJson("GET", ServerRoutes.fiscalCoverageForLoad(loadKey));
-    if (this._loadKey !== loadKey) return;
-
-    if (!result.ok) {
-      const empty = normalizeCoverage(null);
-      model.setProperty("/Summary", empty);
-      model.setProperty("/Board", []);
-      model.setProperty("/UnassessedText", "");
-      model.setProperty("/Loaded", false);
-      model.setProperty("/Error", `Não foi possível ler a cobertura fiscal da carga: ${result.message}`);
-      model.setProperty("/Loading", false);
-      return;
-    }
-
-    const summary = normalizeCoverage(result.data);
-    model.setProperty("/Summary", summary);
-    model.setProperty("/Board", coverageBoard(summary));
-    model.setProperty("/UnassessedText", unassessedText(summary));
-    model.setProperty("/Loaded", true);
-    model.setProperty("/Error", "");
-    model.setProperty("/Loading", false);
-  }
 
   /**
    * Há NF antecipada viva entre os documentos de saída já carregados na grade (normal, não cancelada). Lê só o que a

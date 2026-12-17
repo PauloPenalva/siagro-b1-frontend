@@ -16,7 +16,9 @@ import {
   isEmittedNfeStatus, isIssuedBySiagroInSap, isLinkedToSapInvoice, isManualTaxDocumentBlocked, cancelsThroughSefaz,
   canVoidNfeNumber, nfeOutcomeMessage, NfeOutcome, salesInvoiceNfeStatusFilter,
 } from "siagrob1/helpers/NfeHelpers";
-import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
+import {
+  confirmCancelWithWarnings, loadSalesInvoiceCancelWarnings, openNfeCancelDialog,
+} from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { sendJson, odataValue } from "siagrob1/helpers/FetchHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -323,6 +325,9 @@ export default class Main extends BaseController {
       return;
     }
 
+    // Aviso da cobertura fiscal (GAC-1226 §8) nos dois diálogos; desligada, nenhuma requisição e o diálogo de hoje.
+    const warnings = await loadSalesInvoiceCancelWarnings(ctx.getProperty("Key") as string, (busy) => this.setBusy(busy));
+
     // NF-e autorizada no STANDALONE: o cancelamento vai pela SEFAZ, com justificativa. Documento emitido pelo SAP
     // segue o cancelamento comum, que o servidor recusa com a mensagem do caso.
     if (cancelsThroughSefaz({
@@ -330,7 +335,7 @@ export default class Main extends BaseController {
       InvoiceStatus: ctx.getProperty("InvoiceStatus") as string,
       SapDraftEntry: ctx.getProperty("SalesInvoice/SapDraftEntry") as number,
     }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean)) {
-      const justification = await openNfeCancelDialog(this.getView());
+      const justification = await openNfeCancelDialog(this.getView(), undefined, warnings.lines, warnings.blocked);
       if (justification === null) {
         return;
       }
@@ -358,7 +363,7 @@ export default class Main extends BaseController {
       return;
     }
 
-    if (await DialogHelper.confirmDialog("Cancelar Documento de Saída ?")) {
+    if (await confirmCancelWithWarnings(this.getView(), "Cancelar Documento de Saída ?", warnings)) {
       const oModel = this.getModel() as ODataModel;
       const action = oModel.bindContext("/SalesInvoicesCancel(...)");
       action.setParameter("Key", ctx.getProperty("Key"));

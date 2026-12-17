@@ -7,7 +7,7 @@
 	}">
 	<!-- Cobertura fiscal da carga (GAC-1226 §9): Real, Fiscal e Saldo calculados no servidor
 	     (FiscalCoverageForLoad), lidos para o JSONModel `coverage` ao abrir a carga e depois de
-	     cada ação (Detail#refreshCoverage). Só aparece com a cobertura ligada; no lugar da
+	     cada ação (FiscalCoverageSection#refresh). Só aparece com a cobertura ligada; no lugar da
 	     subseção Divergências. Expressões sobre o JSONModel comparam valores puros. -->
 	<!-- Loading: seção ocupada durante a leitura. Loaded: quadro e vínculos só com a resposta da function;
 	     antes dela, ou depois de uma falha, nada de zeros que pareçam reais. -->

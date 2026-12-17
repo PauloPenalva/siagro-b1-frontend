@@ -27,7 +27,9 @@ import {
   isReturnTaxDocumentFormComplete, SalesReturnTaxDocumentFields,
 } from "siagrob1/helpers/NfeHelpers";
 import { localIsoDate } from "siagrob1/helpers/DateHelpers";
-import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
+import {
+  confirmCancelWithWarnings, loadSalesInvoiceCancelWarnings, openNfeCancelDialog,
+} from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
 import { NfeReturnRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeReturnPayload } from "siagrob1/helpers/NfeReturnHelpers";
 import { IcmsComplementRow, complementRowsFrom, buildIcmsComplementPayload, canComplementIcms } from "siagrob1/helpers/SalesIcmsComplementHelpers";
@@ -38,10 +40,21 @@ import { openNfeCorrectionDialog } from "siagrob1/dialogs/NfeCorrectionDialog";
 import { Button$PressEvent } from "sap/m/Button";
 import Control from "sap/ui/core/Control";
 import SapTable from "sap/m/Table";
-import { ListBase$UpdateFinishedEvent } from "sap/m/ListBase";
+import { ListBase$SelectionChangeEvent, ListBase$UpdateFinishedEvent } from "sap/m/ListBase";
 import { Link$PressEvent } from "sap/m/Link";
 import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
 import { showCteFreights, suspendCteFreights } from "siagrob1/helpers/CteFreightsBinding";
+import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
+import {
+  CoverageLinkLimits, FiscalCoverageDelivery, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
+  formatBrl, formatKg, invoiceCoverageView, linkLimits, normalizeCoverage, parseBrNumber, suggestLink, validateLink,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
+import { odataCollection } from "siagrob1/helpers/FetchHelpers";
+import formatter from "siagrob1/model/formatter";
+import Fragment from "sap/ui/core/Fragment";
+
+/** Entrega oferecida no "Vincular saldo", com o que falta de NF nela (null = desconhecido). */
+type CoverageLinkDelivery = FiscalCoverageDelivery & { LackQuantity: number; LackAmount: number };
 
 /**
  * @namespace siagrob1.controller.salesInvoices
@@ -50,8 +63,22 @@ export default class Detail extends BaseController {
 
 	private nfeEmail: NfeEmailHelper;
 
+  /** Cobertura fiscal (GAC-1226 §5.4 e §9): modelo `coverage`; desligada, só as opções da sessão. */
+  private _coverage: FiscalCoverageSection<InvoiceCoverageView>;
+  private _coverageLinkDialog: Dialog;
+  private _coverageReverseDialog: Dialog;
+  /** Linha da NF do "Vincular saldo" aberto (os limites dependem dela e da entrega escolhida). */
+  private _coverageLine: InvoiceCoverageLine;
+  private _coverageLimits: CoverageLinkLimits;
+  private _coverageReverseKey: string;
+  private _coverageInFlight = false;
+
 	onInit(): void  {	
 		this.nfeEmail = new NfeEmailHelper(this.getView(), 1, ServerRoutes.salesInvoicesSendNfeEmail);
+		this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.fiscalCoverageForInvoice, invoiceCoverageView,
+			"Não foi possível ler a cobertura fiscal do documento");
+		this.getView().setModel(new JSONModel({}), "coverageLink");
+		this.getView().setModel(new JSONModel({}), "coverageReverse");
 		this.bindTransportGroupVisibility();
 		this.getRouter().getRoute("salesInvoicesDetail").attachPatternMatched((ev) => this.detailRouteMatched(ev));
 	}
@@ -86,6 +113,7 @@ export default class Detail extends BaseController {
 			void this.refreshSapNfeState(id);
 			void this.refreshNfeReturnFromContext();
 			void this.refreshIcmsComplementFromContext();
+			void this._coverage.open(id);
 
 			return;
 		}
@@ -318,6 +346,8 @@ export default class Detail extends BaseController {
         // a releitura falhar não pode deixar a tela ocupada
       }
       void this.refreshSapNfeState();
+      // Emitir, cancelar e conferir mudam a situação dos vínculos (GAC-1226 §5.3). Desligada: nada.
+      void this._coverage.refresh();
       this.setBusy(false);
     }
   }
@@ -819,10 +849,15 @@ export default class Detail extends BaseController {
       TaxDocumentIssuedByThirdParty: ctx.getProperty("TaxDocumentIssuedByThirdParty") as boolean,
     }, (this.getModel("ui") as JSONModel).getProperty("/sapMode") as boolean);
 
+    // Aviso da cobertura fiscal (GAC-1226 §8) nos dois diálogos; desligada, nenhuma requisição e o diálogo de hoje. O
+    // caminho sem justificativa só continua um pedido já aberto: não abre diálogo, e o servidor recusa dependentes.
+    const warningsFor = () => loadSalesInvoiceCancelWarnings(ctx.getProperty("Key") as string, (busy) => this.setBusy(busy));
+
     switch (route) {
       case "SefazWithJustification":
       case "SapWithJustification": {
-        const justification = await openNfeCancelDialog(this.getView());
+        const warnings = await warningsFor();
+        const justification = await openNfeCancelDialog(this.getView(), undefined, warnings.lines, warnings.blocked);
         if (justification !== null) {
           await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: justification });
         }
@@ -832,7 +867,7 @@ export default class Detail extends BaseController {
         await this.runNfeAction(ServerRoutes.salesInvoicesCancelNfe, ctx, { Justification: "" });
         return;
       default:
-        if (await DialogHelper.confirmDialog("Cancelar documento de saída ?")) {
+        if (await confirmCancelWithWarnings(this.getView(), "Cancelar documento de saída ?", await warningsFor())) {
           await this.invokeAction("/SalesInvoicesCancel(...)", ctx, "Documento de saída cancelado com sucesso.");
         }
     }
@@ -857,9 +892,234 @@ export default class Detail extends BaseController {
       } catch {
         // a releitura falhar não pode deixar a tela ocupada
       }
+      void this._coverage.refresh();
     } finally {
       this.setBusy(false);
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Cobertura fiscal (GAC-1226 §5.4 e §9)                               */
+  /* ------------------------------------------------------------------ */
+
+  private static readonly COVERAGE_LINK_DIALOG = "siagrob1.view.salesInvoices.fragments.CoverageLinkDialog";
+  private static readonly COVERAGE_REVERSE_DIALOG = "siagrob1.view.salesInvoices.fragments.CoverageReverseDialog";
+
+  /** "maria em 17/12/2026 10:00": quem e quando criou ou estornou o vínculo. */
+  formatCoverageWhoWhen(by: string, at: string): string {
+    const when = at ? formatter.formatDateTime(at) : "";
+    return [by, when].filter(Boolean).join(" em ");
+  }
+
+  /** Executa uma ação da cobertura por vez (duplo clique não grava duas vezes). */
+  private async runCoverageAction(action: () => Promise<void>): Promise<void> {
+    if (this._coverageInFlight) return;
+    this._coverageInFlight = true;
+    try {
+      await action();
+    } finally {
+      this._coverageInFlight = false;
+    }
+  }
+
+  /** "Conferir chave" da nota informada à mão (§5.3): pergunta ao TaxPlus se a chave está autorizada. */
+  async onCoverageVerifyKey(): Promise<void> {
+    const key = (this.getView().getBindingContext() as Context)?.getProperty("Key") as string;
+    if (!key) return;
+
+    await this.runCoverageAction(async () => {
+      this.setBusy(true);
+      try {
+        const result = await sendJson("POST", ServerRoutes.fiscalCoverageVerifyKey, { Key: key });
+        if (!result.ok) {
+          MessageBox.error(result.message);
+          return;
+        }
+
+        switch (odataValue<string>(result.data)) {
+          case "Verified":
+            MessageToast.show("Chave confirmada: a nota está autorizada e o vínculo passa a contar no Fiscal.");
+            break;
+          case "NotAuthorized":
+            MessageBox.warning("A chave existe no TaxPlus, mas a nota não está autorizada. O vínculo continua pendente.");
+            break;
+          case "NoKey":
+            MessageBox.warning("O documento não tem chave de acesso válida (44 dígitos). Informe a nota com a chave.");
+            break;
+          default:
+            MessageBox.warning("O TaxPlus não encontrou esta chave. O vínculo continua pendente.");
+        }
+      } finally {
+        this.setBusy(false);
+      }
+      await this._coverage.refresh();
+    });
+  }
+
+  /** "Vincular saldo" da linha: lista as entregas que ela pode cobrir. */
+  async onCoverageLinkOpen(ev: Button$PressEvent): Promise<void> {
+    const line = ev.getSource().getBindingContext("coverage")?.getObject() as InvoiceCoverageLine;
+    if (!line?.SalesInvoiceItemKey) return;
+
+    this._coverageLine = line;
+    this._coverageLimits = null;
+    const model = this.getView().getModel("coverageLink") as JSONModel;
+    model.setData({
+      ItemCode: line.ItemCode,
+      ItemName: line.ItemName,
+      LineText: `Saldo da linha da NF: ${formatKg(line.RemainingQuantity)} kg e ${formatBrl(line.RemainingAmount)}.`,
+      Deliveries: [],
+      HasSelection: false,
+      QuantityText: "",
+      AmountText: "",
+      Message: "",
+      LimitText: "",
+      LoadError: "",
+      Busy: true,
+    });
+
+    this._coverageLinkDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_LINK_DIALOG);
+    this.coverageLinkTable()?.removeSelections(true);
+    this._coverageLinkDialog.open();
+
+    const result = await sendJson("GET", ServerRoutes.fiscalCoverageLinkableDeliveries(line.SalesInvoiceItemKey));
+    if (this._coverageLine !== line) return;
+
+    if (!result.ok) {
+      model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
+    } else {
+      // A coleção passa pelo mesmo normalizador do resumo (PascalCase ou camelCase, decimal em texto).
+      const deliveries = normalizeCoverage({ Deliveries: odataCollection<unknown>(result.data) }).Deliveries;
+      model.setProperty("/Deliveries", deliveries.map((d): CoverageLinkDelivery => {
+        const limits = linkLimits(line, d);
+        return { ...d, LackQuantity: limits.LackQuantity, LackAmount: limits.LackAmount };
+      }));
+    }
+    model.setProperty("/Busy", false);
+  }
+
+  private coverageLinkTable(): SapTable {
+    return Fragment.byId(`${this.getView().getId()}_${Detail.COVERAGE_LINK_DIALOG}`, "coverageLinkDeliveriesTable") as SapTable;
+  }
+
+  /** Escolheu a entrega: sugere o máximo que cabe nos dois lados (saldo da linha e falta da entrega). */
+  onCoverageLinkDeliverySelect(ev: ListBase$SelectionChangeEvent): void {
+    const delivery = ev.getParameter("listItem")?.getBindingContext("coverageLink")?.getObject() as CoverageLinkDelivery;
+    const model = this.getView().getModel("coverageLink") as JSONModel;
+    if (!delivery || !this._coverageLine) return;
+
+    const limits = linkLimits(this._coverageLine, delivery);
+    const suggestion = suggestLink(limits);
+    this._coverageLimits = limits;
+
+    const unknown = limits.LackQuantity === null || limits.LackAmount === null
+      ? " A falta da entrega não é conhecida (sem apuração ou sem preço): vale o saldo da linha." : "";
+    model.setProperty("/HasSelection", true);
+    model.setProperty("/QuantityText", formatKg(suggestion.Quantity));
+    model.setProperty("/AmountText",
+      suggestion.Amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    model.setProperty("/LimitText",
+      `Máximo nesta entrega: ${formatKg(limits.MaxQuantity)} kg e ${formatBrl(limits.MaxAmount)}.${unknown}`);
+    this.onCoverageLinkInputChange();
+  }
+
+  onCoverageLinkInputChange(): void {
+    const model = this.getView().getModel("coverageLink") as JSONModel;
+    if (!this._coverageLimits) return;
+    model.setProperty("/Message", validateLink(
+      model.getProperty("/QuantityText") as string, model.getProperty("/AmountText") as string, this._coverageLimits));
+  }
+
+  async onCoverageLinkConfirm(): Promise<void> {
+    const model = this.getView().getModel("coverageLink") as JSONModel;
+    const delivery = this.coverageLinkTable()?.getSelectedItem()?.getBindingContext("coverageLink")?.getObject() as CoverageLinkDelivery;
+    if (!delivery || !this._coverageLine || !this._coverageLimits) return;
+
+    const quantityText = model.getProperty("/QuantityText") as string;
+    const amountText = model.getProperty("/AmountText") as string;
+    const message = validateLink(quantityText, amountText, this._coverageLimits);
+    if (message) {
+      model.setProperty("/Message", message);
+      return;
+    }
+
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      try {
+        // kg e R$ vão como número (o OData recusa decimal como texto).
+        const result = await sendJson("POST", ServerRoutes.fiscalCoverageCreateLink, {
+          SalesInvoiceItemKey: this._coverageLine.SalesInvoiceItemKey,
+          DeliveryItemKey: delivery.DeliveryItemKey,
+          SalesContractKey: delivery.SalesContractKey,
+          Quantity: parseBrNumber(quantityText),
+          Amount: parseBrNumber(amountText),
+        });
+        if (!result.ok) {
+          MessageBox.error(result.message);
+          return;
+        }
+        this._coverageLinkDialog.close();
+        MessageToast.show("Saldo vinculado.");
+      } finally {
+        model.setProperty("/Busy", false);
+      }
+      await this._coverage.refresh();
+    });
+  }
+
+  onCoverageLinkClose(): void {
+    this._coverageLine = null;
+    this._coverageLinkDialog?.close();
+  }
+
+  /** "Estornar vínculo": pede o motivo, obrigatório. */
+  async onCoverageReverseOpen(ev: Button$PressEvent): Promise<void> {
+    const link = ev.getSource().getBindingContext("coverage")?.getObject() as InvoiceCoverageLink;
+    if (!link?.Key) return;
+
+    this._coverageReverseKey = link.Key;
+    (this.getView().getModel("coverageReverse") as JSONModel).setData({
+      Reason: "",
+      Touched: false,
+      Busy: false,
+      Description: `Entrega ${link.DeliveryNumber || "-"}, contrato ${link.ContractCode || "-"}: `
+        + `${formatKg(link.Quantity)} kg e ${formatBrl(link.Amount)}.`,
+    });
+    this._coverageReverseDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_REVERSE_DIALOG);
+    this._coverageReverseDialog.open();
+  }
+
+  async onCoverageReverseConfirm(): Promise<void> {
+    const model = this.getView().getModel("coverageReverse") as JSONModel;
+    const reason = ((model.getProperty("/Reason") as string) ?? "").trim();
+    if (!reason) {
+      // A mesma mensagem do servidor (FiscalCoverageReverseLinkService), no campo.
+      model.setProperty("/Reason", "");
+      model.setProperty("/Touched", true);
+      MessageToast.show("Informe o motivo do estorno do vínculo.");
+      return;
+    }
+
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      try {
+        const result = await sendJson("POST", ServerRoutes.fiscalCoverageReverseLink,
+          { Key: this._coverageReverseKey, Reason: reason });
+        if (!result.ok) {
+          MessageBox.error(result.message);
+          return;
+        }
+        this._coverageReverseDialog.close();
+        MessageToast.show("Vínculo estornado.");
+      } finally {
+        model.setProperty("/Busy", false);
+      }
+      await this._coverage.refresh();
+    });
+  }
+
+  onCoverageReverseClose(): void {
+    this._coverageReverseDialog?.close();
   }
 
   /* ------------------------------------------------------------------ */

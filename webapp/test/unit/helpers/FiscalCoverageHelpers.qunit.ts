@@ -1,6 +1,9 @@
 import {
 	normalizeCoverage, normalizeCoverageOptions, canBillLoad, acceptsShipments, balanceExplanation, unassessedText,
 	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
+	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
+	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
+	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -191,4 +194,195 @@ QUnit.test("mayHaveAdvanceNote: só com a cobertura ligada e um sinal da NF ante
 	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 0, false), false, "sem sinal: trava de hoje");
 	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 0.0005, false), false, "abaixo da tolerância");
 	assert.strictEqual(mayHaveAdvanceNote(false, "Invoiced", 2000, true), false, "cobertura desligada");
+});
+
+QUnit.module("FiscalCoverageHelpers - aviso de cancelamento (§8)");
+
+function warning(overrides: Partial<NfeCancellationWarning> = {}): NfeCancellationWarning {
+	return {
+		...normalizeCancellationWarning({
+			AuthorizedAt: "2026-12-16T08:00:00", HoursSinceAuthorization: 30, DeadlineHours: 24, PastDeadline: true,
+			LoadShipped: false, LoadDischarged: false, Text: "Confira com o fiscal antes de cancelar.", Dependents: [],
+		}),
+		...overrides,
+	};
+}
+
+QUnit.test("cancellationWarningLines: autorizada há 30 horas, prazo de 24 passou, texto configurado", function (assert) {
+	assert.deepEqual(cancellationWarningLines(warning()), [
+		"NF autorizada há 30 horas. O prazo regular é de 24 horas e já passou.",
+		"Confira com o fiscal antes de cancelar.",
+	]);
+});
+
+QUnit.test("cancellationWarningLines: dentro do prazo não diz que passou", function (assert) {
+	const lines = cancellationWarningLines(warning({ HoursSinceAuthorization: 1, PastDeadline: false }));
+	assert.strictEqual(lines[0], "NF autorizada há 1 hora. O prazo regular é de 24 horas.");
+});
+
+QUnit.test("cancellationWarningLines: mercadoria saiu ou foi descarregada", function (assert) {
+	assert.deepEqual(cancellationWarningLines(warning({ LoadShipped: true })).slice(1, 2), ["A mercadoria já saiu."]);
+	assert.deepEqual(cancellationWarningLines(warning({ LoadShipped: true, LoadDischarged: true })).slice(1, 2),
+		["A mercadoria já foi descarregada."], "descarregada substitui a saída");
+});
+
+QUnit.test("cancellationWarningLines: dependentes listados por último; cancellationBlocked", function (assert) {
+	const w = warning({ Dependents: ["devolução 000123 (Confirmada)", "devolução 000124 (Pendente)"] });
+	const lines = cancellationWarningLines(w);
+	assert.strictEqual(lines[lines.length - 1],
+		"Cancele antes os documentos dependentes: devolução 000123 (Confirmada), devolução 000124 (Pendente).");
+	assert.strictEqual(cancellationBlocked(w), true);
+	assert.strictEqual(cancellationBlocked(warning()), false);
+	assert.strictEqual(cancellationBlocked(null), false, "sem aviso não bloqueia");
+});
+
+QUnit.test("cancellationWarningLines: sem autorização, só o texto; aviso vazio, nada", function (assert) {
+	assert.deepEqual(cancellationWarningLines(warning({ AuthorizedAt: null, HoursSinceAuthorization: null, PastDeadline: false })),
+		["Confira com o fiscal antes de cancelar."]);
+	assert.deepEqual(cancellationWarningLines(normalizeCancellationWarning({})), [], "cobertura desligada: DTO vazio");
+	assert.deepEqual(cancellationWarningLines(null), [], "falha na consulta: sem aviso");
+});
+
+QUnit.test("normalizeCancellationWarning: camelCase e envelope de valor", function (assert) {
+	const w = normalizeCancellationWarning({
+		hoursSinceAuthorization: 30, deadlineHours: 24, pastDeadline: true, loadShipped: true, loadDischarged: false,
+		text: "x", dependents: ["devolução 1 (Pendente)"],
+	});
+	assert.strictEqual(w.HoursSinceAuthorization, 30);
+	assert.strictEqual(w.PastDeadline, true);
+	assert.deepEqual(w.Dependents, ["devolução 1 (Pendente)"]);
+	assert.strictEqual(normalizeCancellationWarning({ HoursSinceAuthorization: null }).HoursSinceAuthorization, null);
+	assert.strictEqual(normalizeCancellationWarning({ value: { HoursSinceAuthorization: 5 } }).HoursSinceAuthorization, 5,
+		"envelope { value } do formatador");
+});
+
+QUnit.module("FiscalCoverageHelpers - contrato e documento (§9, §5.4)");
+
+QUnit.test("startDateNotice: data em dd/mm/aaaa; sem data, vazio", function (assert) {
+	assert.strictEqual(startDateNotice("2026-12-01"), "Entregas anteriores a 01/12/2026 não entram.");
+	assert.strictEqual(startDateNotice("2026-12-01T00:00:00"), "Entregas anteriores a 01/12/2026 não entram.");
+	assert.strictEqual(startDateNotice(null), "");
+});
+
+QUnit.test("contractCoverageView: Real, Fiscal e Saldo; sem apuração; aviso de entregas anteriores", function (assert) {
+	const view = contractCoverageView(summary({
+		StartDate: "2026-12-01", HasOlderDeliveries: true, UnassessedCount: 1, UnassessedQuantity: 1000,
+		UnassessedAmount: 2000, MissingPrice: true,
+	}));
+	assert.deepEqual(view.Board.map(r => r.Label), ["Real", "Fiscal", "Saldo"]);
+	assert.strictEqual(view.Board[0].Note, "sem preço em R$");
+	assert.strictEqual(view.UnassessedText, "Sem apuração: 1 NF, 1.000 kg, R$ 2.000,00");
+	assert.strictEqual(view.OlderText, "Entregas anteriores a 01/12/2026 não entram.");
+	assert.strictEqual(contractCoverageView(summary({ StartDate: "2026-12-01" })).OlderText, "",
+		"sem entrega anterior, sem aviso");
+});
+
+QUnit.test("contractCoverageView e invoiceCoverageView vazios: nada de zeros", function (assert) {
+	assert.deepEqual(contractCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] });
+	assert.deepEqual(invoiceCoverageView(null),
+		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "" });
+});
+
+QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da linha, número da entrega", function (assert) {
+	const s = normalizeCoverage({
+		Enabled: true,
+		Links: [
+			{ Key: "a", DeliveryItemKey: "d1", Status: "Active", Quantity: 30000, Amount: 60000 },
+			{ Key: "b", DeliveryItemKey: "d1", Status: "Reversed", Quantity: 10000, Amount: 20000,
+				ReversedBy: "maria", ReversedAt: "2026-12-17T10:00:00", ReversalReason: "NF cancelada" },
+			{ Key: "c", DeliveryItemKey: "d2", Status: "Pending", Quantity: 5000, Amount: 10000 },
+		],
+		Deliveries: [{ DeliveryItemKey: "d1", InvoiceNumber: "000100", LoadCode: "CG01" },
+			{ DeliveryItemKey: "d2", InvoiceNumber: "000101" }],
+		LineBalances: [
+			{ SalesInvoiceItemKey: "i1", ItemCode: "SOJA", LineQuantity: 40000, LineAmount: 80000, LinkedQuantity: 35000, LinkedAmount: 70000 },
+			{ SalesInvoiceItemKey: "i2", ItemCode: "MILHO", LineQuantity: 1000, LineAmount: 500, LinkedQuantity: 1000, LinkedAmount: 500 },
+		],
+	});
+	const view = invoiceCoverageView(s);
+	assert.deepEqual(view.CurrentLinks.map(l => l.Key), ["a", "c"]);
+	assert.deepEqual(view.ReversedLinks.map(l => l.Key), ["b"]);
+	assert.strictEqual(view.ReversedLinks[0].ReversalReason, "NF cancelada");
+	assert.strictEqual(view.CurrentLinks[0].DeliveryNumber, "000100");
+	assert.strictEqual(view.CurrentLinks[1].DeliveryNumber, "000101");
+	assert.strictEqual(view.HasPendingLink, true);
+	assert.strictEqual(view.Lines[0].RemainingQuantity, 5000);
+	assert.strictEqual(view.Lines[0].RemainingAmount, 10000);
+	assert.strictEqual(view.Lines[0].CanLink, true);
+	assert.strictEqual(view.Lines[1].CanLink, false, "linha toda vinculada");
+});
+
+QUnit.module("FiscalCoverageHelpers - vincular saldo (§5.4)");
+
+const line = { SalesInvoiceItemKey: "i1", ItemCode: "SOJA", ItemName: "Soja", LineQuantity: 40000, LineAmount: 80000,
+	LinkedQuantity: 30000, LinkedAmount: 60000 };
+
+function delivery(balanceQuantity: number, balanceAmount: number): FiscalCoverageDelivery {
+	return { ...normalizeCoverage({ Deliveries: [{ DeliveryItemKey: "d1", SalesContractKey: "c1" }] }).Deliveries[0],
+		BalanceQuantity: balanceQuantity, BalanceAmount: balanceAmount };
+}
+
+QUnit.test("parseBrNumber: pt-BR com milhar e vírgula; vazio nulo; inválido NaN", function (assert) {
+	assert.strictEqual(parseBrNumber("1.234,567"), 1234.567);
+	assert.strictEqual(parseBrNumber("1500"), 1500);
+	assert.strictEqual(parseBrNumber("1.500"), 1500, "ponto é milhar");
+	assert.strictEqual(parseBrNumber(" 80.000,00 "), 80000);
+	assert.strictEqual(parseBrNumber(""), null);
+	assert.ok(Number.isNaN(parseBrNumber("4.25")), "ponto decimal não é pt-BR");
+	assert.ok(Number.isNaN(parseBrNumber("abc")));
+});
+
+QUnit.test("linkLimits: o menor entre o saldo da linha e o que falta na entrega", function (assert) {
+	assert.deepEqual(linkLimits(line, delivery(4000, 8000)),
+		{ LineQuantity: 10000, LineAmount: 20000, LackQuantity: 4000, LackAmount: 8000, MaxQuantity: 4000, MaxAmount: 8000 });
+	assert.deepEqual(linkLimits(line, delivery(-100, -200)).MaxQuantity, 0, "entrega já coberta não pede mais");
+	const unknown = linkLimits(line, delivery(null, null));
+	assert.strictEqual(unknown.LackQuantity, null, "sem apuração: falta desconhecida");
+	assert.strictEqual(unknown.MaxQuantity, 10000, "vale só o saldo da linha");
+	assert.strictEqual(unknown.MaxAmount, 20000);
+});
+
+QUnit.test("suggestLink: o limite em kg e o R$ proporcional, também limitado", function (assert) {
+	assert.deepEqual(suggestLink(linkLimits(line, delivery(4000, 8000))), { Quantity: 4000, Amount: 8000 });
+	assert.deepEqual(suggestLink(linkLimits(line, delivery(null, null))), { Quantity: 10000, Amount: 20000 });
+	assert.deepEqual(suggestLink(linkLimits(line, delivery(2500, null))), { Quantity: 2500, Amount: 5000 },
+		"sem preço: R$ pela proporção da linha");
+});
+
+QUnit.test("validateLink: mensagens em pt-BR", function (assert) {
+	const limits = linkLimits(line, delivery(4000, 8000));
+	assert.strictEqual(validateLink("4.000", "8.000,00", limits), "");
+	assert.strictEqual(validateLink("0", "10", limits), "Informe kg e valor maiores que zero.");
+	assert.strictEqual(validateLink("", "10", limits), "Informe kg e valor maiores que zero.");
+	assert.strictEqual(validateLink("4.25", "10", limits), "Número inválido: use o formato 1.234,56.");
+	assert.strictEqual(validateLink("4.000,5", "10", limits),
+		"O kg passa do que falta de NF na entrega (4.000 kg).");
+	assert.strictEqual(validateLink("4.000", "8.000,01", limits),
+		"O valor passa do que falta de NF na entrega (R$ 8.000,00).");
+	const lineOnly = linkLimits(line, delivery(null, null));
+	assert.strictEqual(validateLink("10.001", "10", lineOnly), "O kg passa do saldo da linha da NF (10.000 kg).");
+	assert.strictEqual(validateLink("10", "20.000,01", lineOnly), "O valor passa do saldo da linha da NF (R$ 20.000,00).");
+	assert.strictEqual(validateLink("1", "1", linkLimits(line, delivery(0, 0))),
+		"Esta entrega não tem falta de NF a cobrir.");
+});
+
+QUnit.module("FiscalCoverageHelpers - modelo da seção");
+
+QUnit.test("coverageModelData: ligada nasce ocupada e sem dados; desligada, parada", function (assert) {
+	const on = coverageModelData(normalizeCoverageOptions({ Enabled: true, CanManage: true }), contractCoverageView);
+	assert.strictEqual(on.Loading, true);
+	assert.strictEqual(on.Loaded, false);
+	assert.strictEqual(on.Error, "");
+	assert.strictEqual(on.CanManage, true);
+	assert.deepEqual(on.Board, [], "nada de zeros enquanto lê");
+	const off = coverageModelData(COVERAGE_OFF, loadCoverageView);
+	assert.strictEqual(off.Loading, false);
+	assert.strictEqual(off.Enabled, false);
+});
+
+QUnit.test("loadCoverageView: quadro e sem apuração da carga; vazio sem resumo", function (assert) {
+	const view = loadCoverageView(summary());
+	assert.strictEqual(view.Board.length, 7);
+	assert.strictEqual(view.UnassessedText, "");
+	assert.deepEqual(loadCoverageView(null), { Board: [], UnassessedText: "" });
 });

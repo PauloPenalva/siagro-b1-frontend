@@ -1,0 +1,53 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form">
+	<!-- "Estornar vínculo" (GAC-1226 §5.4): motivo obrigatório, até 500 caracteres (as mesmas regras do servidor).
+	     Não cancela a NF: devolve o saldo da linha e reabre a pendência. Tudo no JSONModel `coverageReverse`. -->
+	<Dialog
+		title="Estornar vínculo"
+		contentWidth="32rem"
+		busy="{coverageReverse>/Busy}"
+		busyIndicatorDelay="0">
+		<content>
+			<VBox class="sapUiSmallMargin">
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="O estorno não cancela a NF: devolve o saldo da linha e reabre a pendência da entrega."
+					class="sapUiSmallMarginBottom"/>
+				<Text text="{coverageReverse>/Description}" class="sapUiSmallMarginBottom"/>
+				<f:Form editable="true">
+					<f:layout>
+						<f:ColumnLayout columnsM="1" columnsL="1" columnsXL="1"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Motivo">
+									<f:fields>
+										<TextArea
+											value="{coverageReverse>/Reason}"
+											rows="3"
+											width="100%"
+											maxLength="500"
+											required="true"
+											valueLiveUpdate="true"
+											valueState="{= ${coverageReverse>/Touched} === true &amp;&amp; !${coverageReverse>/Reason} ? 'Error' : 'None' }"
+											valueStateText="Informe o motivo do estorno do vínculo."/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button text="Estornar vínculo" type="Reject" press=".onCoverageReverseConfirm"/>
+		</beginButton>
+		<endButton>
+			<Button text="Voltar" press=".onCoverageReverseClose"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
