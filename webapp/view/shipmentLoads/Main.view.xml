@@ -40,7 +40,7 @@
 				rows="{
 					path: '/ShipmentLoads',
 					sorter: [ { path: 'RowId', descending: true } ],
-					parameters: { $select: 'Key,Code,Status,IsInTransfer,LoadType,TruckCode,ItemCode,BranchCode,UnitOfMeasureCode' }
+					parameters: { $select: 'Key,Code,Status,IsInTransfer,LoadType,TruckCode,ItemCode,BranchCode,UnitOfMeasureCode,InvoiceExcessQuantity' }
 				}">
 				<t:extension>
 					<OverflowToolbar>
@@ -183,6 +183,22 @@
 								textAlign="End"
 								number="{
 									path: 'InvoicedQuantity',
+									type: 'sap.ui.model.type.Float',
+									formatOptions:{ decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' }
+								}"
+								unit="{UnitOfMeasureCode}"/>
+						</t:template>
+					</t:Column>
+					<!-- GAC-1226 §9: NF acima do expedido (sobra da NF antecipada). Só com a cobertura fiscal ligada;
+					     o campo vai no $select do binding porque a coluna oculta não o pediria (rota tardia dá 404). -->
+					<t:Column label="NF acima do expedido" sortProperty="InvoiceExcessQuantity" hAlign="End" width="10rem"
+						visible="{= ${coverage>/Enabled} === true }">
+						<t:template>
+							<ObjectNumber
+								textAlign="End"
+								state="{= +${path: 'InvoiceExcessQuantity', targetType: 'any'} > 0 ? 'Warning' : 'None' }"
+								number="{
+									path: 'InvoiceExcessQuantity',
 									type: 'sap.ui.model.type.Float',
 									formatOptions:{ decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' }
 								}"

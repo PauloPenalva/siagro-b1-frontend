@@ -61,6 +61,20 @@
 					</List>
 				</Panel>
 
+				<!-- GAC-1226: NF emitida antes da expedição; nada saiu ainda. Logo depois da Planejada, como a carga anda:
+				     ao expedir ela passa a Faturada ou Faturada Parcial. Raia vazia fora da cobertura fiscal. -->
+				<Panel headerText="Faturada antecipada ({panel>/countAdvanceInvoiced})" expandable="false">
+					<List
+						id="listAdvanceInvoiced"
+						updateFinished=".onLaneUpdated"
+						noDataText="Nenhuma carga faturada antecipada."
+						items="{ path: '/ShipmentLoads', parameters: { $orderby: 'Code' } }">
+						<CustomListItem type="Navigation" press=".onOpenLoad">
+							<core:Fragment fragmentName="siagrob1.view.shipmentLoads.fragments.LoadCard" type="XML"/>
+						</CustomListItem>
+					</List>
+				</Panel>
+
 				<Panel headerText="Carregada ({panel>/countOpen})" expandable="false">
 					<List
 						id="listOpen"
@@ -104,19 +118,6 @@
 						id="listInvoiced"
 						updateFinished=".onLaneUpdated"
 						noDataText="Nenhuma carga faturada."
-						items="{ path: '/ShipmentLoads', parameters: { $orderby: 'Code' } }">
-						<CustomListItem type="Navigation" press=".onOpenLoad">
-							<core:Fragment fragmentName="siagrob1.view.shipmentLoads.fragments.LoadCard" type="XML"/>
-						</CustomListItem>
-					</List>
-				</Panel>
-
-				<!-- GAC-1226: NF emitida antes da expedição; nada saiu ainda. Raia vazia fora da cobertura fiscal. -->
-				<Panel headerText="Faturada antecipada ({panel>/countAdvanceInvoiced})" expandable="false">
-					<List
-						id="listAdvanceInvoiced"
-						updateFinished=".onLaneUpdated"
-						noDataText="Nenhuma carga faturada antecipada."
 						items="{ path: '/ShipmentLoads', parameters: { $orderby: 'Code' } }">
 						<CustomListItem type="Navigation" press=".onOpenLoad">
 							<core:Fragment fragmentName="siagrob1.view.shipmentLoads.fragments.LoadCard" type="XML"/>

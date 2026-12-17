@@ -34,6 +34,10 @@ import { Link$PressEvent } from "sap/m/Link";
 import SearchField, { SearchField$LiveChangeEvent, SearchField$SearchEvent } from "sap/m/SearchField";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import {
+  COVERAGE_OFF, acceptsShipments, cachedFiscalCoverageOptions, canBillLoad, coverageBoard, FiscalCoverageLink,
+  FiscalCoverageOptions, normalizeCoverage, requestFiscalCoverageOptions, unassessedText,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
+import {
   filterPlannedPurchaseReleases, findRowIndex, parsePlannedQuantity, PlannedContractType, PlannedPurchaseRelease,
   PlannedSalesRelease, plannedReleaseKey,
 } from "siagrob1/helpers/PlannedReleaseHelpers";
@@ -164,6 +168,18 @@ export default class Detail extends BaseController {
 
   divergenceStatusText = divergenceStatusText;
 
+  /** "Faturar" (GAC-1226 §7.1): as situações de hoje e, com a emissão antecipada ligada, Planejada e Faturada antecipada. */
+  canBill(loadType?: string, status?: string, availableQuantity?: number, advanceBilling?: boolean): boolean {
+    return canBillLoad(
+      { LoadType: loadType ?? "", Status: status ?? "", AvailableQuantity: Number(availableQuantity ?? 0) },
+      advanceBilling === true);
+  }
+
+  /** "Expedir" (GAC-1226 §7.2/§7.3): carga Normal que aceita romaneio. */
+  canShip(loadType?: string, status?: string, invoiceExcessQuantity?: number): boolean {
+    return loadType === "Normal" && acceptsShipments(status ?? "", Number(invoiceExcessQuantity ?? 0));
+  }
+
   private _loadKey: string;
 
   private _refusalDialog: Dialog;
@@ -194,6 +210,8 @@ export default class Detail extends BaseController {
     this.getView().setModel(new JSONModel({}), "ship");
     this.getView().setModel(new JSONModel([]), "shipReleases");
     this.getView().setModel(new JSONModel({ visible: false, Rows: [] }), "pendingRefusal");
+    // Cobertura fiscal (GAC-1226): nasce desligada; as opções chegam no route matched.
+    this.getView().setModel(new JSONModel(this.coverageData(cachedFiscalCoverageOptions() ?? COVERAGE_OFF)), "coverage");
     this.initSapLinkFlags();
 
     // O value help do armazém grava com setValue, que não dispara `change` no Input: a lista de
@@ -272,18 +290,28 @@ export default class Detail extends BaseController {
     if (id == null) return;
 
     this._loadKey = id;
+    // A view sobrevive à troca de carga: o quadro da carga anterior não pode aparecer até a resposta chegar.
+    const knownCoverage = cachedFiscalCoverageOptions();
+    (this.getView().getModel("coverage") as JSONModel).setData(this.coverageData(knownCoverage ?? COVERAGE_OFF));
     // Síncrono, antes do round trip: a view sobrevive à troca de carga e a tabela não pode mostrar (nem
-    // recarregar, no refreshAll) as divergências da carga anterior. Modo SAP já conhecido: liga na hora; senão desliga.
-    // Desconhecido, o modo chega depois: as divergências são ligadas (e requisitadas) só se ele valer true e a carga
-    // da rota ainda for a mesma.
-    if (SAP_INVOICE_LINK_ENABLED && (this.getModel("ui") as JSONModel)?.getProperty("/sapMode") === true) {
+    // recarregar, no refreshAll) as divergências da carga anterior. Modo SAP já conhecido e cobertura sabidamente
+    // desligada: liga na hora; senão desliga. Com a cobertura ligada (GAC-1226 §9) o quadro da cobertura substitui as
+    // divergências, que nem são requisitadas. Desconhecidos, o modo e as opções chegam depois: as divergências são
+    // ligadas só se o modo valer true, a cobertura estiver desligada e a carga da rota ainda for a mesma.
+    if (SAP_INVOICE_LINK_ENABLED && (this.getModel("ui") as JSONModel)?.getProperty("/sapMode") === true
+      && knownCoverage && !knownCoverage.Enabled) {
       this.bindDivergences(id);
     } else {
       this.unbindDivergences();
     }
-    this.applySapLinkVisibility().then(sapMode => {
-      if (SAP_INVOICE_LINK_ENABLED && sapMode && this._loadKey === id && this._divergencesKey !== id) {
+    Promise.all([this.applySapLinkVisibility(), requestFiscalCoverageOptions()]).then(([sapMode, options]) => {
+      if (this._loadKey !== id) return;
+      if (SAP_INVOICE_LINK_ENABLED && sapMode && !options.Enabled && this._divergencesKey !== id) {
         this.bindDivergences(id);
+      }
+      if (options.Enabled) {
+        (this.getView().getModel("coverage") as JSONModel).setData(this.coverageData(options));
+        this.refreshCoverage(id).catch(() => MessageBox.error("Erro ao carregar a cobertura fiscal da carga."));
       }
     }).catch((e: unknown) => Log.error("Não foi possível obter o modo de integração do sistema.", (e as Error)?.message));
     this.bindElement(`/ShipmentLoads(${id})`);
@@ -523,9 +551,14 @@ export default class Detail extends BaseController {
     // (BranchCode, por exemplo, não está em nenhum controle) e o diálogo precisa dos campos todos.
     const fields: (keyof BillingLoad)[] = ["Key", "Code", "ItemCode", "ItemName", "BranchCode", "AvailableQuantity",
       "TruckDriverCode", "TruckDriverName", "TruckCode", "CarrierCardCode", "CarrierName"];
-    const values = await ctx.requestProperty(fields as string[]) as unknown[];
+    const values = await ctx.requestProperty([...fields, "LoadType", "Status"] as string[]) as unknown[];
     const load = Object.fromEntries(fields.map((f, i) => [f, values[i]])) as BillingLoad;
-    await this._billing.open(load);
+    const [loadType, status] = values.slice(fields.length) as string[];
+
+    // GAC-1226 §7.1: carga sem romaneio com a emissão antecipada ligada fatura pelo planejado da liberação.
+    const advance = (this.getView().getModel("coverage") as JSONModel).getProperty("/AdvanceBillingEnabled") === true
+      && loadType === "Normal" && (status === "Planned" || status === "AdvanceInvoiced");
+    await this._billing.open(load, { advance });
   }
 
   async onLinkSapInvoice(): Promise<void> {
@@ -742,9 +775,12 @@ export default class Detail extends BaseController {
           `A carga ${loadCode} tem uma recusa aguardando NF-e de entrada: emita as NF-e ou cancele a recusa.`);
         return;
       }
-      // A UI decide pelo status da carga; o backend, pela existência de documento de saída vivo.
+      // A UI decide pelo status da carga; o backend, pela existência de documento de saída vivo. Com a cobertura
+      // fiscal ligada (GAC-1226 §7.3) pode haver NF antecipada viva: o servidor decide, e a recusa dele aparece pelo
+      // handler global de mensagens OData.
       const closedWarning = closedLoadWarning(
-        loadCode, loadStatus, formatter.formatShipmentLoadStatus(loadStatus), "estornar este romaneio");
+        loadCode, loadStatus, formatter.formatShipmentLoadStatus(loadStatus), "estornar este romaneio",
+        (this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true);
 
       if (closedWarning) {
         MessageBox.warning(closedWarning);
@@ -1655,6 +1691,73 @@ export default class Detail extends BaseController {
     // é JSONModel e só se atualiza relendo a function.
     this.refreshPendingRefusal(loadKey).catch(
       () => MessageBox.error("Erro ao carregar a recusa aguardando NF-e."));
+
+    // GAC-1226 §9: faturar, expedir, desvincular e cancelar mudam Real, Fiscal e Saldo. Só com a cobertura ligada:
+    // desligada, a tela não faz requisição nova.
+    if ((this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true) {
+      this.refreshCoverage(loadKey).catch(
+        () => MessageBox.error("Erro ao carregar a cobertura fiscal da carga."));
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Cobertura fiscal (GAC-1226 §6, §8 e §9)                             */
+  /* ------------------------------------------------------------------ */
+
+  /** Dados do modelo `coverage`: as opções da sessão e o quadro vazio (até a function responder). */
+  private coverageData(options: FiscalCoverageOptions): object {
+    const summary = normalizeCoverage(null);
+    return {
+      ...options,
+      Summary: summary,
+      Board: coverageBoard(summary),
+      UnassessedText: "",
+    };
+  }
+
+  /** Lê Real, Fiscal e Saldo da carga (FiscalCoverageForLoad) para o quadro. Resposta de outra carga é descartada. */
+  private async refreshCoverage(loadKey: string): Promise<void> {
+    if (!loadKey) return;
+    const result = await sendJson("GET", ServerRoutes.fiscalCoverageForLoad(loadKey));
+    if (this._loadKey !== loadKey) return;
+
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
+
+    const summary = normalizeCoverage(result.data);
+    const model = this.getView().getModel("coverage") as JSONModel;
+    model.setProperty("/Summary", summary);
+    model.setProperty("/Board", coverageBoard(summary));
+    model.setProperty("/UnassessedText", unassessedText(summary));
+  }
+
+  /** A NF do vínculo abre o documento de saída (§9). */
+  onOpenCoverageInvoice(ev: Link$PressEvent): void {
+    const link = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageLink;
+    if (link?.SalesInvoiceKey) this.navTo("salesInvoicesDetail", { id: link.SalesInvoiceKey });
+  }
+
+  private _dismissInFlight = false;
+
+  /** "Dispensar" o aviso fiscal da carga (§8): o servidor apaga o aviso e grava a linha no log de alterações. */
+  async onDismissFiscalAlert(): Promise<void> {
+    if (this._dismissInFlight) return;
+    this._dismissInFlight = true;
+
+    this.setBusy(true);
+    try {
+      const result = await sendJson("POST", ServerRoutes.shipmentLoadsDismissFiscalAlert, { Key: this._loadKey });
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return;
+      }
+      MessageToast.show("Aviso dispensado.");
+      this.refreshAll();
+    } finally {
+      this.setBusy(false);
+      this._dismissInFlight = false;
+    }
   }
 
   /* ------------------------------------------------------------------ */

@@ -1,6 +1,8 @@
 import MessageToast from "sap/m/MessageToast";
 import ODataModel from "sap/ui/model/odata/v4/ODataModel";
 import MessageBox from "sap/m/MessageBox";
+import Input from "sap/m/Input";
+import { branchCancellationDeadlineRefusal } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import type { Select$ChangeEvent } from "sap/m/Select";
 import type { InputBase$ChangeEvent } from "sap/m/InputBase";
@@ -118,6 +120,15 @@ export default class Add extends CommonController {
 		
     if (!this.validateForm("formBranchs")) {
       MessageBox.warning("Por favor, preencha corretamente todos os campos obrigatórios.");
+      return;
+    }
+
+    // GAC-1226: o prazo da filial é vazio (vale o da Integração SAP) ou inteiro a partir de 1. Lê o texto digitado:
+    // o tipo Int32 recusa "1,5" sem gravar, e o modelo ficaria com o valor anterior.
+    const deadlineRefusal = branchCancellationDeadlineRefusal(
+      (this.byId("branchNfeCancellationDeadlineHours") as Input)?.getValue());
+    if (deadlineRefusal) {
+      MessageBox.warning(deadlineRefusal);
       return;
     }
     

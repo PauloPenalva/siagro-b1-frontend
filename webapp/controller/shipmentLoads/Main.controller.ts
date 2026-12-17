@@ -9,6 +9,9 @@ import Table from "sap/ui/table/Table";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import formatter from "siagrob1/model/formatter";
 import { BaseController } from "./BaseController";
+import {
+  COVERAGE_OFF, acceptsShipments, cachedFiscalCoverageOptions, requestFiscalCoverageOptions,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Carga selecionada na lista, com o mínimo que as ações precisam. */
 type SelectedLoad = {
@@ -16,6 +19,7 @@ type SelectedLoad = {
   Code: string,
   Status: string,
   LoadType: string,
+  InvoiceExcessQuantity: number,
 }
 
 /** Situações da carga oferecidas no filtro — mesmos rótulos de formatter.formatShipmentLoadStatus. */
@@ -69,6 +73,8 @@ export default class Main extends BaseController {
     this.getView().setModel(new JSONModel({ items: SHIPMENT_LOAD_STATUSES }), "loadStatuses");
     this.getView().setModel(new JSONModel({ items: SHIPMENT_LOAD_TYPES }), "loadTypes");
     this.getView().setModel(new JSONModel([]), "branches");
+    // Cobertura fiscal (GAC-1226 §9): coluna e filtro "NF acima do expedido" só com ela ligada.
+    this.getView().setModel(new JSONModel({ ...(cachedFiscalCoverageOptions() ?? COVERAGE_OFF) }), "coverage");
 
     this.getRouter().getRoute("shipmentLoads")
       .attachPatternMatched(() => {
@@ -76,6 +82,8 @@ export default class Main extends BaseController {
         if (!this._branchesLoaded) {
           this._branchesLoaded = true;
           void this.loadBranches();
+          void requestFiscalCoverageOptions().then(options =>
+            (this.getView().getModel("coverage") as JSONModel).setData({ ...options }));
         }
         this.applyLoadFilters();
         // Voltando das páginas de Nova Carga / Editar / Vincular Romaneios, o filtro é o mesmo de antes: sem filtro
@@ -153,7 +161,8 @@ export default class Main extends BaseController {
 
     Object.keys(filterData).forEach((key) => {
       const value = filterData[key];
-      if (!value) return;
+      // Booleanos (caixas de marcar) têm filtro próprio, montado por quem chama em `fixedScope`.
+      if (!value || typeof value === "boolean") return;
 
       if (Array.isArray(value)) {
         const ors = value.map((v) => `${key} eq '${String(v).replace(/'/g, "''")}'`);
@@ -181,11 +190,16 @@ export default class Main extends BaseController {
     binding.changeParameters({ $filter: filters.length > 0 ? filters.join(" and ") : undefined });
   }
 
-  /** Carga cancelada continua listada: é histórico, e some só do faturamento. */
+  /**
+   * Carga cancelada continua listada: é histórico, e some só do faturamento. "NF acima do expedido" (GAC-1226 §9) filtra
+   * no servidor e só vale com a cobertura ligada (com ela desligada o campo some da barra e não filtra).
+   */
   private applyLoadFilters(): void {
+    const invoiceExcessOnly = (this.getModel("filterLoads") as JSONModel)?.getProperty("/InvoiceExcessOnly") === true
+      && (this.getView().getModel("coverage") as JSONModel)?.getProperty("/Enabled") === true;
     this.applyFilters("shipmentLoadsTable", "filterLoads", "LoadDate",
       ["Status", "LoadType", "BranchCode", "TruckDriverCode", "CarrierCardCode", "WarehouseCode"],
-      [],
+      invoiceExcessOnly ? ["InvoiceExcessQuantity gt 0"] : [],
       { CarrierCardCodeNot: "CarrierCardCode" });
   }
 
@@ -257,9 +271,9 @@ export default class Main extends BaseController {
     }
 
     // GAC-1181: "Em Transbordo" também aceita romaneio — é justamente a situação da carga no
-    // momento em que a saída do armazém de transbordo é vinculada. Espelha
-    // ShipmentLoadsAttachTransactionsService.EnsureLoadAcceptsShipments no servidor.
-    if (load.Status !== "Planned" && load.Status !== "Open" && load.Status !== "InTransshipment") {
+    // momento em que a saída do armazém de transbordo é vinculada. GAC-1226 §7.2/§7.3: também a Faturada antecipada e
+    // a faturada com NF acima do expedido. Espelha ShipmentLoadsAttachTransactionsService.EnsureLoadAcceptsShipments.
+    if (!acceptsShipments(load.Status, load.InvoiceExcessQuantity)) {
       MessageBox.warning(
         `A carga ${load.Code} já foi encerrada ou cancelada e não aceita novos documentos.`);
       return;
@@ -321,6 +335,7 @@ export default class Main extends BaseController {
       Code: ctx.getProperty("Code") as string,
       Status: ctx.getProperty("Status") as string,
       LoadType: ctx.getProperty("LoadType") as string,
+      InvoiceExcessQuantity: Number(ctx.getProperty("InvoiceExcessQuantity") ?? 0),
     };
   }
 

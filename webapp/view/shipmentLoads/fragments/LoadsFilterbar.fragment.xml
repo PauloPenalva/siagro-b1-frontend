@@ -157,6 +157,14 @@
           />
       </fb:control>
     </fb:FilterGroupItem>
+    <!-- GAC-1226 §9: só as cargas com NF acima do expedido (InvoiceExcessQuantity gt 0, no servidor).
+         Só com a cobertura fiscal ligada; o booleano não entra no laço genérico de applyFilters. -->
+    <fb:FilterGroupItem name="invoiceExcess" label="NF acima do expedido" groupName="GroupInvoiceExcess"
+      visibleInFilterBar="true" visible="{= ${coverage>/Enabled} === true }">
+      <fb:control>
+        <CheckBox text="Só com NF acima do expedido" selected="{filterLoads>/InvoiceExcessOnly}" />
+      </fb:control>
+    </fb:FilterGroupItem>
   </fb:filterGroupItems>
 </fb:FilterBar>
 </core:FragmentDefinition>

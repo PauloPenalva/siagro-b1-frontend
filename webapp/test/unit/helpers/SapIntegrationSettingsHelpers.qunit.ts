@@ -1,6 +1,6 @@
 import {
 	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
-	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT
+	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -97,4 +97,24 @@ QUnit.test("grupos de produtor rural: texto para chaves e de volta", function (a
 	assert.strictEqual(keysToGroupCodes(["114", "112", "112"]), "112,114", "ordenado e sem repetição");
 	assert.strictEqual(keysToGroupCodes(["9", "100"]), "9,100", "ordem numérica");
 	assert.strictEqual(keysToGroupCodes([]), "", "vazio limpa a lista");
+});
+
+QUnit.test("validateCoverageSettings: prazo fracionado é recusado (horas inteiras)", function (assert) {
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), NfeCancellationDeadlineHours: 1.5 }),
+		"O prazo de cancelamento deve ser um número inteiro de horas.");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), NfeCancellationDeadlineHours: 48 }), "");
+});
+
+QUnit.test("branchCancellationDeadlineRefusal: vazio ou inteiro a partir de 1", function (assert) {
+	const refusal = "Informe o prazo de cancelamento da NF-e em horas inteiras, a partir de 1, ou deixe em branco.";
+	assert.strictEqual(branchCancellationDeadlineRefusal(""), "", "vazio vale o da Integração SAP");
+	assert.strictEqual(branchCancellationDeadlineRefusal("  "), "");
+	assert.strictEqual(branchCancellationDeadlineRefusal(null), "");
+	assert.strictEqual(branchCancellationDeadlineRefusal("1"), "");
+	assert.strictEqual(branchCancellationDeadlineRefusal("168"), "");
+	assert.strictEqual(branchCancellationDeadlineRefusal("0"), refusal);
+	assert.strictEqual(branchCancellationDeadlineRefusal("-2"), refusal);
+	assert.strictEqual(branchCancellationDeadlineRefusal("1.5"), refusal);
+	assert.strictEqual(branchCancellationDeadlineRefusal("1,5"), refusal);
+	assert.strictEqual(branchCancellationDeadlineRefusal("abc"), refusal);
 });

@@ -107,5 +107,24 @@ export function validateCoverageSettings(settings: SapIntegrationSettings): stri
   if (!(Number(settings.NfeCancellationDeadlineHours) >= 1)) {
     return "O prazo de cancelamento deve ser de pelo menos 1 hora.";
   }
+  if (!Number.isInteger(Number(settings.NfeCancellationDeadlineHours))) {
+    return "O prazo de cancelamento deve ser um número inteiro de horas.";
+  }
   return "";
+}
+
+export const BRANCH_DEADLINE_REFUSAL =
+  "Informe o prazo de cancelamento da NF-e em horas inteiras, a partir de 1, ou deixe em branco.";
+
+/**
+ * Prazo de cancelamento da filial (GAC-1226 §10): vazio vale o da Integração SAP; preenchido, só inteiro a partir de 1.
+ * Recebe o texto digitado (e não o valor do modelo): o tipo Int32 do campo rejeita "1,5" sem gravar, e o modelo
+ * ficaria com o valor anterior. "" = válido.
+ */
+export function branchCancellationDeadlineRefusal(raw: unknown): string {
+  const text = (typeof raw === "string" ? raw : typeof raw === "number" ? String(raw) : "").trim();
+  if (text === "") {
+    return "";
+  }
+  return /^\d+$/.test(text) && Number(text) >= 1 ? "" : BRANCH_DEADLINE_REFUSAL;
 }

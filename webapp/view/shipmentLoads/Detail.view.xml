@@ -26,16 +26,20 @@
 				</uxap:snappedHeading>
 				<uxap:actions>
 					<!-- Peça 2 (2026-10-06): expedir e faturar sem sair da carga. O servidor recusa igual fora destas situações. -->
+					<!-- GAC-1226 §7.2/§7.3: também na Faturada antecipada e na faturada com NF acima do expedido
+					     (FiscalCoverageHelpers.acceptsShipments); sem a cobertura, as situações de hoje. -->
 					<Button
 						text="Expedir"
 						type="Emphasized"
 						press=".onShip"
-						visible="{= ${path: 'LoadType', targetType: 'any'} === 'Normal' &amp;&amp; (${path: 'Status', targetType: 'any'} === 'Planned' || ${path: 'Status', targetType: 'any'} === 'Open' || ${path: 'Status', targetType: 'any'} === 'InTransshipment') }"/>
+						visible="{ parts: [ { path: 'LoadType', targetType: 'any' }, { path: 'Status', targetType: 'any' }, { path: 'InvoiceExcessQuantity', targetType: 'any' } ], formatter: '.canShip' }"/>
+					<!-- GAC-1226 §7.1: com a emissão antecipada ligada, também a Planejada e a Faturada antecipada
+					     (FiscalCoverageHelpers.canBillLoad); sem ela, as situações de hoje. -->
 					<Button
 						text="Faturar"
 						type="Emphasized"
 						press=".onBill"
-						visible="{= ${path: 'LoadType', targetType: 'any'} === 'Normal' &amp;&amp; (${path: 'Status', targetType: 'any'} === 'Open' || ${path: 'Status', targetType: 'any'} === 'PartiallyInvoiced') &amp;&amp; +${path: 'AvailableQuantity', targetType: 'any'} > 0 }"/>
+						visible="{ parts: [ { path: 'LoadType', targetType: 'any' }, { path: 'Status', targetType: 'any' }, { path: 'AvailableQuantity', targetType: 'any' }, { path: 'coverage>/AdvanceBillingEnabled' } ], formatter: '.canBill' }"/>
 					<!-- GAC-1226: só em SAPB1 (flag iniciada false no controller); mesma condição do Faturar. -->
 					<Button
 						text="Vincular NF do SAP"
@@ -83,6 +87,18 @@
 			</uxap:ObjectPageDynamicHeaderTitle>
 		</uxap:headerTitle>
 		<uxap:headerContent>
+			<!-- GAC-1226 §8: NF da carga cancelada no SAP. A faixa fica até a carga ser refaturada ou o
+			     usuário dispensar (o servidor grava a linha no log de alterações). -->
+			<MessageStrip
+				type="Warning"
+				showIcon="true"
+				text="{FiscalAlert}"
+				visible="{= !!${FiscalAlert} }"
+				class="sapUiSmallMarginBottom">
+				<link>
+					<Link text="Dispensar" press=".onDismissFiscalAlert"/>
+				</link>
+			</MessageStrip>
 			<HBox>
 				<ObjectIdentifier title="{Code}" text="{TruckCode}"/>
 				<ObjectStatus
@@ -130,6 +146,14 @@
 					state="Warning"
 					visible="{= Math.abs(+${path: 'InvoiceDivergenceQuantity', targetType: 'any'}) > 0 }"
 					text="{ path: 'InvoiceDivergenceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } } {UnitOfMeasureCode}"/>
+				<!-- GAC-1226 §6: NF acima do expedido (sobra da NF antecipada, resolvida cancelando). Só com a
+				     cobertura ligada; o campo é gravado na carga pelo recálculo. -->
+				<ObjectStatus
+					class="sapUiMediumMarginBegin"
+					title="NF acima do expedido"
+					state="Warning"
+					visible="{= ${coverage>/Enabled} === true &amp;&amp; +${path: 'InvoiceExcessQuantity', targetType: 'any'} > 0 }"
+					text="{ path: 'InvoiceExcessQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } } {UnitOfMeasureCode}"/>
 			</HBox>
 		</uxap:headerContent>
 		<uxap:sections>
@@ -300,7 +324,7 @@
 											text="Trocar Liberação"
 											icon="sap-icon://switch-views"
 											tooltip="Troca o contrato de compra baixado (1 romaneio) ou inverte os contratos de 2 romaneios"
-											visible="{= ${path: 'LoadType', targetType: 'any'} !== 'Removal' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Returned' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'TransitLoss' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Discharged' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Completed' }"
+											visible="{= ${path: 'LoadType', targetType: 'any'} !== 'Removal' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Returned' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'TransitLoss' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Discharged' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'Completed' &amp;&amp; ${path: 'Status', targetType: 'any'} !== 'AdvanceInvoiced' }"
 											press=".onChangeRelease"/>
 									</OverflowToolbar>
 								</t:extension>
@@ -584,8 +608,15 @@
 					<!-- GAC-1226: divergências dos vínculos de NF do SAP. Sem navegação própria no servidor
 					     (Invoices tem método dedicado, InvoiceDivergences não): o controller liga as linhas ao
 					     conjunto SalesInvoiceDivergences filtrando pela chave da carga. -->
+					<!-- GAC-1226 §9: com a cobertura fiscal ligada, o quadro da cobertura substitui as Divergências. -->
+					<uxap:ObjectPageSubSection title="Cobertura fiscal" titleUppercase="false"
+						visible="{= ${coverage>/Enabled} === true }">
+						<uxap:blocks>
+							<core:Fragment fragmentName="siagrob1.view.shipmentLoads.fragments.ShipmentLoadFiscalCoverage" type="XML"/>
+						</uxap:blocks>
+					</uxap:ObjectPageSubSection>
 					<uxap:ObjectPageSubSection title="Divergências"
-						visible="{= ${path: 'ui>/sapInvoiceLinkVisible', targetType: 'any'} === true }">
+						visible="{= ${path: 'ui>/sapInvoiceLinkVisible', targetType: 'any'} === true &amp;&amp; ${coverage>/Enabled} !== true }">
 						<uxap:blocks>
 							<t:Table
 								id="loadDivergencesTable"

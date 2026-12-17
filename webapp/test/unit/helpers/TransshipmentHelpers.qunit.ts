@@ -96,3 +96,14 @@ QUnit.test("aviso da carga encerrada: a Concluída não manda só cancelar docum
 	assert.strictEqual(closedLoadWarning("CG1", "Open", "Carregada", "estornar este romaneio"), null);
 	assert.strictEqual(closedLoadWarning("CG1", "InTransshipment", "Em Transbordo", "estornar este romaneio"), null);
 });
+
+QUnit.test("aviso da carga encerrada: com a cobertura fiscal ligada quem decide é o servidor (GAC-1226 §7.3)", function (assert) {
+	// Com NF antecipada viva o servidor deixa desvincular enquanto o expedido restante cobre as notas normais.
+	for (const status of ["PartiallyInvoiced", "Invoiced", "AdvanceInvoiced", "Discharged", "Completed"]) {
+		assert.strictEqual(closedLoadWarning("CG1", status, "x", "desvincular este romaneio", true), null, status);
+	}
+	// Quebra de trajeto: o servidor recusa sempre (a mercadoria saiu da carga por outro caminho).
+	assert.notStrictEqual(closedLoadWarning("CG1", "TransitLoss", "Quebra de trajeto", "desvincular este romaneio", true), null);
+	// Desligada: igual a hoje.
+	assert.notStrictEqual(closedLoadWarning("CG1", "Invoiced", "Faturada", "desvincular este romaneio", false), null);
+});

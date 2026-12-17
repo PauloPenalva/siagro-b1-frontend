@@ -506,6 +506,12 @@ export default {
   // MessageBox global de erro técnico (o erro da prévia aparece só na faixa do rodapé do diálogo).
   shipmentLoadsSapLinkPreview: (key: string, releaseKey: string, docEntries: number[]): string =>
     `/odata/ShipmentLoadsGetSapLinkPreview(Key=${key},SalesShipmentReleaseKey=${releaseKey},SapDocEntries='${docEntries.join(",")}')`,
+  // Cobertura fiscal (GAC-1226 §6 e §9), lida por fetch: o DTO complexo chega sem envelope de coleção.
+  fiscalCoverageOptions: '/odata/FiscalCoverageOptions()',
+  fiscalCoverageForLoad: (key: string): string => `/odata/FiscalCoverageForLoad(Key=${key})`,
+  // NF antecipada (GAC-1226 §7.1): liberações dos Contratos Planejados da carga, com o restante de cada uma.
+  shipmentLoadsGetAdvanceReleases: (key: string): string => `/odata/ShipmentLoadsGetAdvanceReleases(Key=${key})`,
+  shipmentLoadsDismissFiscalAlert: '/odata/ShipmentLoadsDismissFiscalAlert',
 
   // NF-e STANDALONE (sub-projeto 2a).
   paymentConditions: '/odata/PaymentConditions',

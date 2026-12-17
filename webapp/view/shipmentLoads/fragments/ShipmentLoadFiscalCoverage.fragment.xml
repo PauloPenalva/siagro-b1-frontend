@@ -1,0 +1,107 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers',
+		formatter: 'siagrob1/model/formatter'
+	}">
+	<!-- Cobertura fiscal da carga (GAC-1226 §9): Real, Fiscal e Saldo calculados no servidor
+	     (FiscalCoverageForLoad), lidos para o JSONModel `coverage` ao abrir a carga e depois de
+	     cada ação (Detail#refreshCoverage). Só aparece com a cobertura ligada; no lugar da
+	     subseção Divergências. Expressões sobre o JSONModel comparam valores puros. -->
+	<VBox>
+		<MessageStrip
+			type="Warning"
+			showIcon="true"
+			text="{coverage>/Summary/UnitWarning}"
+			visible="{= !!${coverage>/Summary/UnitWarning} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Information"
+			showIcon="true"
+			text="Há entregas com documento anterior ao início da cobertura fiscal: ficam fora deste quadro."
+			visible="{= ${coverage>/Summary/HasOlderDeliveries} === true }"
+			class="sapUiSmallMarginBottom"/>
+		<Table
+			id="loadCoverageBoardTable"
+			items="{coverage>/Board}"
+			width="48rem"
+			class="sapUiSizeCondensed">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Cobertura fiscal" level="H3"/>
+					<ToolbarSpacer/>
+					<ObjectStatus
+						title="Apuração"
+						text="{ path: 'coverage>/Summary/Assessment', formatter: 'fc.assessmentText' }"
+						state="{= ${coverage>/Summary/Assessment} === 'Final' ? 'Success' : (${coverage>/Summary/Assessment} === 'Provisional' ? 'Warning' : 'None') }"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text=""/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>Label}"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>Note}"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<!-- Entregas sem apuração ficam fora do Saldo (§6): linha própria, texto pronto no controller. -->
+		<Text
+			class="sapUiSmallMarginTop"
+			text="{coverage>/UnassessedText}"
+			visible="{= !!${coverage>/UnassessedText} }"/>
+		<Table
+			id="loadCoverageLinksTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/Summary/Links}"
+			noDataText="Nenhuma NF vinculada à carga.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="NF"/></Column>
+				<Column width="10rem"><Text text="Situação"/></Column>
+				<Column width="7rem"><Text text="Tipo"/></Column>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="7rem"><Text text="Vínculo"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. -->
+						<Link
+							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							press=".onOpenCoverageInvoice"/>
+						<Text text="{ path: 'coverage>NfeStatus', formatter: 'formatter.formatNfeStatus' }"/>
+						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
+						<Text text="{coverage>ContractCode}"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus
+							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
+							state="{= ${coverage>Status} === 'Active' ? 'Success' : (${coverage>Status} === 'Pending' ? 'Warning' : 'None') }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

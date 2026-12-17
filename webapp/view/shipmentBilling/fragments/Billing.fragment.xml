@@ -82,7 +82,8 @@
 					</layoutData>
 				</Input>
 
-				<Label text="Saldo da Carga" />
+				<!-- GAC-1226 §7.1: na NF antecipada o limite é o planejado restante da liberação escolhida. -->
+				<Label text="{= ${billing>/Advance} === true ? 'Planejado Restante' : 'Saldo da Carga' }" />
 				<Input
 					value="{
 						path: 'billing>/AvailableQuantity',

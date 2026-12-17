@@ -1055,6 +1055,8 @@ const formatter = {
     m.set("Status", "Situação");
     m.set("CancellationReason", "Motivo do cancelamento");
     m.set("LoadType", "Tipo de carga");
+    // GAC-1226 §8: aviso de NF cancelada no SAP, dispensado pelo usuário (o valor antigo é o texto do aviso).
+    m.set("FiscalAlert", "Aviso fiscal");
 
     return m.get(value) ?? value;
   },

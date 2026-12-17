@@ -12,6 +12,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
 import formatter from "siagrob1/model/formatter";
 import { closedLoadWarning } from "siagrob1/helpers/TransshipmentHelpers";
+import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Romaneio selecionado, com o vínculo de carga que decide o que a tela pode fazer com ele. */
 type SelectedShipment = {
@@ -149,7 +150,7 @@ export default class Main extends CommonController {
     const shipment = this.selectedShipment();
     if (!shipment) return;
 
-    if (!this.ensureDetachable(shipment)) return;
+    if (!await this.ensureDetachable(shipment)) return;
 
     if (!await DialogHelper.confirmDialog(
       `Desvincular o romaneio ${shipment.Code} da carga ${shipment.LoadCode} ?`)) return;
@@ -183,7 +184,7 @@ export default class Main extends CommonController {
     let detachFirst = false;
 
     if (shipment.LoadKey) {
-      if (!this.ensureDetachable(shipment)) return;
+      if (!await this.ensureDetachable(shipment)) return;
 
       const answer = await DialogHelper.confirmDialog(
         `O romaneio ${shipment.Code} está montado na carga ${shipment.LoadCode}. `
@@ -224,7 +225,7 @@ export default class Main extends CommonController {
    * A diferença só produz falso-negativo — a tela pode deixar passar um caso que o backend recusa,
    * nunca o contrário — e aí a mensagem do backend aparece no MessageBox.
    */
-  private ensureDetachable(shipment: SelectedShipment): boolean {
+  private async ensureDetachable(shipment: SelectedShipment): Promise<boolean> {
     if (!shipment.LoadKey) {
       MessageBox.warning(`O romaneio ${shipment.Code} não está vinculado a nenhuma carga.`);
       return false;
@@ -244,10 +245,13 @@ export default class Main extends CommonController {
       return false;
     }
 
-    // Descarregada e Concluída vêm depois de Faturada (GAC-1171): o mesmo aviso vale.
+    // Descarregada e Concluída vêm depois de Faturada (GAC-1171): o mesmo aviso vale. Com a cobertura fiscal ligada
+    // (GAC-1226 §7.3) pode haver NF antecipada viva, e o servidor deixa desvincular enquanto o expedido restante cobre
+    // as notas normais: ele decide, e a recusa dele aparece no MessageBox de runAction.
+    const coverageEnabled = (await requestFiscalCoverageOptions()).Enabled;
     const closedWarning = closedLoadWarning(
       shipment.LoadCode, shipment.LoadStatus,
-      formatter.formatShipmentLoadStatus(shipment.LoadStatus), "desvincular este romaneio");
+      formatter.formatShipmentLoadStatus(shipment.LoadStatus), "desvincular este romaneio", coverageEnabled);
 
     if (closedWarning) {
       MessageBox.warning(closedWarning);

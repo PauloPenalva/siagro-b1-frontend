@@ -13,14 +13,15 @@ import { localIsoDate } from "siagrob1/helpers/DateHelpers";
 /** As raias do painel, na ordem em que a carga anda. */
 const LANES = [
   { id: "listPlanned", status: "Planned", count: "countPlanned" },
+  // GAC-1226: NF emitida antes da expedição, nada expedido ainda — logo depois da Planejada; ao expedir, a carga passa
+  // a Faturada ou Faturada Parcial. Só existe com a emissão antecipada ligada.
+  { id: "listAdvanceInvoiced", status: "AdvanceInvoiced", count: "countAdvanceInvoiced" },
   { id: "listOpen", status: "Open", count: "countOpen" },
   // GAC-1181, Task 11: entre Carregada e Faturada Parcial — a carga descarregou num armazém
   // intermediário e aguarda a saída do transbordo antes de seguir o ciclo de faturamento.
   { id: "listInTransshipment", status: "InTransshipment", count: "countInTransshipment" },
   { id: "listPartiallyInvoiced", status: "PartiallyInvoiced", count: "countPartiallyInvoiced" },
   { id: "listInvoiced", status: "Invoiced", count: "countInvoiced" },
-  // GAC-1226: NF emitida antes da expedição, nada expedido ainda — antes da Faturada Parcial no ciclo, mas só existe com a chave ligada.
-  { id: "listAdvanceInvoiced", status: "AdvanceInvoiced", count: "countAdvanceInvoiced" },
   // GAC-1171 (melhorias): entre Faturada e Devolvida, a carga marcada como descarregada no destino.
   { id: "listDischarged", status: "Discharged", count: "countDischarged" },
   // Spec 2026-10-09: recusa registrada aguardando as NF-e de entrada; a carga fica travada até concluir ou cancelar.

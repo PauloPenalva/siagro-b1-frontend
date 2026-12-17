@@ -15,6 +15,7 @@ import ServerRoutes from "siagrob1/model/ServerRoutes";
 import SessionService from "siagrob1/services/SessionService";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import { billingCardCode } from "siagrob1/helpers/ShipmentBillingPayload";
+import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 
 /** Carga a faturar — os campos que o diálogo usa. */
 export type BillingLoad = {
@@ -91,8 +92,13 @@ type BillingForm = {
   /** Chave da carga faturada — substitui `SalesTransactions` no payload. */
   ShipmentLoadKey?: string,
   ShipmentLoadCode?: string,
-  /** Saldo da carga no momento da abertura, limite da quantidade a faturar. */
+  /**
+   * Limite da quantidade a faturar: o saldo da carga na abertura; na NF antecipada, o planejado restante da liberação
+   * escolhida (zero até escolher).
+   */
   AvailableQuantity?: number,
+  /** NF antecipada (GAC-1226 §7.1): carga sem romaneio faturada pelo planejado de uma liberação dos Contratos Planejados. */
+  Advance?: boolean,
   /** Só exibição — complemento fiscal do contrato da liberação escolhida (só com NfeFlow); null se o contrato não tem. */
   FiscalComplement?: FiscalComplement,
   /** Só exibição — contrato da liberação escolhida; vazio = nenhuma liberação escolhida. */
@@ -178,13 +184,21 @@ export default class ShipmentBillingDialog {
     host.view.setModel(new JSONModel({}), "billing");
   }
 
-  async open(load: BillingLoad): Promise<void> {
+  /**
+   * @param options.advance NF antecipada (GAC-1226 §7.1): a carga Planejada ou Faturada antecipada, com a emissão
+   * antecipada ligada. As liberações vêm de ShipmentLoadsGetAdvanceReleases (só as dos Contratos Planejados, com o
+   * restante de cada uma) e a quantidade sugerida é o restante da liberação escolhida. O payload é o mesmo: quem decide
+   * que a emissão é antecipada é o servidor, pela situação da carga e pela liberação.
+   */
+  async open(load: BillingLoad, options: { advance?: boolean } = {}): Promise<void> {
+    const advance = options.advance === true;
     await this.loadBranches();
     await this.ensureDialog();
 
     // UMA carga: a aglutinação já foi decidida na Montagem, e por isso as duas checagens de
     // consistência (placa e produto) saíram daqui — a carga é homogênea por construção.
-    if (!(load.AvailableQuantity > 0)) {
+    // Na NF antecipada a carga não tem saldo físico (nada expedido): o limite é o planejado da liberação.
+    if (!advance && !(load.AvailableQuantity > 0)) {
       MessageBox.warning("Carga sem saldo a faturar.");
       return;
     }
@@ -201,9 +215,11 @@ export default class ShipmentBillingDialog {
       InvoiceDate: new Date().toISOString(),
       ItemCode: load.ItemCode,
       ItemName: load.ItemName,
-      // Sugere o saldo inteiro; o usuário reduz para faturar em partes.
-      Volume: load.AvailableQuantity,
-      AvailableQuantity: load.AvailableQuantity,
+      // Sugere o saldo inteiro; o usuário reduz para faturar em partes. Na NF antecipada, o restante da liberação,
+      // preenchido ao escolhê-la.
+      Volume: advance ? "" : load.AvailableQuantity,
+      AvailableQuantity: advance ? 0 : load.AvailableQuantity,
+      Advance: advance,
       ShipmentLoadKey: load.Key,
       ShipmentLoadCode: load.Code,
       TruckDriverCode: load.TruckDriverCode,
@@ -239,7 +255,19 @@ export default class ShipmentBillingDialog {
     contractsTable.clearSelection();
     // Cada abertura começa sem busca: o texto da carga anterior esconderia liberações desta.
     (this.host.view.byId("billingReleaseSearch") as SearchField)?.setValue("");
-    await this.loadAvailableReleases(load.ItemCode ?? "");
+    if (advance) {
+      if (!await this.loadAdvanceReleases(load.Key)) {
+        return;
+      }
+      if (this._allReleases.length === 0) {
+        MessageBox.warning(
+          `Nenhuma liberação dos Contratos Planejados da carga ${load.Code} tem quantidade a faturar. `
+          + "Inclua o contrato de venda planejado com a quantidade antes de emitir a NF.");
+        return;
+      }
+    } else {
+      await this.loadAvailableReleases(load.ItemCode ?? "");
+    }
 
     this._billingDialog?.open();
   }
@@ -272,8 +300,10 @@ export default class ShipmentBillingDialog {
       }
 
       if (volume > available) {
-        MessageBox.warning(
-          `Quantidade a faturar maior que o saldo da carga (${available.toLocaleString("pt-BR", { minimumFractionDigits: 3 })}).`);
+        const limit = available.toLocaleString("pt-BR", { minimumFractionDigits: 3 });
+        MessageBox.warning(billingModel.getProperty("/Advance") === true
+          ? `Quantidade a faturar maior que o planejado disponível da liberação (${limit}).`
+          : `Quantidade a faturar maior que o saldo da carga (${limit}).`);
         return;
       }
 
@@ -386,6 +416,13 @@ export default class ShipmentBillingDialog {
       : undefined;
     billingModel.setProperty("/InvoiceCardCode", selectedRelease?.CardCode ?? "");
     billingModel.setProperty("/InvoiceCardName", selectedRelease?.CardName ?? "");
+
+    // NF antecipada: o limite e a sugestão são o restante da liberação escolhida (planejado − já faturado por ela).
+    if (billingModel.getProperty("/Advance") === true) {
+      const remaining = Number(selectedRelease?.AvailableQuantity ?? 0);
+      billingModel.setProperty("/AvailableQuantity", remaining);
+      billingModel.setProperty("/Volume", selectedRelease ? remaining : "");
+    }
 
     if (billingModel.getProperty("/NfeFlow") !== true) {
       return;
@@ -505,6 +542,28 @@ export default class ShipmentBillingDialog {
       const releasesModel = this.host.view.getModel("billingReleases") as JSONModel;
       this._allReleases = await requestAvailableSalesReleases(model, itemCode);
       releasesModel.setData(this._allReleases);
+    } finally {
+      this.host.setBusy(false);
+    }
+  }
+
+  /**
+   * Liberações da NF antecipada (fetch, fora do $batch: a recusa do servidor vem na mensagem dele). Falso quando a
+   * leitura falhou — o erro já foi mostrado.
+   */
+  private async loadAdvanceReleases(loadKey: string): Promise<boolean> {
+    this.host.setBusy(true);
+    try {
+      const result = await sendJson("GET", ServerRoutes.shipmentLoadsGetAdvanceReleases(loadKey));
+      if (!result.ok) {
+        MessageBox.error(result.message);
+        return false;
+      }
+      this._allReleases = odataCollection<BilledRelease>(result.data)
+        // Edm.Decimal pode chegar como texto: o Float do grid e a comparação do limite esperam número.
+        .map(r => ({ ...r, AvailableQuantity: Number(r.AvailableQuantity ?? 0) }));
+      (this.host.view.getModel("billingReleases") as JSONModel).setData(this._allReleases);
+      return true;
     } finally {
       this.host.setBusy(false);
     }
