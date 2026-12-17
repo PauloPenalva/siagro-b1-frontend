@@ -1,6 +1,6 @@
 import {
 	normalizeCoverage, normalizeCoverageOptions, canBillLoad, acceptsShipments, balanceExplanation, unassessedText,
-	assessmentText, linkStatusText, linkKindText, coverageBoard, FiscalCoverageSummary,
+	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -180,4 +180,15 @@ QUnit.test("coverageBoard: sem apuração, saldo vazio e sem erro; sem preço av
 	assert.strictEqual(rows[4].Note, "sem preço em R$");
 	assert.strictEqual(rows[6].Quantity, null);
 	assert.strictEqual(rows[6].State, "None");
+});
+
+QUnit.module("FiscalCoverageHelpers - NF antecipada possível (pré-checagem do desvincular)");
+
+QUnit.test("mayHaveAdvanceNote: só com a cobertura ligada e um sinal da NF antecipada", function (assert) {
+	assert.strictEqual(mayHaveAdvanceNote(true, "AdvanceInvoiced", 0, false), true, "Faturada antecipada");
+	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 2000, false), true, "NF acima do expedido");
+	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 0, true), true, "nota antecipada viva na lista");
+	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 0, false), false, "sem sinal: trava de hoje");
+	assert.strictEqual(mayHaveAdvanceNote(true, "Invoiced", 0.0005, false), false, "abaixo da tolerância");
+	assert.strictEqual(mayHaveAdvanceNote(false, "Invoiced", 2000, true), false, "cobertura desligada");
 });

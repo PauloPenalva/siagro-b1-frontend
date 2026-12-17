@@ -443,12 +443,14 @@
 				<uxap:subSections>
 					<uxap:ObjectPageSubSection>
 						<uxap:blocks>
+							<!-- IsAdvanceBilling no $select: o desvincular/estornar (GAC-1226 §7.3) lê se há NF antecipada viva
+							     nas linhas já carregadas, sem coluna e sem consulta nova. -->
 							<t:Table
 								id="loadInvoicesTable"
 								selectionMode="None"
 								class="sapUiSizeCondensed"
 								visibleRowCount="6"
-								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason' } }">
+								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason,IsAdvanceBilling' } }">
 								<t:columns>
 									<t:Column label="Número" width="9rem">
 										<t:template><Text text="{InvoiceNumber}" wrapping="false"/></t:template>

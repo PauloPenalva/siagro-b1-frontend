@@ -275,7 +275,7 @@ export default class Main extends BaseController {
     // a faturada com NF acima do expedido. Espelha ShipmentLoadsAttachTransactionsService.EnsureLoadAcceptsShipments.
     if (!acceptsShipments(load.Status, load.InvoiceExcessQuantity)) {
       MessageBox.warning(
-        `A carga ${load.Code} já foi encerrada ou cancelada e não aceita novos documentos.`);
+        `A carga ${load.Code} não aceita novos romaneios na situação atual (${formatter.formatShipmentLoadStatus(load.Status)}).`);
       return;
     }
 

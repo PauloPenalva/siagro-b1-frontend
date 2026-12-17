@@ -414,3 +414,16 @@ export function coverageBoard(s: FiscalCoverageSummary): CoverageBoardRow[] {
 		},
 	];
 }
+
+/**
+ * A carga PODE ter NF antecipada viva (GAC-1226 §7.3), e então o servidor decide o desvincular: com ela, ele deixa tirar
+ * romaneio enquanto o expedido restante cobre as notas normais. Sinais, sem consulta nova: a situação Faturada
+ * antecipada, a NF acima do expedido gravada na carga, ou uma nota antecipada viva já lida pela tela. Sem nenhum, vale a
+ * trava de hoje no cliente. Cobertura desligada: nunca.
+ */
+export function mayHaveAdvanceNote(
+	coverageEnabled: boolean, status: string, invoiceExcessQuantity: number, hasLiveAdvanceInvoice: boolean): boolean {
+	if (coverageEnabled !== true) return false;
+	return status === "AdvanceInvoiced" || Number(invoiceExcessQuantity) > QUANTITY_TOLERANCE
+		|| hasLiveAdvanceInvoice === true;
+}

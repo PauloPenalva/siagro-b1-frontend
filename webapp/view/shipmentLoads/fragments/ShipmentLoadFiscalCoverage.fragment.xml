@@ -9,7 +9,15 @@
 	     (FiscalCoverageForLoad), lidos para o JSONModel `coverage` ao abrir a carga e depois de
 	     cada ação (Detail#refreshCoverage). Só aparece com a cobertura ligada; no lugar da
 	     subseção Divergências. Expressões sobre o JSONModel comparam valores puros. -->
-	<VBox>
+	<!-- Loading: seção ocupada durante a leitura. Loaded: quadro e vínculos só com a resposta da function;
+	     antes dela, ou depois de uma falha, nada de zeros que pareçam reais. -->
+	<VBox busy="{coverage>/Loading}" busyIndicatorDelay="0">
+		<MessageStrip
+			type="Error"
+			showIcon="true"
+			text="{coverage>/Error}"
+			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
 		<MessageStrip
 			type="Warning"
 			showIcon="true"
@@ -25,6 +33,7 @@
 		<Table
 			id="loadCoverageBoardTable"
 			items="{coverage>/Board}"
+			visible="{= ${coverage>/Loaded} === true }"
 			width="48rem"
 			class="sapUiSizeCondensed">
 			<headerToolbar>
@@ -67,6 +76,7 @@
 			id="loadCoverageLinksTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
 			items="{coverage>/Summary/Links}"
+			visible="{= ${coverage>/Loaded} === true }"
 			noDataText="Nenhuma NF vinculada à carga.">
 			<headerToolbar>
 				<OverflowToolbar>

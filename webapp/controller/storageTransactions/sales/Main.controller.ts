@@ -12,7 +12,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
 import formatter from "siagrob1/model/formatter";
 import { closedLoadWarning } from "siagrob1/helpers/TransshipmentHelpers";
-import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { mayHaveAdvanceNote, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Romaneio selecionado, com o vínculo de carga que decide o que a tela pode fazer com ele. */
 type SelectedShipment = {
@@ -22,6 +22,11 @@ type SelectedShipment = {
   LoadKey?: string,
   LoadCode?: string,
   LoadStatus?: string,
+  /**
+   * NF acima do expedido da carga (GAC-1226 §7.3). Vem no mesmo request da lista: `ShipmentLoad/InvoiceExcessQuantity`
+   * está no $select da view (o autoExpandSelect o junta ao $expand da carga), sem coluna para ele.
+   */
+  LoadInvoiceExcessQuantity?: number,
 }
 
 /** Situações da carga, para o filtro — mesmos rótulos de formatter.formatShipmentLoadStatus. */
@@ -245,13 +250,15 @@ export default class Main extends CommonController {
       return false;
     }
 
-    // Descarregada e Concluída vêm depois de Faturada (GAC-1171): o mesmo aviso vale. Com a cobertura fiscal ligada
-    // (GAC-1226 §7.3) pode haver NF antecipada viva, e o servidor deixa desvincular enquanto o expedido restante cobre
-    // as notas normais: ele decide, e a recusa dele aparece no MessageBox de runAction.
-    const coverageEnabled = (await requestFiscalCoverageOptions()).Enabled;
+    // Descarregada e Concluída vêm depois de Faturada (GAC-1171): o mesmo aviso vale. Quando a carga pode ter NF
+    // antecipada viva (GAC-1226 §7.3: Faturada antecipada ou NF acima do expedido; esta lista não lê as notas), o
+    // servidor deixa desvincular enquanto o expedido restante cobre as notas normais: ele decide, e a recusa dele
+    // aparece no MessageBox de runAction.
+    const serverDecides = mayHaveAdvanceNote(
+      (await requestFiscalCoverageOptions()).Enabled, shipment.LoadStatus, shipment.LoadInvoiceExcessQuantity, false);
     const closedWarning = closedLoadWarning(
       shipment.LoadCode, shipment.LoadStatus,
-      formatter.formatShipmentLoadStatus(shipment.LoadStatus), "desvincular este romaneio", coverageEnabled);
+      formatter.formatShipmentLoadStatus(shipment.LoadStatus), "desvincular este romaneio", serverDecides);
 
     if (closedWarning) {
       MessageBox.warning(closedWarning);
@@ -296,7 +303,7 @@ export default class Main extends CommonController {
       Key: string,
       Code: string,
       TransactionStatus: string,
-      ShipmentLoad?: { Key: string, Code: string, Status: string },
+      ShipmentLoad?: { Key: string, Code: string, Status: string, InvoiceExcessQuantity?: number },
     };
 
     return {
@@ -306,6 +313,7 @@ export default class Main extends CommonController {
       LoadKey: row.ShipmentLoad?.Key,
       LoadCode: row.ShipmentLoad?.Code,
       LoadStatus: row.ShipmentLoad?.Status,
+      LoadInvoiceExcessQuantity: Number(row.ShipmentLoad?.InvoiceExcessQuantity ?? 0),
     };
   }
 

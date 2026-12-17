@@ -86,17 +86,18 @@ const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Co
  * nenhuma — mandar "cancelar os documentos de saída" deixaria o usuário procurando o que não
  * existe). A tela não sabe qual dos dois foi, então diz os dois caminhos.
  *
- * `coverageEnabled`: a cobertura fiscal (GAC-1226) está ligada; ver o comentário no corpo.
+ * `serverDecides`: a carga pode ter NF antecipada viva (GAC-1226); ver o comentário no corpo.
  */
 export function closedLoadWarning(
-	loadCode: string, loadStatus: string, statusText: string, action: string, coverageEnabled = false
+	loadCode: string, loadStatus: string, statusText: string, action: string, serverDecides = false
 ): string {
 	if (!CLOSED_LOAD_STATUSES.includes(loadStatus)) return null;
 
-	// GAC-1226 §7.3: com a cobertura fiscal ligada pode haver NF antecipada viva, e aí o servidor deixa desvincular
-	// enquanto o expedido restante cobre as notas que não são antecipadas. A tela não sabe disso: deixa o servidor
-	// decidir e mostra a recusa dele. A quebra de trajeto o servidor recusa sempre.
-	if (coverageEnabled === true && loadStatus !== "TransitLoss") return null;
+	// GAC-1226 §7.3: com NF antecipada viva o servidor deixa desvincular enquanto o expedido restante cobre as notas que
+	// não são antecipadas. Quem chama sabe se a carga pode tê-la (FiscalCoverageHelpers.mayHaveAdvanceNote): aí o
+	// servidor decide e a tela mostra a recusa dele. Concluída e quebra de trajeto o servidor recusa sempre
+	// (ShipmentLoadsDetachTransactionsService e EnsureNoPhysicalExitAsync): seguem barradas aqui, com a frase de hoje.
+	if (serverDecides === true && loadStatus !== "TransitLoss" && loadStatus !== "Completed") return null;
 
 	if (loadStatus === "Completed") {
 		return `A carga ${loadCode} está concluída. Se ela foi concluída por transferência entre armazéns, ` +

@@ -35,7 +35,7 @@ import SearchField, { SearchField$LiveChangeEvent, SearchField$SearchEvent } fro
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import {
   COVERAGE_OFF, acceptsShipments, cachedFiscalCoverageOptions, canBillLoad, coverageBoard, FiscalCoverageLink,
-  FiscalCoverageOptions, normalizeCoverage, requestFiscalCoverageOptions, unassessedText,
+  FiscalCoverageOptions, mayHaveAdvanceNote, normalizeCoverage, requestFiscalCoverageOptions, unassessedText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
   filterPlannedPurchaseReleases, findRowIndex, parsePlannedQuantity, PlannedContractType, PlannedPurchaseRelease,
@@ -311,7 +311,7 @@ export default class Detail extends BaseController {
       }
       if (options.Enabled) {
         (this.getView().getModel("coverage") as JSONModel).setData(this.coverageData(options));
-        this.refreshCoverage(id).catch(() => MessageBox.error("Erro ao carregar a cobertura fiscal da carga."));
+        void this.refreshCoverage(id);
       }
     }).catch((e: unknown) => Log.error("Não foi possível obter o modo de integração do sistema.", (e as Error)?.message));
     this.bindElement(`/ShipmentLoads(${id})`);
@@ -775,12 +775,14 @@ export default class Detail extends BaseController {
           `A carga ${loadCode} tem uma recusa aguardando NF-e de entrada: emita as NF-e ou cancele a recusa.`);
         return;
       }
-      // A UI decide pelo status da carga; o backend, pela existência de documento de saída vivo. Com a cobertura
-      // fiscal ligada (GAC-1226 §7.3) pode haver NF antecipada viva: o servidor decide, e a recusa dele aparece pelo
-      // handler global de mensagens OData.
+      // A UI decide pelo status da carga; o backend, pela existência de documento de saída vivo. Quando a carga pode
+      // ter NF antecipada viva (GAC-1226 §7.3) o servidor decide, e a recusa dele aparece pelo handler global de
+      // mensagens OData.
       const closedWarning = closedLoadWarning(
         loadCode, loadStatus, formatter.formatShipmentLoadStatus(loadStatus), "estornar este romaneio",
-        (this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true);
+        mayHaveAdvanceNote(
+          (this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true,
+          loadStatus, Number(load.getProperty("InvoiceExcessQuantity") ?? 0), this.hasLiveAdvanceInvoice()));
 
       if (closedWarning) {
         MessageBox.warning(closedWarning);
@@ -1695,8 +1697,7 @@ export default class Detail extends BaseController {
     // GAC-1226 §9: faturar, expedir, desvincular e cancelar mudam Real, Fiscal e Saldo. Só com a cobertura ligada:
     // desligada, a tela não faz requisição nova.
     if ((this.getView().getModel("coverage") as JSONModel).getProperty("/Enabled") === true) {
-      this.refreshCoverage(loadKey).catch(
-        () => MessageBox.error("Erro ao carregar a cobertura fiscal da carga."));
+      void this.refreshCoverage(loadKey);
     }
   }
 
@@ -1704,32 +1705,66 @@ export default class Detail extends BaseController {
   /* Cobertura fiscal (GAC-1226 §6, §8 e §9)                             */
   /* ------------------------------------------------------------------ */
 
-  /** Dados do modelo `coverage`: as opções da sessão e o quadro vazio (até a function responder). */
+  /**
+   * Dados do modelo `coverage`: as opções da sessão e o quadro VAZIO. `Loaded` só vira true com a resposta da function:
+   * antes dela (e depois de uma falha) o quadro e os vínculos não aparecem, para zero não passar por número real.
+   */
   private coverageData(options: FiscalCoverageOptions): object {
-    const summary = normalizeCoverage(null);
     return {
       ...options,
-      Summary: summary,
-      Board: coverageBoard(summary),
+      Summary: normalizeCoverage(null),
+      Board: [],
       UnassessedText: "",
+      // Com a cobertura ligada a leitura vem em seguida (route matched): a seção já nasce ocupada.
+      Loading: options.Enabled === true,
+      Loaded: false,
+      Error: "",
     };
   }
 
-  /** Lê Real, Fiscal e Saldo da carga (FiscalCoverageForLoad) para o quadro. Resposta de outra carga é descartada. */
+  /**
+   * Lê Real, Fiscal e Saldo da carga (FiscalCoverageForLoad) para o quadro. Resposta de outra carga é descartada. Durante
+   * a leitura a seção fica ocupada; numa releitura o quadro anterior (real) continua à vista até a resposta. A falha
+   * esvazia o quadro e fica escrita na própria seção.
+   */
   private async refreshCoverage(loadKey: string): Promise<void> {
     if (!loadKey) return;
+    const model = this.getView().getModel("coverage") as JSONModel;
+    model.setProperty("/Loading", true);
+
     const result = await sendJson("GET", ServerRoutes.fiscalCoverageForLoad(loadKey));
     if (this._loadKey !== loadKey) return;
 
     if (!result.ok) {
-      throw new Error(result.message);
+      const empty = normalizeCoverage(null);
+      model.setProperty("/Summary", empty);
+      model.setProperty("/Board", []);
+      model.setProperty("/UnassessedText", "");
+      model.setProperty("/Loaded", false);
+      model.setProperty("/Error", `Não foi possível ler a cobertura fiscal da carga: ${result.message}`);
+      model.setProperty("/Loading", false);
+      return;
     }
 
     const summary = normalizeCoverage(result.data);
-    const model = this.getView().getModel("coverage") as JSONModel;
     model.setProperty("/Summary", summary);
     model.setProperty("/Board", coverageBoard(summary));
     model.setProperty("/UnassessedText", unassessedText(summary));
+    model.setProperty("/Loaded", true);
+    model.setProperty("/Error", "");
+    model.setProperty("/Loading", false);
+  }
+
+  /**
+   * Há NF antecipada viva entre os documentos de saída já carregados na grade (normal, não cancelada). Lê só o que a
+   * grade trouxe: nenhuma consulta nova.
+   */
+  private hasLiveAdvanceInvoice(): boolean {
+    const binding = (this.byId("loadInvoicesTable") as Table)?.getBinding("rows") as ODataListBinding;
+    return (binding?.getAllCurrentContexts() ?? []).some(ctx => {
+      const row = ctx.getObject() as { InvoiceType?: string; InvoiceStatus?: string; IsAdvanceBilling?: boolean };
+      return row?.IsAdvanceBilling === true && row.InvoiceType === "Normal" && row.InvoiceStatus !== "Cancelled";
+    });
   }
 
   /** A NF do vínculo abre o documento de saída (§9). */
