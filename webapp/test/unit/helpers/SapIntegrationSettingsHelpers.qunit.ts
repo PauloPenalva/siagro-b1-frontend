@@ -1,22 +1,72 @@
 import {
-	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes
+	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
+	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
 QUnit.module("SapIntegrationSettingsHelpers");
 
+const COVERAGE_DEFAULTS = {
+	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, AdvanceBillingEnabled: false,
+	CoverageRequireSameItem: true, CoverageToleranceQuantity: 0, CoverageToleranceAmount: 0,
+	NfeCancellationDeadlineHours: 24, NfeCancellationWarningText: DEFAULT_CANCELLATION_WARNING_TEXT,
+};
+
 QUnit.test("normaliza PascalCase e camelCase", function (assert) {
-	const expected = { InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113" };
+	const expected = {
+		InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
+		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", AdvanceBillingEnabled: true,
+		CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
+		NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa",
+	};
 	assert.deepEqual(normalizeSapIntegrationSettings(
-		{ InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113" }), expected, "Pascal");
+		{ InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
+			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", AdvanceBillingEnabled: true,
+			CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
+			NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa" }), expected, "Pascal");
 	assert.deepEqual(normalizeSapIntegrationSettings(
-		{ invoiceSyncEnabled: true, invoiceSyncIntervalMinutes: 30, invoiceSyncLastRunAt: "2026-11-16T10:00:00Z", ruralProducerGroupCodes: "112,113" }), expected, "camel");
+		{ invoiceSyncEnabled: true, invoiceSyncIntervalMinutes: 30, invoiceSyncLastRunAt: "2026-11-16T10:00:00Z", ruralProducerGroupCodes: "112,113",
+			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", advanceBillingEnabled: true,
+			coverageRequireSameItem: false, coverageToleranceQuantity: 0.5, coverageToleranceAmount: 1.25,
+			nfeCancellationDeadlineHours: 48, nfeCancellationWarningText: "Aviso da casa" }), expected, "camel");
 });
 
 QUnit.test("resposta vazia vira padrão desligado e sem última execução", function (assert) {
 	assert.deepEqual(normalizeSapIntegrationSettings(undefined),
-		{ InvoiceSyncEnabled: false, InvoiceSyncIntervalMinutes: 15, InvoiceSyncLastRunAt: null, RuralProducerGroupCodes: "" });
+		{ InvoiceSyncEnabled: false, InvoiceSyncIntervalMinutes: 15, InvoiceSyncLastRunAt: null, RuralProducerGroupCodes: "", ...COVERAGE_DEFAULTS });
 	assert.strictEqual(normalizeSapIntegrationSettings({ InvoiceSyncLastRunAt: null }).InvoiceSyncLastRunAt, null);
+});
+
+QUnit.test("cobertura: padrões do servidor (mesmo produto sim, prazo 24, texto padrão) e data sem hora", function (assert) {
+	const empty = normalizeSapIntegrationSettings({ NfeCancellationWarningText: "  ", FiscalCoverageStartDate: null });
+	assert.strictEqual(empty.CoverageRequireSameItem, true);
+	assert.strictEqual(empty.NfeCancellationDeadlineHours, 24);
+	assert.strictEqual(empty.NfeCancellationWarningText, DEFAULT_CANCELLATION_WARNING_TEXT, "texto em branco vale o padrão");
+	assert.strictEqual(empty.FiscalCoverageStartDate, null);
+	assert.strictEqual(normalizeSapIntegrationSettings({ fiscalCoverageStartDate: "2026-12-01T00:00:00" }).FiscalCoverageStartDate, "2026-12-01");
+});
+
+const validCoverage = () => ({ ...normalizeSapIntegrationSettings(undefined) });
+
+QUnit.test("validateCoverageSettings: padrão e cobertura completa são válidos", function (assert) {
+	assert.strictEqual(validateCoverageSettings(validCoverage()), "");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", AdvanceBillingEnabled: true }), "");
+});
+
+QUnit.test("validateCoverageSettings: ligar sem data de início é recusado", function (assert) {
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalCoverageEnabled: true }),
+		"Informe a data de início da cobertura fiscal.");
+});
+
+QUnit.test("validateCoverageSettings: NF antes da expedição exige a cobertura ligada", function (assert) {
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), AdvanceBillingEnabled: true }),
+		"A emissão de NF antes da expedição exige a cobertura fiscal ligada.");
+});
+
+QUnit.test("validateCoverageSettings: tolerância negativa e prazo menor que 1 hora são recusados", function (assert) {
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), CoverageToleranceQuantity: -0.001 }), "A tolerância não pode ser negativa.");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), CoverageToleranceAmount: -1 }), "A tolerância não pode ser negativa.");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), NfeCancellationDeadlineHours: 0 }), "O prazo de cancelamento deve ser de pelo menos 1 hora.");
 });
 
 QUnit.test("intervalo válido vai de 1 a 1440, inteiro", function (assert) {

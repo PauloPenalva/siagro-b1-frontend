@@ -19,6 +19,8 @@ const LANES = [
   { id: "listInTransshipment", status: "InTransshipment", count: "countInTransshipment" },
   { id: "listPartiallyInvoiced", status: "PartiallyInvoiced", count: "countPartiallyInvoiced" },
   { id: "listInvoiced", status: "Invoiced", count: "countInvoiced" },
+  // GAC-1226: NF emitida antes da expedição, nada expedido ainda — antes da Faturada Parcial no ciclo, mas só existe com a chave ligada.
+  { id: "listAdvanceInvoiced", status: "AdvanceInvoiced", count: "countAdvanceInvoiced" },
   // GAC-1171 (melhorias): entre Faturada e Devolvida, a carga marcada como descarregada no destino.
   { id: "listDischarged", status: "Discharged", count: "countDischarged" },
   // Spec 2026-10-09: recusa registrada aguardando as NF-e de entrada; a carga fica travada até concluir ou cancelar.

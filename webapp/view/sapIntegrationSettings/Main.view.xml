@@ -46,6 +46,41 @@
 							</f:FormElement>
 						</f:formElements>
 					</f:FormContainer>
+					<!-- Cobertura fiscal da saída pela carga (GAC-1226). A data fica fixa no servidor depois que existe vínculo. -->
+					<f:FormContainer title="Cobertura fiscal">
+						<f:formElements>
+							<f:FormElement label="Cobertura fiscal ligada">
+								<Switch state="{sap>/FiscalCoverageEnabled}" enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Início da cobertura">
+								<DatePicker value="{sap>/FiscalCoverageStartDate}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"
+									enabled="{= ${sap>/SapMode} === true }"
+									placeholder="Obrigatória para ligar a cobertura" />
+							</f:FormElement>
+							<f:FormElement label="Emitir NF antes da expedição">
+								<Switch state="{sap>/AdvanceBillingEnabled}" enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Exigir mesmo produto no vínculo">
+								<Switch state="{sap>/CoverageRequireSameItem}" enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Tolerância da divergência (kg)">
+								<StepInput value="{sap>/CoverageToleranceQuantity}" min="0" step="0.001" displayValuePrecision="3"
+									enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Tolerância da divergência (R$)">
+								<StepInput value="{sap>/CoverageToleranceAmount}" min="0" step="0.01" displayValuePrecision="2"
+									enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Prazo regular de cancelamento (horas)">
+								<StepInput value="{sap>/NfeCancellationDeadlineHours}" min="1" step="1"
+									enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Texto do aviso de cancelamento">
+								<TextArea value="{sap>/NfeCancellationWarningText}" rows="4" maxLength="1000" width="100%"
+									enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+						</f:formElements>
+					</f:FormContainer>
 				</f:formContainers>
 			</f:Form>
 		</content>

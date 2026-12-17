@@ -31,6 +31,8 @@ const SHIPMENT_LOAD_STATUSES = [
   { key: "InTransshipment", text: "Em Transbordo" },
   { key: "PartiallyInvoiced", text: "Faturada Parcial" },
   { key: "Invoiced", text: "Faturada" },
+  // GAC-1226: NF emitida antes da expedição, nada expedido ainda.
+  { key: "AdvanceInvoiced", text: "Faturada antecipada" },
   // GAC-1171 (melhorias): faturada e marcada à mão como descarregada no destino.
   { key: "Discharged", text: "Descarregada" },
   { key: "Returned", text: "Devolvida" },
@@ -349,6 +351,7 @@ export default class Main extends CommonController {
         Open: "Carregada",
         PartiallyInvoiced: "Faturada Parcial",
         Invoiced: "Faturada",
+        AdvanceInvoiced: "Faturada antecipada",
         // GAC-1171 (melhorias): faturada e marcada à mão como descarregada no destino.
         Discharged: "Descarregada",
         Returned: "Devolvida",

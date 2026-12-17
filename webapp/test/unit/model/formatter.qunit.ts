@@ -245,6 +245,8 @@ QUnit.test("transferência entre armazéns de terceiros (GAC-1176): situação d
 QUnit.test("quebra de trajeto: rótulos", function (assert) {
 	assert.strictEqual(formatter.formatShipmentLoadStatus("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.stateShipmentLoadStatus("TransitLoss"), "Error");
+	assert.strictEqual(formatter.formatShipmentLoadStatus("AdvanceInvoiced"), "Faturada antecipada");
+	assert.strictEqual(formatter.stateShipmentLoadStatus("AdvanceInvoiced"), "Information");
 	assert.strictEqual(formatter.formatShipmentLoadMovementType("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.formatStorageTransactionType("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.formatTransitLossReason("Damage"), "Avaria / mercadoria derrubada");

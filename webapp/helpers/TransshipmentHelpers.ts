@@ -75,7 +75,7 @@ export function reopenTransferRefusal(row: TransshipmentRow): string {
 }
 
 /** Situações em que a carga já consumiu (ou encerrou) o romaneio e ele não pode sair dela. */
-const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Completed", "TransitLoss"];
+const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Completed", "TransitLoss", "AdvanceInvoiced"];
 
 /**
  * Aviso de quem tenta estornar/desvincular um romaneio de carga encerrada — ou `null` se a carga

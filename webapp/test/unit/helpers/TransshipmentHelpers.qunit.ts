@@ -89,6 +89,10 @@ QUnit.test("aviso da carga encerrada: a Concluída não manda só cancelar docum
 		closedLoadWarning("CG1", "Completed", "Concluída", "desvincular este romaneio"),
 		"A carga CG1 está concluída. Se ela foi concluída por transferência entre armazéns, reabra a transferência na carga; " +
 		"senão, cancele os documentos de saída da carga antes de desvincular este romaneio.");
+	// GAC-1226: a Faturada antecipada já tem NF; o servidor recusa mexer sem cancelar o documento de saída.
+	assert.strictEqual(
+		closedLoadWarning("CG1", "AdvanceInvoiced", "Faturada antecipada", "estornar este romaneio"),
+		"A carga CG1 já tem faturamento (Faturada antecipada). Cancele os documentos de saída da carga antes de estornar este romaneio.");
 	assert.strictEqual(closedLoadWarning("CG1", "Open", "Carregada", "estornar este romaneio"), null);
 	assert.strictEqual(closedLoadWarning("CG1", "InTransshipment", "Em Transbordo", "estornar este romaneio"), null);
 });
