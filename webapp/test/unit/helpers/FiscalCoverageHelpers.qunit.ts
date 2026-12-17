@@ -3,7 +3,7 @@ import {
 	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
-	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF,
+	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -385,4 +385,17 @@ QUnit.test("loadCoverageView: quadro e sem apuração da carga; vazio sem resumo
 	assert.strictEqual(view.Board.length, 7);
 	assert.strictEqual(view.UnassessedText, "");
 	assert.deepEqual(loadCoverageView(null), { Board: [], UnassessedText: "" });
+});
+
+QUnit.test("linkableCoverageDeliveries: entrega sem falta não é oferecida; falta desconhecida é", function (assert) {
+	const rows = linkableCoverageDeliveries(line, [
+		{ ...delivery(4000, 8000), DeliveryItemKey: "falta" },
+		{ ...delivery(0, 0), DeliveryItemKey: "coberta" },
+		{ ...delivery(-100, -200), DeliveryItemKey: "acima" },
+		{ ...delivery(null, null), DeliveryItemKey: "sem-apuracao" },
+	]);
+	assert.deepEqual(rows.map(r => r.DeliveryItemKey), ["falta", "sem-apuracao"]);
+	assert.strictEqual(rows[0].LackQuantity, 4000);
+	assert.strictEqual(rows[0].LackAmount, 8000);
+	assert.strictEqual(rows[1].LackQuantity, null, "desconhecida fica vazia");
 });

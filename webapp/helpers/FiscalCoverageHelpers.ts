@@ -592,6 +592,24 @@ export function linkLimits(line: FiscalCoverageLineBalance, delivery: FiscalCove
 	};
 }
 
+/** Entrega oferecida no "Vincular saldo", com o que falta de NF nela (null = desconhecido). */
+export type CoverageLinkDelivery = FiscalCoverageDelivery & { LackQuantity: number; LackAmount: number };
+
+/**
+ * Entregas que o diálogo oferece: a entrega sem falta conhecida (Saldo zero ou negativo, já coberta) sai da lista; a de
+ * falta desconhecida (sem apuração ou sem preço) fica, limitada só pelo saldo da linha. A falta parte do Saldo do
+ * servidor, que conta só os vínculos ativos: um vínculo pendente de outra NF na mesma entrega não a reduz aqui.
+ */
+export function linkableCoverageDeliveries(
+	line: FiscalCoverageLineBalance, deliveries: FiscalCoverageDelivery[]): CoverageLinkDelivery[] {
+	return deliveries
+		.map(d => {
+			const limits = linkLimits(line, d);
+			return { ...d, LackQuantity: limits.LackQuantity, LackAmount: limits.LackAmount };
+		})
+		.filter(d => d.LackQuantity === null || d.LackQuantity > QUANTITY_TOLERANCE);
+}
+
 /** Sugestão ao escolher a entrega: o máximo em kg e o R$ proporcional ao preço da linha, dentro do limite em R$. */
 export function suggestLink(limits: CoverageLinkLimits): { Quantity: number; Amount: number } {
 	const quantity = limits.MaxQuantity;
@@ -703,3 +721,4 @@ export async function requestCancellationWarning(invoiceKey: string): Promise<Nf
 	const result = await sendJson("GET", ServerRoutes.salesInvoicesGetCancellationWarning(invoiceKey));
 	return result.ok ? normalizeCancellationWarning(result.data) : null;
 }
+

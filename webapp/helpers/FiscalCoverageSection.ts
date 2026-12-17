@@ -63,9 +63,12 @@ export default class FiscalCoverageSection<T extends object> {
 		return options;
 	}
 
-	/** Relê o resumo (depois de cada ação que muda Real, Fiscal ou Saldo). Desligada, não faz nada. */
+	/**
+	 * Relê o resumo (depois de cada ação que muda Real, Fiscal ou Saldo). Desligada, ou com uma chave que já não é a da
+	 * tela, não faz nada: nem toca no modelo nem derruba a leitura vigente.
+	 */
 	async refresh(key: string = this.key): Promise<void> {
-		if (!key || !this.isEnabled()) return;
+		if (!key || key !== this.key || !this.isEnabled()) return;
 		const sequence = ++this.sequence;
 		const current = (): boolean => this.key === key && this.sequence === sequence;
 		this.model.setProperty("/Loading", true);

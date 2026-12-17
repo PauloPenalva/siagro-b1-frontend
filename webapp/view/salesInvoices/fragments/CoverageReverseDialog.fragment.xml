@@ -6,11 +6,10 @@
 	     Não cancela a NF: devolve o saldo da linha e reabre a pendência. Tudo no JSONModel `coverageReverse`. -->
 	<Dialog
 		title="Estornar vínculo"
-		contentWidth="32rem"
-		busy="{coverageReverse>/Busy}"
-		busyIndicatorDelay="0">
+		contentWidth="32rem">
 		<content>
-			<VBox class="sapUiSmallMargin">
+			<!-- Ocupado só no conteúdo: "Voltar" continua disponível enquanto grava. -->
+			<VBox class="sapUiSmallMargin" busy="{coverageReverse>/Busy}" busyIndicatorDelay="0">
 				<MessageStrip
 					type="Warning"
 					showIcon="true"
@@ -44,7 +43,8 @@
 			</VBox>
 		</content>
 		<beginButton>
-			<Button text="Estornar vínculo" type="Reject" press=".onCoverageReverseConfirm"/>
+			<Button text="Estornar vínculo" type="Reject" press=".onCoverageReverseConfirm"
+				enabled="{= ${coverageReverse>/Busy} !== true }"/>
 		</beginButton>
 		<endButton>
 			<Button text="Voltar" press=".onCoverageReverseClose"/>

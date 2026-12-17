@@ -14,7 +14,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
-import { sendJson, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
+import { sendJson, odataCollection, odataValue, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { runNfeAction } from "siagrob1/helpers/NfeActionRunner";
 import {
   canTransmitNfe, salesInvoiceCancelRoute, fiscalFilesAvailable, isCancelEnabled,
@@ -46,15 +46,12 @@ import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
 import { showCteFreights, suspendCteFreights } from "siagrob1/helpers/CteFreightsBinding";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
-  CoverageLinkLimits, FiscalCoverageDelivery, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
-  formatBrl, formatKg, invoiceCoverageView, linkLimits, normalizeCoverage, parseBrNumber, suggestLink, validateLink,
+  CoverageLinkDelivery, CoverageLinkLimits, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
+  formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
+  suggestLink, validateLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
-import { odataCollection } from "siagrob1/helpers/FetchHelpers";
 import formatter from "siagrob1/model/formatter";
 import Fragment from "sap/ui/core/Fragment";
-
-/** Entrega oferecida no "Vincular saldo", com o que falta de NF nela (null = desconhecido). */
-type CoverageLinkDelivery = FiscalCoverageDelivery & { LackQuantity: number; LackAmount: number };
 
 /**
  * @namespace siagrob1.controller.salesInvoices
@@ -951,8 +948,9 @@ export default class Detail extends BaseController {
         }
       } finally {
         this.setBusy(false);
+        // Também depois de uma recusa: a situação pode ter mudado no servidor (outra pessoa, varredura).
+        await this._coverage.refresh();
       }
-      await this._coverage.refresh();
     });
   }
 
@@ -989,11 +987,9 @@ export default class Detail extends BaseController {
       model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
     } else {
       // A coleção passa pelo mesmo normalizador do resumo (PascalCase ou camelCase, decimal em texto).
+      // Entrega já coberta (sem falta conhecida) não é oferecida.
       const deliveries = normalizeCoverage({ Deliveries: odataCollection<unknown>(result.data) }).Deliveries;
-      model.setProperty("/Deliveries", deliveries.map((d): CoverageLinkDelivery => {
-        const limits = linkLimits(line, d);
-        return { ...d, LackQuantity: limits.LackQuantity, LackAmount: limits.LackAmount };
-      }));
+      model.setProperty("/Deliveries", linkableCoverageDeliveries(line, deliveries));
     }
     model.setProperty("/Busy", false);
   }
@@ -1062,8 +1058,9 @@ export default class Detail extends BaseController {
         MessageToast.show("Saldo vinculado.");
       } finally {
         model.setProperty("/Busy", false);
+        // Também depois de uma recusa: o saldo pode ter mudado por outra gravação.
+        await this._coverage.refresh();
       }
-      await this._coverage.refresh();
     });
   }
 
@@ -1113,8 +1110,9 @@ export default class Detail extends BaseController {
         MessageToast.show("Vínculo estornado.");
       } finally {
         model.setProperty("/Busy", false);
+        // Também depois de uma recusa: o saldo pode ter mudado por outra gravação.
+        await this._coverage.refresh();
       }
-      await this._coverage.refresh();
     });
   }
 

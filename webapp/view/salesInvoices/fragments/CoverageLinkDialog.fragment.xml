@@ -11,11 +11,10 @@
 	     e o que falta de NF na entrega (validateLink); quem decide por fim é o servidor. -->
 	<Dialog
 		title="Vincular saldo"
-		contentWidth="60rem"
-		busy="{coverageLink>/Busy}"
-		busyIndicatorDelay="0">
+		contentWidth="60rem">
 		<content>
-			<VBox class="sapUiSmallMargin">
+			<!-- Ocupado só no conteúdo: "Voltar" continua disponível enquanto lista ou grava. -->
+			<VBox class="sapUiSmallMargin" busy="{coverageLink>/Busy}" busyIndicatorDelay="0">
 				<ObjectIdentifier
 					title="{coverageLink>/ItemCode}"
 					text="{coverageLink>/ItemName}"/>
@@ -34,7 +33,7 @@
 					mode="SingleSelectLeft"
 					items="{coverageLink>/Deliveries}"
 					selectionChange=".onCoverageLinkDeliverySelect"
-					noDataText="Nenhuma entrega deste cliente pode receber este saldo.">
+					noDataText="Nenhuma entrega deste cliente tem falta de NF que este saldo possa cobrir.">
 					<columns>
 						<Column width="8rem"><Text text="NF"/></Column>
 						<Column width="9rem"><Text text="Contrato"/></Column>
@@ -73,7 +72,9 @@
 											textAlign="End"
 											placeholder="0,000"
 											enabled="{= ${coverageLink>/HasSelection} === true }"
-											liveChange=".onCoverageLinkInputChange"/>
+											valueLiveUpdate="true"
+											liveChange=".onCoverageLinkInputChange"
+											change=".onCoverageLinkInputChange"/>
 									</f:fields>
 								</f:FormElement>
 							</f:formElements>
@@ -87,7 +88,9 @@
 											textAlign="End"
 											placeholder="0,00"
 											enabled="{= ${coverageLink>/HasSelection} === true }"
-											liveChange=".onCoverageLinkInputChange"/>
+											valueLiveUpdate="true"
+											liveChange=".onCoverageLinkInputChange"
+											change=".onCoverageLinkInputChange"/>
 									</f:fields>
 								</f:FormElement>
 							</f:formElements>
@@ -110,7 +113,7 @@
 			<Button
 				text="Vincular"
 				type="Emphasized"
-				enabled="{= ${coverageLink>/HasSelection} === true &amp;&amp; !${coverageLink>/Message} }"
+				enabled="{= ${coverageLink>/HasSelection} === true &amp;&amp; !${coverageLink>/Message} &amp;&amp; ${coverageLink>/Busy} !== true }"
 				press=".onCoverageLinkConfirm"/>
 		</beginButton>
 		<endButton>
