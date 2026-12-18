@@ -1703,6 +1703,17 @@ export default class Detail extends BaseController {
     void this._coverage.refresh(loadKey);
   }
 
+  /**
+   * GAC-1226 §6: o ticket muda a apuração (Sem apuração → Provisória) e o Real; gravar, alterar ou excluir descarga
+   * relê a cobertura. A chave sai ANTES do refresh do contexto, pelo mesmo motivo de `refreshDischarges()` da base.
+   * Cobertura desligada: `refresh` não consulta nada.
+   */
+  protected override refreshDischarges(): void {
+    const loadKey = this.currentLoadKey();
+    super.refreshDischarges();
+    void this._coverage.refresh(loadKey);
+  }
+
   /* ------------------------------------------------------------------ */
   /* Cobertura fiscal (GAC-1226 §6, §8 e §9)                             */
   /* ------------------------------------------------------------------ */

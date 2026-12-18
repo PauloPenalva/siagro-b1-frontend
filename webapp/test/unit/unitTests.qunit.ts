@@ -71,6 +71,7 @@ import "./helpers/AccountingMasterDataHelpers.qunit";
 import "./helpers/DistributionRuleHelpers.qunit";
 import "./view/DistributionRuleFragments.qunit";
 import "./view/ShipmentLoadFiscalAlertStrip.qunit";
+import "./controller/shipmentLoads/DetailCoverageRefresh.qunit";
 import "./helpers/CteHelpers.qunit";
 import "./helpers/MdfeHelpers.qunit";
 import "./helpers/FreightInvoiceHelpers.qunit";
