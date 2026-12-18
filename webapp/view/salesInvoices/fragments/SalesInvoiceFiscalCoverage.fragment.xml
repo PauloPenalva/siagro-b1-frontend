@@ -53,9 +53,9 @@
 				<ColumnListItem>
 					<cells>
 						<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
-						<ObjectNumber number="{ path: 'coverage>LineQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
-						<ObjectNumber number="{ path: 'coverage>LinkedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
-						<ObjectNumber number="{ path: 'coverage>RemainingQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LineQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LinkedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemainingQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>LineAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>LinkedAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>RemainingAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
@@ -97,7 +97,7 @@
 						<Text text="{coverage>ContractCode}"/>
 						<Text text="{coverage>LoadCode}"/>
 						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
-						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectStatus
 							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
@@ -136,7 +136,7 @@
 					<cells>
 						<Text text="{coverage>DeliveryNumber}"/>
 						<Text text="{coverage>ContractCode}"/>
-						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<Text text="{coverage>ReversalReason}"/>
 						<Text text="{ parts: [ 'coverage>ReversedBy', 'coverage>ReversedAt' ], formatter: '.formatCoverageWhoWhen' }"/>

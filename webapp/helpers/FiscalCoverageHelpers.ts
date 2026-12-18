@@ -276,6 +276,15 @@ export function requestFiscalCoverageOptions(): Promise<FiscalCoverageOptions> {
 	return optionsRequest;
 }
 
+/**
+ * Esquece as opções guardadas: a Integração SAP chama depois de gravar, para a cobertura ligada (ou desligada) valer nas
+ * telas seguintes sem recarregar a página.
+ */
+export function invalidateFiscalCoverageOptions(): void {
+	optionsRequest = null;
+	optionsValue = null;
+}
+
 /** Opções já lidas nesta sessão; `null` enquanto a primeira leitura não voltou. */
 export function cachedFiscalCoverageOptions(): FiscalCoverageOptions {
 	return optionsValue;
@@ -293,7 +302,12 @@ export function canBillLoad(
 		return Number(load.AvailableQuantity) > 0;
 	}
 
-	return advanceBilling === true && (load.Status === "Planned" || load.Status === "AdvanceInvoiced");
+	return isAdvanceBilling(load.LoadType, load.Status, advanceBilling);
+}
+
+/** Faturamento antecipado (§7.1): carga Normal Planejada ou Faturada antecipada, com a emissão antecipada ligada. */
+export function isAdvanceBilling(loadType: string, status: string, advanceBilling: boolean): boolean {
+	return advanceBilling === true && loadType === "Normal" && (status === "Planned" || status === "AdvanceInvoiced");
 }
 
 /**
@@ -391,8 +405,10 @@ function plural(count: number, singular: string, pluralText: string): string {
 /**
  * Quadro "Cobertura fiscal" da carga (§9): Faturado, Expedido, Descarregado, Conferido, Real, Fiscal e Saldo. O Real é o
  * kg apurado (ticket na Provisória, conferido na Definitiva) e o R$ dele; o Saldo, Real − Fiscal das entregas apuradas.
+ * `explainBalance`: só a carga explica o Saldo (NF acima do expedido e quebra) — o resumo do contrato não traz o excesso
+ * das cargas, e a conta chamaria de quebra o que é NF acima do expedido.
  */
-export function coverageBoard(s: FiscalCoverageSummary): CoverageBoardRow[] {
+export function coverageBoard(s: FiscalCoverageSummary, explainBalance = false): CoverageBoardRow[] {
 	const balanceKnown = s.BalanceQuantity !== null && s.BalanceQuantity !== undefined;
 	return [
 		{
@@ -410,7 +426,7 @@ export function coverageBoard(s: FiscalCoverageSummary): CoverageBoardRow[] {
 		{
 			Label: "Saldo", Quantity: s.BalanceQuantity, Amount: s.BalanceAmount,
 			State: balanceKnown && s.WithinTolerance !== true ? "Error" : "None",
-			Note: balanceExplanation(s),
+			Note: explainBalance ? balanceExplanation(s) : "",
 		},
 	];
 }
@@ -434,7 +450,14 @@ export function mayHaveAdvanceNote(
 /* ------------------------------------------------------------------ */
 
 /** Partes do quadro da carga calculadas do resumo. `null` = sem resumo (lendo ou falhou): tudo vazio. */
-export type LoadCoverageView = { Board: CoverageBoardRow[]; UnassessedText: string };
+export type LoadCoverageView = {
+	Board: CoverageBoardRow[];
+	UnassessedText: string;
+	/** Mesmo aviso do contrato: "Entregas anteriores a dd/mm/aaaa não entram.". */
+	OlderText: string;
+	/** Vínculos vigentes (Pendente e Ativo); os estornados ficam na tela do documento. */
+	CurrentLinks: FiscalCoverageLink[];
+};
 
 export type ContractCoverageView = {
 	Board: CoverageBoardRow[];
@@ -479,8 +502,13 @@ function round(value: number, decimals: number): number {
 }
 
 export function loadCoverageView(s: FiscalCoverageSummary): LoadCoverageView {
-	if (!s) return { Board: [], UnassessedText: "" };
-	return { Board: coverageBoard(s), UnassessedText: unassessedText(s) };
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [] };
+	return {
+		Board: coverageBoard(s, true),
+		UnassessedText: unassessedText(s),
+		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
+		CurrentLinks: s.Links.filter(l => l.Status !== "Reversed"),
+	};
 }
 
 /** yyyy-MM-dd (ou ISO) → "Entregas anteriores a dd/mm/aaaa não entram."; sem data, vazio. */

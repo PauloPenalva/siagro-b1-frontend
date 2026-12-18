@@ -34,7 +34,7 @@ import { Link$PressEvent } from "sap/m/Link";
 import SearchField, { SearchField$LiveChangeEvent, SearchField$SearchEvent } from "sap/m/SearchField";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import {
-  acceptsShipments, canBillLoad, FiscalCoverageLink, LoadCoverageView, loadCoverageView, mayHaveAdvanceNote,
+  acceptsShipments, canBillLoad, FiscalCoverageLink, isAdvanceBilling, LoadCoverageView, loadCoverageView, mayHaveAdvanceNote,
   requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
@@ -560,8 +560,8 @@ export default class Detail extends BaseController {
     const [loadType, status] = values.slice(fields.length) as string[];
 
     // GAC-1226 §7.1: carga sem romaneio com a emissão antecipada ligada fatura pelo planejado da liberação.
-    const advance = (this.getView().getModel("coverage") as JSONModel).getProperty("/AdvanceBillingEnabled") === true
-      && loadType === "Normal" && (status === "Planned" || status === "AdvanceInvoiced");
+    const advance = isAdvanceBilling(loadType, status,
+      (this.getView().getModel("coverage") as JSONModel).getProperty("/AdvanceBillingEnabled") === true);
     await this._billing.open(load, { advance });
   }
 

@@ -1,6 +1,7 @@
 import {
 	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
-	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal
+	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal,
+	checkBranchCancellationDeadline
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -117,4 +118,26 @@ QUnit.test("branchCancellationDeadlineRefusal: vazio ou inteiro a partir de 1", 
 	assert.strictEqual(branchCancellationDeadlineRefusal("1.5"), refusal);
 	assert.strictEqual(branchCancellationDeadlineRefusal("1,5"), refusal);
 	assert.strictEqual(branchCancellationDeadlineRefusal("abc"), refusal);
+});
+
+/* Revisão final F-M6 e F-I2. */
+
+QUnit.test("checkBranchCancellationDeadline: uma checagem só para incluir e alterar a filial", function (assert) {
+	const warnings: string[] = [];
+	const field = (value: string) => (id: string) => id === "branchNfeCancellationDeadlineHours" ? { getValue: () => value } : null;
+
+	assert.strictEqual(checkBranchCancellationDeadline(field("1,5"), m => warnings.push(m)), false);
+	assert.deepEqual(warnings, ["Informe o prazo de cancelamento da NF-e em horas inteiras, a partir de 1, ou deixe em branco."]);
+	assert.strictEqual(checkBranchCancellationDeadline(field(""), m => warnings.push(m)), true, "vazio vale o da Integração SAP");
+	assert.strictEqual(checkBranchCancellationDeadline(field("48"), m => warnings.push(m)), true);
+	assert.strictEqual(checkBranchCancellationDeadline(() => null, m => warnings.push(m)), true, "campo fora da tela (STANDALONE)");
+	assert.strictEqual(warnings.length, 1);
+});
+
+QUnit.test("validateCoverageSettings: o texto do Input Number (vazio, 1,5) é recusado, nunca arredondado", function (assert) {
+	const typed = (text: string) => ({ ...validCoverage(), NfeCancellationDeadlineHours: text as unknown as number });
+	assert.strictEqual(validateCoverageSettings(typed("")), "O prazo de cancelamento deve ser de pelo menos 1 hora.");
+	assert.strictEqual(validateCoverageSettings(typed("1,5")), "O prazo de cancelamento deve ser um número inteiro de horas.");
+	assert.strictEqual(validateCoverageSettings(typed("1.5")), "O prazo de cancelamento deve ser um número inteiro de horas.");
+	assert.strictEqual(validateCoverageSettings(typed("48")), "");
 });

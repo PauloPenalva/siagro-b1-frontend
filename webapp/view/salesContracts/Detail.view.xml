@@ -290,7 +290,7 @@
 				</uxap:subSections>
 			</uxap:ObjectPageSection>
       <!-- Cobertura fiscal (GAC-1226 §9): só com a cobertura ligada (SAPB1); desligada, a tela é a de hoje. -->
-      <uxap:ObjectPageSection titleUppercase="false" title="Cobertura Fiscal" visible="{= ${coverage>/Enabled} === true }">
+      <uxap:ObjectPageSection titleUppercase="false" title="Cobertura fiscal" visible="{= ${coverage>/Enabled} === true }">
 				<uxap:subSections>
 					<uxap:ObjectPageSubSection titleUppercase="false">
 						 <core:Fragment fragmentName="siagrob1.view.salesContracts.fragments.SalesContractFiscalCoverage" type="XML" />

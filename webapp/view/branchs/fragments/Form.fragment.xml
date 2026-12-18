@@ -177,13 +177,13 @@
             <core:Item key="{sapWarehouses>Key}" text="{sapWarehouses>Name}" />
           </Select>
           <!-- GAC-1226: prazo de cancelamento da NF-e desta filial (varia por estado). Vazio = vale o da Integração SAP. -->
-          <Label text="Prazo de cancelamento da NF-e (horas)" visible="{ui>/sapMode}" />
+          <Label text="Prazo de cancelamento da NF-e (horas)" visible="{= ${ui>/sapMode} === true }" />
           <Input
             id="branchNfeCancellationDeadlineHours"
             value="{NfeCancellationDeadlineHours}"
             type="Number"
             width="10rem"
-            visible="{ui>/sapMode}"
+            visible="{= ${ui>/sapMode} === true }"
             placeholder="Padrão da Integração SAP" />
           <!-- Contra-nota do produtor emitida pelo SAP (GAC-1226): a filial só oferece "Gerar contra-nota" com a marca. -->
           <Label text="Contra-nota de produtor" visible="{= ${ui>/sapMode} === true &amp;&amp; ${sapState>/loaded} === true }" />

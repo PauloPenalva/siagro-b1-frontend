@@ -72,7 +72,9 @@
 									enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
 							<f:FormElement label="Prazo regular de cancelamento (horas)">
-								<StepInput value="{sap>/NfeCancellationDeadlineHours}" min="1" step="1"
+								<!-- Input, não StepInput: o StepInput arredondava 1,5 para 1 antes do modelo, sem aviso. O texto
+								     digitado chega ao modelo e validateCoverageSettings recusa o vazio e o fracionado. -->
+								<Input value="{sap>/NfeCancellationDeadlineHours}" type="Number" width="10rem"
 									enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
 							<f:FormElement label="Texto do aviso de cancelamento">

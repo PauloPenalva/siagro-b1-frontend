@@ -3,7 +3,7 @@ import View from "sap/ui/core/mvc/View";
 import { sendJson } from "siagrob1/helpers/FetchHelpers";
 import {
 	COVERAGE_OFF, FiscalCoverageOptions, FiscalCoverageSummary, cachedFiscalCoverageOptions, coverageModelData,
-	normalizeCoverage, requestFiscalCoverageOptions,
+	invalidateFiscalCoverageOptions, normalizeCoverage, requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /**
@@ -15,6 +15,7 @@ import {
  * - Enquanto lê: `Loading`; o quadro anterior (real) continua à vista numa releitura. Nada de zeros antes da primeira
  *   resposta nem depois de uma falha (`Loaded` false); a falha fica escrita em `Error`.
  * - Resposta atrasada (de outra chave, ou de uma leitura já substituída) é descartada.
+ * - Resumo com `Enabled` false (a cobertura foi desligada nesta sessão): a seção desliga, sem quadro de zeros.
  */
 export default class FiscalCoverageSection<T extends object> {
 	private readonly model: JSONModel;
@@ -83,6 +84,13 @@ export default class FiscalCoverageSection<T extends object> {
 			}
 
 			const summary = normalizeCoverage(result.data);
+			if (summary.Enabled === false) {
+				// A cobertura foi desligada depois que as opções foram lidas: a seção some, em vez de um quadro de zeros, e
+				// as próximas telas releem as opções.
+				invalidateFiscalCoverageOptions();
+				this.model.setData(coverageModelData(COVERAGE_OFF, this.present));
+				return;
+			}
 			this.model.setProperty("/Summary", summary);
 			this.setParts(this.present(summary));
 			this.model.setProperty("/Loaded", true);

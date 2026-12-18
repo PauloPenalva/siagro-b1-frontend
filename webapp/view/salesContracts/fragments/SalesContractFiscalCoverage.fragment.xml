@@ -55,7 +55,7 @@
 						<Text text="{coverage>Label}"/>
 						<ObjectNumber
 							state="{coverage>State}"
-							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							state="{coverage>State}"
 							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
@@ -102,13 +102,13 @@
 							press=".onOpenCoverageLoad"/>
 						<Text text="{ path: 'coverage>Assessment', formatter: 'fc.assessmentText' }"/>
 						<ObjectNumber
-							number="{ path: 'coverage>RealQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>RealQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
-							number="{ path: 'coverage>FiscalQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>FiscalQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							number="{ path: 'coverage>FiscalAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
-							number="{ path: 'coverage>BalanceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>BalanceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							number="{ path: 'coverage>BalanceAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 					</cells>

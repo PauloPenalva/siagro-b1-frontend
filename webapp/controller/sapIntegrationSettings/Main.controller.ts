@@ -9,6 +9,7 @@ import {
   INVALID_INTERVAL_MESSAGE, SapIntegrationSettings, formatLastRunText, groupCodesToKeys, isValidSyncInterval,
   keysToGroupCodes, normalizeSapIntegrationSettings, validateCoverageSettings,
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
+import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Estado da tela: a configuração do servidor mais a flag que desabilita tudo fora do SAPB1. */
 type ScreenState = SapIntegrationSettings & {
@@ -107,6 +108,8 @@ export default class Main extends CommonController {
         MessageBox.error(result.message);
         return;
       }
+      // GAC-1226: as telas releem as opções da cobertura (ligada, desligada, NF antecipada) sem recarregar a página.
+      invalidateFiscalCoverageOptions();
       const groups = state.SupplierGroups;
       this.model().setData(this.buildState(true, odataValue<unknown>(result.data)));
       this.model().setProperty("/SupplierGroups", groups);

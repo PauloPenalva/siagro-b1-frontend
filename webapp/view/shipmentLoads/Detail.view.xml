@@ -40,7 +40,8 @@
 						type="Emphasized"
 						press=".onBill"
 						visible="{ parts: [ { path: 'LoadType', targetType: 'any' }, { path: 'Status', targetType: 'any' }, { path: 'AvailableQuantity', targetType: 'any' }, { path: 'coverage>/AdvanceBillingEnabled' } ], formatter: '.canBill' }"/>
-					<!-- GAC-1226: só em SAPB1 (flag iniciada false no controller); mesma condição do Faturar. -->
+					<!-- GAC-1226: só em SAPB1 (flag iniciada false no controller); carga Normal Carregada ou Faturada Parcial com
+					     saldo. Não segue o Faturar antecipado: a Planejada e a Faturada antecipada não vinculam NF do SAP. -->
 					<Button
 						text="Vincular NF do SAP"
 						press=".onLinkSapInvoice"

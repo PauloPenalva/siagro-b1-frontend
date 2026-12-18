@@ -2,7 +2,8 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import View from "sap/ui/core/mvc/View";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
-	FiscalCoverageSummary, LoadCoverageView, loadCoverageView, normalizeCoverageOptions,
+	FiscalCoverageSummary, LoadCoverageView, cachedFiscalCoverageOptions, invalidateFiscalCoverageOptions, loadCoverageView,
+	normalizeCoverageOptions, requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 // O stub troca o fetch global: devolve o original depois de cada teste, senão quem roda depois herda o stub.
@@ -49,7 +50,10 @@ function asyncTest(name: string, body: (assert: Assert) => Promise<void>): void 
 }
 
 QUnit.module("FiscalCoverageSection", {
-	afterEach: () => { globalThis.fetch = originalFetch; },
+	afterEach: () => {
+		globalThis.fetch = originalFetch;
+		invalidateFiscalCoverageOptions();
+	},
 });
 
 asyncTest("leitura vigente vence: a resposta atrasada de uma leitura substituída é descartada", async (assert) => {
@@ -153,4 +157,42 @@ asyncTest("desligada: refresh não faz requisição", async (assert) => {
 	target.applyOptions(normalizeCoverageOptions({ Enabled: false }));
 	await target.refresh("k1");
 	assert.strictEqual(calls.length, 0);
+});
+
+/* Revisão final F-I4: a configuração muda sem F5. */
+
+asyncTest("invalidateFiscalCoverageOptions: a próxima leitura das opções vai ao servidor de novo", async (assert) => {
+	const calls = stubFetch();
+	const first = requestFiscalCoverageOptions();
+	await settle();
+	calls[0].resolve(200, { Enabled: false });
+	assert.strictEqual((await first).Enabled, false);
+	assert.strictEqual(cachedFiscalCoverageOptions().Enabled, false);
+
+	invalidateFiscalCoverageOptions();
+	assert.strictEqual(cachedFiscalCoverageOptions(), null, "nada guardado depois de invalidar");
+
+	const second = requestFiscalCoverageOptions();
+	await settle();
+	assert.strictEqual(calls.length, 2, "nova requisição");
+	calls[1].resolve(200, { Enabled: true });
+	assert.strictEqual((await second).Enabled, true, "a cobertura ligada aparece sem recarregar a página");
+});
+
+asyncTest("resumo com Enabled false: a seção desliga e não mostra um quadro de zeros", async (assert) => {
+	const calls = stubFetch();
+	const { target, model } = section();
+	target.reset("k1");
+	target.applyOptions(normalizeCoverageOptions({ Enabled: true }));
+
+	const read = target.refresh("k1");
+	await settle();
+	calls[0].resolve(200, { Enabled: false });
+	await read;
+
+	assert.strictEqual(model().getProperty("/Enabled"), false, "seção escondida");
+	assert.strictEqual(model().getProperty("/Loaded"), false);
+	assert.deepEqual(model().getProperty("/Board"), [], "nenhum zero");
+	assert.strictEqual(model().getProperty("/Loading"), false);
+	assert.strictEqual(target.isEnabled(), false, "as releituras seguintes não vão ao servidor");
 });

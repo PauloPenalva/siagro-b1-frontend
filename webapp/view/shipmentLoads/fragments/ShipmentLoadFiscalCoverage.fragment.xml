@@ -27,8 +27,8 @@
 		<MessageStrip
 			type="Information"
 			showIcon="true"
-			text="Há entregas com documento anterior ao início da cobertura fiscal: ficam fora deste quadro."
-			visible="{= ${coverage>/Summary/HasOlderDeliveries} === true }"
+			text="{coverage>/OlderText}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/OlderText} }"
 			class="sapUiSmallMarginBottom"/>
 		<Table
 			id="loadCoverageBoardTable"
@@ -58,7 +58,7 @@
 						<Text text="{coverage>Label}"/>
 						<ObjectNumber
 							state="{coverage>State}"
-							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							state="{coverage>State}"
 							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
@@ -72,10 +72,11 @@
 			class="sapUiSmallMarginTop"
 			text="{coverage>/UnassessedText}"
 			visible="{= !!${coverage>/UnassessedText} }"/>
+		<!-- Vínculos vigentes (Pendente e Ativo): o estornado fica na lista do documento de saída. -->
 		<Table
 			id="loadCoverageLinksTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
-			items="{coverage>/Summary/Links}"
+			items="{coverage>/CurrentLinks}"
 			visible="{= ${coverage>/Loaded} === true }"
 			noDataText="Nenhuma NF vinculada à carga.">
 			<headerToolbar>
@@ -103,7 +104,7 @@
 						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
 						<Text text="{coverage>ContractCode}"/>
 						<ObjectNumber
-							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectStatus

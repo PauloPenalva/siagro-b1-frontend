@@ -3,7 +3,7 @@ import {
 	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
-	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries,
+	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -163,7 +163,7 @@ QUnit.test("opções nos dois formatos; vazio = tudo desligado", function (asser
 QUnit.module("FiscalCoverageHelpers - quadro");
 
 QUnit.test("coverageBoard: exemplo do desenho", function (assert) {
-	const rows = coverageBoard(summary({ DischargedQuantity: 37920 }));
+	const rows = coverageBoard(summary({ DischargedQuantity: 37920 }), true);
 	assert.deepEqual(rows.map(r => r.Label), ["Faturado", "Expedido", "Descarregado", "Conferido", "Real", "Fiscal", "Saldo"]);
 	assert.strictEqual(rows[0].Note, "1 NF autorizada, 0 pendentes");
 	assert.strictEqual(rows[2].Quantity, 37920);
@@ -384,7 +384,51 @@ QUnit.test("loadCoverageView: quadro e sem apuração da carga; vazio sem resumo
 	const view = loadCoverageView(summary());
 	assert.strictEqual(view.Board.length, 7);
 	assert.strictEqual(view.UnassessedText, "");
-	assert.deepEqual(loadCoverageView(null), { Board: [], UnassessedText: "" });
+	assert.deepEqual(loadCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [] });
+});
+
+/* Revisão final (F-I1, F-M4, F-M5, F-M2). */
+
+QUnit.module("FiscalCoverageHelpers - revisão final");
+
+QUnit.test("F-I1: só a carga explica o Saldo; o contrato não tem o excesso da carga", function (assert) {
+	const contract = contractCoverageView(summary({ BalanceQuantity: -2100, InvoiceExcessQuantity: 0 }));
+	assert.strictEqual(contract.Board[2].Label, "Saldo");
+	assert.strictEqual(contract.Board[2].Quantity, -2100);
+	assert.strictEqual(contract.Board[2].Note, "", "nada de \"Quebra: 2.100 kg\" no contrato");
+
+	const load = loadCoverageView(summary());
+	assert.strictEqual(load.Board[6].Note, "NF acima do expedido: 2.000 kg. Quebra: 100 kg.", "a carga explica");
+
+	assert.strictEqual(coverageBoard(summary())[6].Note, "", "sem pedir, o quadro não explica");
+	assert.strictEqual(coverageBoard(summary(), true)[6].Note, "NF acima do expedido: 2.000 kg. Quebra: 100 kg.");
+});
+
+QUnit.test("F-M4: a tabela de vínculos da carga mostra só os vigentes", function (assert) {
+	const s = normalizeCoverage({
+		Enabled: true,
+		Links: [
+			{ Key: "a", Status: "Active", Quantity: 30000 },
+			{ Key: "b", Status: "Reversed", Quantity: 10000 },
+			{ Key: "c", Status: "Pending", Quantity: 10000 },
+		],
+	});
+	assert.deepEqual(loadCoverageView(s).CurrentLinks.map(l => l.Key), ["a", "c"]);
+});
+
+QUnit.test("F-M5: a carga avisa as entregas anteriores com o mesmo texto do contrato", function (assert) {
+	const s = summary({ StartDate: "2026-12-01", HasOlderDeliveries: true });
+	assert.strictEqual(loadCoverageView(s).OlderText, "Entregas anteriores a 01/12/2026 não entram.");
+	assert.strictEqual(loadCoverageView(s).OlderText, contractCoverageView(s).OlderText);
+	assert.strictEqual(loadCoverageView(summary({ StartDate: "2026-12-01" })).OlderText, "");
+});
+
+QUnit.test("F-M2: isAdvanceBilling, a mesma regra do Faturar antecipado", function (assert) {
+	assert.strictEqual(isAdvanceBilling("Normal", "Planned", true), true);
+	assert.strictEqual(isAdvanceBilling("Normal", "AdvanceInvoiced", true), true);
+	assert.strictEqual(isAdvanceBilling("Normal", "Planned", false), false, "chave desligada");
+	assert.strictEqual(isAdvanceBilling("Removal", "Planned", true), false, "Remoção");
+	assert.strictEqual(isAdvanceBilling("Normal", "Open", true), false, "Carregada fatura pelo saldo");
 });
 
 QUnit.test("linkableCoverageDeliveries: entrega sem falta não é oferecida; falta desconhecida é", function (assert) {

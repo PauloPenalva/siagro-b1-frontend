@@ -104,11 +104,18 @@ export function validateCoverageSettings(settings: SapIntegrationSettings): stri
   if (Number(settings.CoverageToleranceQuantity) < 0 || Number(settings.CoverageToleranceAmount) < 0) {
     return "A tolerância não pode ser negativa.";
   }
-  if (!(Number(settings.NfeCancellationDeadlineHours) >= 1)) {
+  // O campo é um Input Number: chega o texto digitado ("" ou "1,5", conforme o navegador), não só número.
+  const deadline = settings.NfeCancellationDeadlineHours as unknown;
+  const text = typeof deadline === "string" ? deadline.trim() : deadline;
+  if (text === "" || text === null || text === undefined) {
     return "O prazo de cancelamento deve ser de pelo menos 1 hora.";
   }
-  if (!Number.isInteger(Number(settings.NfeCancellationDeadlineHours))) {
+  const hours = Number(text);
+  if (!Number.isInteger(hours)) {
     return "O prazo de cancelamento deve ser um número inteiro de horas.";
+  }
+  if (hours < 1) {
+    return "O prazo de cancelamento deve ser de pelo menos 1 hora.";
   }
   return "";
 }
@@ -127,4 +134,20 @@ export function branchCancellationDeadlineRefusal(raw: unknown): string {
     return "";
   }
   return /^\d+$/.test(text) && Number(text) >= 1 ? "" : BRANCH_DEADLINE_REFUSAL;
+}
+
+/**
+ * Checagem do prazo da filial antes de gravar, a mesma no incluir e no alterar: lê o texto digitado no campo (o tipo Int32
+ * recusa "1,5" sem gravar, e o modelo ficaria com o valor anterior). Campo fora da tela (STANDALONE): nada a checar.
+ * `false` = recusado, já avisado por `warn`.
+ */
+export function checkBranchCancellationDeadline(
+  byId: (id: string) => unknown, warn: (message: string) => void): boolean {
+  const input = byId("branchNfeCancellationDeadlineHours") as { getValue?: () => string } | null;
+  const refusal = branchCancellationDeadlineRefusal(input?.getValue?.());
+  if (refusal) {
+    warn(refusal);
+    return false;
+  }
+  return true;
 }
