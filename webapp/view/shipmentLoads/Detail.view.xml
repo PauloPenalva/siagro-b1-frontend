@@ -88,12 +88,13 @@
 		</uxap:headerTitle>
 		<uxap:headerContent>
 			<!-- GAC-1226 §8: NF da carga cancelada no SAP. A faixa fica até a carga ser refaturada ou o
-			     usuário dispensar (o servidor grava a linha no log de alterações). -->
+			     usuário dispensar (o servidor grava a linha no log de alterações). targetType 'any': no V4 a parte
+			     da expressão seria convertida para boolean e o texto do aviso viraria erro de formato. -->
 			<MessageStrip
 				type="Warning"
 				showIcon="true"
 				text="{FiscalAlert}"
-				visible="{= !!${FiscalAlert} }"
+				visible="{= !!${path: 'FiscalAlert', targetType: 'any'} }"
 				class="sapUiSmallMarginBottom">
 				<link>
 					<Link text="Dispensar" press=".onDismissFiscalAlert"/>

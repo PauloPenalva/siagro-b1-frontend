@@ -70,6 +70,7 @@ import "./helpers/SimpleFormGroupHelpers.qunit";
 import "./helpers/AccountingMasterDataHelpers.qunit";
 import "./helpers/DistributionRuleHelpers.qunit";
 import "./view/DistributionRuleFragments.qunit";
+import "./view/ShipmentLoadFiscalAlertStrip.qunit";
 import "./helpers/CteHelpers.qunit";
 import "./helpers/MdfeHelpers.qunit";
 import "./helpers/FreightInvoiceHelpers.qunit";
