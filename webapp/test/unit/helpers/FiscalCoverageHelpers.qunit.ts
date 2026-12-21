@@ -3,7 +3,7 @@ import {
 	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
-	linkLimits, suggestLink, validateLink, linkLimitText, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
+	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -431,6 +431,37 @@ QUnit.test("linkLimitText: o texto de sempre fora da recomposição", function (
 	assert.strictEqual(linkLimitText(linkLimits(line, delivery(4000, 8000))), "Máximo nesta entrega: 4.000 kg e R$ 8.000,00.");
 	assert.strictEqual(linkLimitText(linkLimits(line, delivery(null, null))),
 		"Máximo nesta entrega: 10.000 kg e R$ 20.000,00. A falta da entrega não é conhecida (sem apuração ou sem preço): vale o saldo da linha.");
+});
+
+/**
+ * Conferência real de 21/12/2026 (P2): saldo da linha de 30.000 kg / R$ 59.499,99; digitado 20.000 kg, o R$ ficou cheio.
+ * O R$ segue o kg na proporção do saldo da linha; o saldo inteiro leva o R$ inteiro.
+ */
+const realLine = { ...line, LineQuantity: 30000, LineAmount: 59499.99, LinkedQuantity: 0, LinkedAmount: 0 };
+
+QUnit.test("proportionalLinkAmount: R$ na proporção do saldo da linha; saldo inteiro leva o R$ inteiro", function (assert) {
+	const limits = linkLimits(realLine, delivery(null, null));
+	assert.strictEqual(proportionalLinkAmount(limits, "20.000"), 39666.66);
+	assert.strictEqual(proportionalLinkAmount(limits, "30.000"), 59499.99, "sem perder centavo");
+	assert.strictEqual(proportionalLinkAmount(limits, "10.000"), 19833.33);
+	assert.strictEqual(proportionalLinkAmount(limits, ""), null, "kg vazio: não recalcula");
+	assert.strictEqual(proportionalLinkAmount(limits, "abc"), null, "kg inválido: não recalcula");
+});
+
+QUnit.test("validateLink: R$ fora da proporção do kg avisa com o valor esperado", function (assert) {
+	const limits = linkLimits(realLine, delivery(null, null));
+	assert.strictEqual(validateLink("20.000", "59.499,99", limits),
+		"O valor não corresponde a 20.000 kg desta linha. Esperado: R$ 39.666,66.");
+	assert.strictEqual(validateLink("20.000", "39.666,66", limits), "");
+	assert.strictEqual(validateLink("20.000", "39.666,67", limits), "", "1 centavo de arredondamento passa");
+	assert.strictEqual(validateLink("20.000", "39.666,68", limits),
+		"O valor não corresponde a 20.000 kg desta linha. Esperado: R$ 39.666,66.");
+	assert.strictEqual(validateLink("30.000", "59.499,99", limits), "");
+});
+
+QUnit.test("suggestLink: o kg cabe no R$ da falta, e o R$ continua proporcional", function (assert) {
+	// Falta de 4.000 kg mas só R$ 7.000 (preço do contrato menor que o da NF): 3.500 kg × R$ 2 = R$ 7.000.
+	assert.deepEqual(suggestLink(linkLimits(line, delivery(4000, 7000))), { Quantity: 3500, Amount: 7000 });
 });
 
 QUnit.module("FiscalCoverageHelpers - modelo da seção");

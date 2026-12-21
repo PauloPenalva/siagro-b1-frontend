@@ -682,12 +682,39 @@ export function linkableCoverageDeliveries(
 		.filter(d => (d.RestoresReversedLink && d.RestorableQuantity > QUANTITY_TOLERANCE) || d.LackQuantity === null || d.LackQuantity > QUANTITY_TOLERANCE);
 }
 
-/** Sugestão ao escolher a entrega: o máximo em kg e o R$ proporcional ao preço da linha, dentro do limite em R$. */
-export function suggestLink(limits: CoverageLinkLimits): { Quantity: number; Amount: number } {
-	const quantity = limits.MaxQuantity;
-	const proportional = limits.LineQuantity > 0 ? round(limits.LineAmount * quantity / limits.LineQuantity, 2) : 0;
-	return { Quantity: quantity, Amount: Math.min(proportional, limits.MaxAmount) };
+/**
+ * R$ do vínculo na proporção do SALDO da linha (conferência real de 21/12/2026, P2): saldo R$ × kg ÷ saldo kg, 2 casas;
+ * o saldo inteiro em kg leva o saldo inteiro em R$ (o último vínculo fica com o centavo que sobrou). O servidor confere a
+ * mesma conta (FiscalCoverageRules.ProportionalAmount), com 1 centavo de folga.
+ */
+function proportional(limits: CoverageLinkLimits, quantity: number): number {
+	if (!(limits.LineQuantity > 0)) return 0;
+	const q = round(quantity, 3);
+	if (Math.abs(q - limits.LineQuantity) <= QUANTITY_TOLERANCE) return limits.LineAmount;
+	return round(limits.LineAmount * q / limits.LineQuantity, 2);
 }
+
+/** R$ a pôr no campo quando o kg muda; null quando o kg digitado não é um número maior que zero (não mexe no R$). */
+export function proportionalLinkAmount(limits: CoverageLinkLimits, quantityText: string): number {
+	const quantity = parseBrNumber(quantityText);
+	if (quantity === null || Number.isNaN(quantity) || !(quantity > 0)) return null;
+	return proportional(limits, quantity);
+}
+
+/**
+ * Sugestão ao escolher a entrega: o máximo em kg, reduzido ao que cabe no limite em R$ quando a falta em R$ é menor que a
+ * proporção (preço do contrato menor que o da NF), e o R$ proporcional a esse kg.
+ */
+export function suggestLink(limits: CoverageLinkLimits): { Quantity: number; Amount: number } {
+	let quantity = limits.MaxQuantity;
+	if (limits.LineQuantity > 0 && limits.LineAmount > 0 && proportional(limits, quantity) > limits.MaxAmount) {
+		quantity = Math.floor(limits.MaxAmount * limits.LineQuantity / limits.LineAmount * 1000) / 1000;
+	}
+	return { Quantity: quantity, Amount: Math.min(proportional(limits, quantity), limits.MaxAmount) };
+}
+
+/** Folga do R$ contra a proporção do kg: 1 centavo de arredondamento (a mesma do servidor). */
+const AMOUNT_PROPORTION_TOLERANCE = 0.01;
 
 /** "" quando kg e R$ digitados cabem nos limites; senão a mensagem para o usuário. */
 export function validateLink(quantityText: string, amountText: string, limits: CoverageLinkLimits): string {
@@ -715,6 +742,10 @@ export function validateLink(quantityText: string, amountText: string, limits: C
 	if (a > limits.LineAmount) return `O valor passa do saldo da linha da NF (${formatBrl(limits.LineAmount)}).`;
 	if (lackAmount !== null && a > lackAmount) {
 		return `O valor passa ${lackLabel} (${formatBrl(lackAmount)}).`;
+	}
+	const expected = proportional(limits, q);
+	if (Math.abs(a - expected) > AMOUNT_PROPORTION_TOLERANCE + 1e-9) {
+		return `O valor não corresponde a ${formatKg(q)} kg desta linha. Esperado: ${formatBrl(expected)}.`;
 	}
 	return "";
 }

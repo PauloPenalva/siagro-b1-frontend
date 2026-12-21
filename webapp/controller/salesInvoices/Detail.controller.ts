@@ -48,7 +48,7 @@ import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
   CoverageLinkDelivery, CoverageLinkLimits, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
   formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
-  suggestLink, validateLink, linkLimitText,
+  suggestLink, validateLink, linkLimitText, proportionalLinkAmount,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
 import Fragment from "sap/ui/core/Fragment";
@@ -1016,6 +1016,17 @@ export default class Detail extends BaseController {
     model.setProperty("/AmountText",
       suggestion.Amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     model.setProperty("/LimitText", linkLimitText(limits));
+    this.onCoverageLinkInputChange();
+  }
+
+  /** kg mudou: o R$ segue na proporção do saldo da linha (o usuário ainda pode corrigir o R$; a validação avisa). */
+  onCoverageLinkQuantityChange(): void {
+    const model = this.getView().getModel("coverageLink") as JSONModel;
+    if (!this._coverageLimits) return;
+    const amount = proportionalLinkAmount(this._coverageLimits, model.getProperty("/QuantityText") as string);
+    if (amount !== null) {
+      model.setProperty("/AmountText", amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    }
     this.onCoverageLinkInputChange();
   }
 
