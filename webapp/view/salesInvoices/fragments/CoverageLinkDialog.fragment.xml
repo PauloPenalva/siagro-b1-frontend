@@ -8,7 +8,8 @@
 	<!-- "Vincular saldo" (GAC-1226 §5.4): a linha da NF passa a cobrir kg e R$ de uma entrega num contrato. As entregas
 	     vêm de FiscalCoverageLinkableDeliveries (as mesmas regras da criação). Tudo no JSONModel `coverageLink`: o
 	     diálogo não liga nada ao documento da view. kg e R$ são digitados em pt-BR e conferidos contra o saldo da linha
-	     e o que falta de NF na entrega (validateLink); quem decide por fim é o servidor. -->
+	     e o que falta de NF na entrega (validateLink); recompor o vínculo estornado à mão da mesma NF na entrega
+	     (RestoresReversedLink) vale só o saldo da linha. Quem decide por fim é o servidor. -->
 	<Dialog
 		title="Vincular saldo"
 		contentWidth="60rem">

@@ -3,7 +3,7 @@ import {
 	assessmentText, linkStatusText, linkKindText, coverageBoard, mayHaveAdvanceNote, FiscalCoverageSummary,
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
-	linkLimits, suggestLink, validateLink, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
+	linkLimits, suggestLink, validateLink, linkLimitText, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -334,7 +334,8 @@ QUnit.test("parseBrNumber: pt-BR com milhar e vírgula; vazio nulo; inválido Na
 
 QUnit.test("linkLimits: o menor entre o saldo da linha e o que falta na entrega", function (assert) {
 	assert.deepEqual(linkLimits(line, delivery(4000, 8000)),
-		{ LineQuantity: 10000, LineAmount: 20000, LackQuantity: 4000, LackAmount: 8000, MaxQuantity: 4000, MaxAmount: 8000 });
+		{ LineQuantity: 10000, LineAmount: 20000, LackQuantity: 4000, LackAmount: 8000, MaxQuantity: 4000, MaxAmount: 8000,
+			Restores: false });
 	assert.deepEqual(linkLimits(line, delivery(-100, -200)).MaxQuantity, 0, "entrega já coberta não pede mais");
 	const unknown = linkLimits(line, delivery(null, null));
 	assert.strictEqual(unknown.LackQuantity, null, "sem apuração: falta desconhecida");
@@ -364,6 +365,48 @@ QUnit.test("validateLink: mensagens em pt-BR", function (assert) {
 	assert.strictEqual(validateLink("10", "20.000,01", lineOnly), "O valor passa do saldo da linha da NF (R$ 20.000,00).");
 	assert.strictEqual(validateLink("1", "1", linkLimits(line, delivery(0, 0))),
 		"Esta entrega não tem falta de NF a cobrir.");
+});
+
+/**
+ * Conferência real de 21/12/2026 (correção 3): NF antecipada de 40.000 kg, carga expediu 38.000 (ticket 37.920), vínculo
+ * estornado à mão. Refazer na mesma entrega recompõe o estornado: o teto é o saldo da linha, não a falta da entrega.
+ */
+function restoring(balanceQuantity: number, balanceAmount: number): FiscalCoverageDelivery {
+	return { ...delivery(balanceQuantity, balanceAmount), RestoresReversedLink: true };
+}
+
+const freeLine = { ...line, LinkedQuantity: 0, LinkedAmount: 0 };
+
+QUnit.test("normalizeCoverage: lê RestoresReversedLink da entrega (ausente = false)", function (assert) {
+	const deliveries = normalizeCoverage({ Deliveries: [{ DeliveryItemKey: "d1", RestoresReversedLink: true }, { DeliveryItemKey: "d2" }] })
+		.Deliveries;
+	assert.strictEqual(deliveries[0].RestoresReversedLink, true);
+	assert.strictEqual(deliveries[1].RestoresReversedLink, false);
+});
+
+QUnit.test("linkLimits: recompor o vínculo estornado da mesma NF tem como teto o saldo da linha", function (assert) {
+	const limits = linkLimits(freeLine, restoring(37920, 75840));
+	assert.strictEqual(limits.MaxQuantity, 40000, "não 37.920: a NF inteira volta a ser vinculada");
+	assert.strictEqual(limits.MaxAmount, 80000);
+	assert.strictEqual(limits.LackQuantity, 37920, "a falta continua informada");
+	assert.strictEqual(limits.Restores, true);
+	assert.deepEqual(suggestLink(limits), { Quantity: 40000, Amount: 80000 });
+	assert.strictEqual(validateLink("40.000", "80.000,00", limits), "");
+	assert.strictEqual(validateLink("40.000,5", "10", limits), "O kg passa do saldo da linha da NF (40.000 kg).");
+	assert.strictEqual(linkLimitText(limits),
+		"Máximo nesta entrega: 40.000 kg e R$ 80.000,00. Recompõe o vínculo estornado desta NF na entrega: vale o saldo da linha da NF.");
+});
+
+QUnit.test("linkableCoverageDeliveries: a entrega já coberta continua oferecida para recompor o estornado", function (assert) {
+	const offered = linkableCoverageDeliveries(freeLine, [delivery(0, 0), { ...restoring(0, 0), DeliveryItemKey: "d2" }]);
+	assert.deepEqual(offered.map(d => d.DeliveryItemKey), ["d2"]);
+	assert.strictEqual(validateLink("2.000", "4.000,00", linkLimits(freeLine, restoring(0, 0))), "");
+});
+
+QUnit.test("linkLimitText: o texto de sempre fora da recomposição", function (assert) {
+	assert.strictEqual(linkLimitText(linkLimits(line, delivery(4000, 8000))), "Máximo nesta entrega: 4.000 kg e R$ 8.000,00.");
+	assert.strictEqual(linkLimitText(linkLimits(line, delivery(null, null))),
+		"Máximo nesta entrega: 10.000 kg e R$ 20.000,00. A falta da entrega não é conhecida (sem apuração ou sem preço): vale o saldo da linha.");
 });
 
 QUnit.module("FiscalCoverageHelpers - modelo da seção");

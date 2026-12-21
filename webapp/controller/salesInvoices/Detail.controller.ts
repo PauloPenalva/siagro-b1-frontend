@@ -48,7 +48,7 @@ import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
   CoverageLinkDelivery, CoverageLinkLimits, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
   formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
-  suggestLink, validateLink,
+  suggestLink, validateLink, linkLimitText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
 import Fragment from "sap/ui/core/Fragment";
@@ -998,7 +998,10 @@ export default class Detail extends BaseController {
     return Fragment.byId(`${this.getView().getId()}_${Detail.COVERAGE_LINK_DIALOG}`, "coverageLinkDeliveriesTable") as SapTable;
   }
 
-  /** Escolheu a entrega: sugere o máximo que cabe nos dois lados (saldo da linha e falta da entrega). */
+  /**
+   * Escolheu a entrega: sugere o máximo que cabe nos dois lados (saldo da linha e falta da entrega). Recompor o vínculo
+   * estornado à mão da mesma NF na entrega vale só o saldo da linha (conferência real de 21/12/2026).
+   */
   onCoverageLinkDeliverySelect(ev: ListBase$SelectionChangeEvent): void {
     const delivery = ev.getParameter("listItem")?.getBindingContext("coverageLink")?.getObject() as CoverageLinkDelivery;
     const model = this.getView().getModel("coverageLink") as JSONModel;
@@ -1008,14 +1011,11 @@ export default class Detail extends BaseController {
     const suggestion = suggestLink(limits);
     this._coverageLimits = limits;
 
-    const unknown = limits.LackQuantity === null || limits.LackAmount === null
-      ? " A falta da entrega não é conhecida (sem apuração ou sem preço): vale o saldo da linha." : "";
     model.setProperty("/HasSelection", true);
     model.setProperty("/QuantityText", formatKg(suggestion.Quantity));
     model.setProperty("/AmountText",
       suggestion.Amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-    model.setProperty("/LimitText",
-      `Máximo nesta entrega: ${formatKg(limits.MaxQuantity)} kg e ${formatBrl(limits.MaxAmount)}.${unknown}`);
+    model.setProperty("/LimitText", linkLimitText(limits));
     this.onCoverageLinkInputChange();
   }
 
