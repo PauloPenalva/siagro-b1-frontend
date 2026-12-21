@@ -9,7 +9,8 @@
 	     vêm de FiscalCoverageLinkableDeliveries (as mesmas regras da criação). Tudo no JSONModel `coverageLink`: o
 	     diálogo não liga nada ao documento da view. kg e R$ são digitados em pt-BR e conferidos contra o saldo da linha
 	     e o que falta de NF na entrega (validateLink); recompor o vínculo estornado à mão da mesma NF na entrega
-	     (RestoresReversedLink) vale só o saldo da linha. Quem decide por fim é o servidor. -->
+	     (RestoresReversedLink, enquanto houver RestorableQuantity) vale o maior entre a falta e o que há a recompor,
+	     dentro do saldo da linha. Quem decide por fim é o servidor. -->
 	<Dialog
 		title="Vincular saldo"
 		contentWidth="60rem">

@@ -335,7 +335,7 @@ QUnit.test("parseBrNumber: pt-BR com milhar e vírgula; vazio nulo; inválido Na
 QUnit.test("linkLimits: o menor entre o saldo da linha e o que falta na entrega", function (assert) {
 	assert.deepEqual(linkLimits(line, delivery(4000, 8000)),
 		{ LineQuantity: 10000, LineAmount: 20000, LackQuantity: 4000, LackAmount: 8000, MaxQuantity: 4000, MaxAmount: 8000,
-			Restores: false });
+			Restores: false, RestoreQuantity: 0, RestoreAmount: 0 });
 	assert.deepEqual(linkLimits(line, delivery(-100, -200)).MaxQuantity, 0, "entrega já coberta não pede mais");
 	const unknown = linkLimits(line, delivery(null, null));
 	assert.strictEqual(unknown.LackQuantity, null, "sem apuração: falta desconhecida");
@@ -368,24 +368,29 @@ QUnit.test("validateLink: mensagens em pt-BR", function (assert) {
 });
 
 /**
- * Conferência real de 21/12/2026 (correção 3): NF antecipada de 40.000 kg, carga expediu 38.000 (ticket 37.920), vínculo
- * estornado à mão. Refazer na mesma entrega recompõe o estornado: o teto é o saldo da linha, não a falta da entrega.
+ * Conferência real de 21/12/2026 (correção 3, revisão I2): NF antecipada de 40.000 kg, carga expediu 38.000 (ticket
+ * 37.920), vínculo estornado à mão. Recompor na mesma entrega: o teto é min(saldo da linha, max(falta, a recompor)).
  */
-function restoring(balanceQuantity: number, balanceAmount: number): FiscalCoverageDelivery {
-	return { ...delivery(balanceQuantity, balanceAmount), RestoresReversedLink: true };
+function restoring(balanceQuantity: number, balanceAmount: number, restorableQuantity: number,
+	restorableAmount: number): FiscalCoverageDelivery {
+	return { ...delivery(balanceQuantity, balanceAmount), RestoresReversedLink: restorableQuantity > 0,
+		RestorableQuantity: restorableQuantity, RestorableAmount: restorableAmount };
 }
 
 const freeLine = { ...line, LinkedQuantity: 0, LinkedAmount: 0 };
 
-QUnit.test("normalizeCoverage: lê RestoresReversedLink da entrega (ausente = false)", function (assert) {
-	const deliveries = normalizeCoverage({ Deliveries: [{ DeliveryItemKey: "d1", RestoresReversedLink: true }, { DeliveryItemKey: "d2" }] })
-		.Deliveries;
-	assert.strictEqual(deliveries[0].RestoresReversedLink, true);
-	assert.strictEqual(deliveries[1].RestoresReversedLink, false);
+QUnit.test("normalizeCoverage: lê a marca e o quanto há a recompor da entrega (ausente = nada)", function (assert) {
+	const deliveries = normalizeCoverage({ Deliveries: [
+		{ DeliveryItemKey: "d1", RestoresReversedLink: true, RestorableQuantity: "20000.000", RestorableAmount: 40000 },
+		{ DeliveryItemKey: "d2" }] }).Deliveries;
+	assert.deepEqual([deliveries[0].RestoresReversedLink, deliveries[0].RestorableQuantity, deliveries[0].RestorableAmount],
+		[true, 20000, 40000]);
+	assert.deepEqual([deliveries[1].RestoresReversedLink, deliveries[1].RestorableQuantity, deliveries[1].RestorableAmount],
+		[false, 0, 0]);
 });
 
-QUnit.test("linkLimits: recompor o vínculo estornado da mesma NF tem como teto o saldo da linha", function (assert) {
-	const limits = linkLimits(freeLine, restoring(37920, 75840));
+QUnit.test("linkLimits: recompor o vínculo estornado leva o teto ao maior entre a falta e o que há a recompor", function (assert) {
+	const limits = linkLimits(freeLine, restoring(37920, 75840, 40000, 80000));
 	assert.strictEqual(limits.MaxQuantity, 40000, "não 37.920: a NF inteira volta a ser vinculada");
 	assert.strictEqual(limits.MaxAmount, 80000);
 	assert.strictEqual(limits.LackQuantity, 37920, "a falta continua informada");
@@ -394,13 +399,32 @@ QUnit.test("linkLimits: recompor o vínculo estornado da mesma NF tem como teto 
 	assert.strictEqual(validateLink("40.000", "80.000,00", limits), "");
 	assert.strictEqual(validateLink("40.000,5", "10", limits), "O kg passa do saldo da linha da NF (40.000 kg).");
 	assert.strictEqual(linkLimitText(limits),
-		"Máximo nesta entrega: 40.000 kg e R$ 80.000,00. Recompõe o vínculo estornado desta NF na entrega: vale o saldo da linha da NF.");
+		"Máximo nesta entrega: 40.000 kg e R$ 80.000,00. Recompõe o vínculo estornado desta NF na entrega (40.000 kg a recompor).");
 });
 
-QUnit.test("linkableCoverageDeliveries: a entrega já coberta continua oferecida para recompor o estornado", function (assert) {
-	const offered = linkableCoverageDeliveries(freeLine, [delivery(0, 0), { ...restoring(0, 0), DeliveryItemKey: "d2" }]);
+QUnit.test("linkLimits: o que há a recompor limita mesmo com saldo na linha (20.000 em cada contrato)", function (assert) {
+	const limits = linkLimits(freeLine, restoring(0, 0, 20000, 40000));
+	assert.strictEqual(limits.MaxQuantity, 20000);
+	assert.strictEqual(limits.MaxAmount, 40000);
+	assert.strictEqual(validateLink("20.000", "40.000,00", limits), "");
+	assert.strictEqual(validateLink("20.000,5", "10", limits),
+		"O kg passa do maior entre o que falta de NF na entrega e o vínculo estornado a recompor (20.000 kg).");
+	assert.strictEqual(validateLink("10", "40.000,01", limits),
+		"O valor passa do maior entre o que falta de NF na entrega e o vínculo estornado a recompor (R$ 40.000,00).");
+});
+
+QUnit.test("linkLimits: já recomposto (nada a recompor), volta a valer só a falta da entrega", function (assert) {
+	const limits = linkLimits(freeLine, restoring(0, 0, 0, 0));
+	assert.strictEqual(limits.Restores, false);
+	assert.strictEqual(limits.MaxQuantity, 0);
+	assert.strictEqual(validateLink("1", "1", limits), "Esta entrega não tem falta de NF a cobrir.");
+});
+
+QUnit.test("linkableCoverageDeliveries: a entrega já coberta continua oferecida enquanto há o que recompor", function (assert) {
+	const offered = linkableCoverageDeliveries(freeLine, [delivery(0, 0), { ...restoring(0, 0, 2000, 4000), DeliveryItemKey: "d2" },
+		{ ...restoring(0, 0, 0, 0), DeliveryItemKey: "d3" }]);
 	assert.deepEqual(offered.map(d => d.DeliveryItemKey), ["d2"]);
-	assert.strictEqual(validateLink("2.000", "4.000,00", linkLimits(freeLine, restoring(0, 0))), "");
+	assert.strictEqual(validateLink("2.000", "4.000,00", linkLimits(freeLine, restoring(0, 0, 2000, 4000))), "");
 });
 
 QUnit.test("linkLimitText: o texto de sempre fora da recomposição", function (assert) {

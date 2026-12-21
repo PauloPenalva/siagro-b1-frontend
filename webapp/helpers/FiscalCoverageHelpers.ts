@@ -64,10 +64,15 @@ export type FiscalCoverageDelivery = {
 	BalanceQuantity: number;
 	BalanceAmount: number;
 	/**
-	 * Só no "Vincular saldo": a linha da NF já teve vínculo estornado à mão nesta entrega e contrato. Refazer aqui recompõe
-	 * o estornado, e o teto é o saldo da linha da NF, não a falta da entrega (conferência real de 21/12/2026).
+	 * Só no "Vincular saldo": ainda há, nesta entrega e contrato, vínculo do sistema da linha da NF estornado à mão a
+	 * recompor. O teto passa a ser o maior entre a falta da entrega e o que há a recompor, dentro do saldo da linha
+	 * (conferência real de 21/12/2026).
 	 */
 	RestoresReversedLink: boolean;
+	/** kg (positivo) estornado à mão menos o recomposto depois; 0 quando não há o que recompor. */
+	RestorableQuantity: number;
+	/** R$ (positivo) na mesma conta de RestorableQuantity. */
+	RestorableAmount: number;
 };
 
 /** Linha do documento e quanto dela já está vinculado (só no escopo do documento). */
@@ -199,6 +204,8 @@ function normalizeDelivery(raw: unknown): FiscalCoverageDelivery {
 		BalanceQuantity: toNullableNumber(pick("BalanceQuantity")),
 		BalanceAmount: toNullableNumber(pick("BalanceAmount")),
 		RestoresReversedLink: pick("RestoresReversedLink") === true,
+		RestorableQuantity: toNumber(pick("RestorableQuantity")),
+		RestorableAmount: toNumber(pick("RestorableAmount")),
 	};
 }
 
@@ -595,8 +602,9 @@ export function parseBrNumber(text: string): number {
 /**
  * Limites do vínculo à mão: o saldo da linha da NF (o servidor recusa acima dele) e o que falta de NF na entrega
  * (Saldo = Real − Fiscal; positivo é falta). Entrega sem apuração ou sem preço: a falta é desconhecida (null) e vale só
- * a linha. Recompor o vínculo estornado à mão da mesma linha na mesma entrega (<c>Restores</c>): vale só a linha também,
- * e a falta fica só informativa (a NF acima do expedido volta inteira).
+ * a linha. Recompor o vínculo estornado à mão da mesma linha na mesma entrega (<c>Restores</c>, enquanto o servidor diz
+ * que há o que recompor): o teto é min(saldo da linha, max(falta, a recompor)) — a NF acima do expedido volta inteira,
+ * mas só até o que foi estornado.
  */
 export type CoverageLinkLimits = {
 	LineQuantity: number;
@@ -606,7 +614,15 @@ export type CoverageLinkLimits = {
 	MaxQuantity: number;
 	MaxAmount: number;
 	Restores: boolean;
+	RestoreQuantity: number;
+	RestoreAmount: number;
 };
+
+/** Falta que vale no teto: a da entrega, ou, ao recompor, o maior entre ela e o que há a recompor (null = desconhecida). */
+function effectiveLack(lackValue: number, restores: boolean, restore: number): number {
+	if (lackValue === null || !restores) return lackValue;
+	return Math.max(lackValue, restore);
+}
 
 function lack(balance: number, decimals: number): number {
 	if (balance === null || balance === undefined) return null;
@@ -618,22 +634,30 @@ export function linkLimits(line: FiscalCoverageLineBalance, delivery: FiscalCove
 	const lineAmount = Math.max(0, round(line.LineAmount - line.LinkedAmount, 2));
 	const lackQuantity = lack(delivery?.BalanceQuantity, 3);
 	const lackAmount = lack(delivery?.BalanceAmount, 2);
-	const restores = delivery?.RestoresReversedLink === true;
+	const restoreQuantity = Math.max(0, round(delivery?.RestorableQuantity ?? 0, 3));
+	const restoreAmount = Math.max(0, round(delivery?.RestorableAmount ?? 0, 2));
+	const restores = delivery?.RestoresReversedLink === true && restoreQuantity > QUANTITY_TOLERANCE;
+	const capQuantity = effectiveLack(lackQuantity, restores, restoreQuantity);
+	const capAmount = effectiveLack(lackAmount, restores, restoreAmount);
 	return {
 		LineQuantity: lineQuantity,
 		LineAmount: lineAmount,
 		LackQuantity: lackQuantity,
 		LackAmount: lackAmount,
-		MaxQuantity: restores || lackQuantity === null ? lineQuantity : Math.min(lineQuantity, lackQuantity),
-		MaxAmount: restores || lackAmount === null ? lineAmount : Math.min(lineAmount, lackAmount),
+		MaxQuantity: capQuantity === null ? lineQuantity : Math.min(lineQuantity, capQuantity),
+		MaxAmount: capAmount === null ? lineAmount : Math.min(lineAmount, capAmount),
 		Restores: restores,
+		RestoreQuantity: restores ? restoreQuantity : 0,
+		RestoreAmount: restores ? restoreAmount : 0,
 	};
 }
 
 /** Texto do limite no diálogo "Vincular saldo", com o porquê quando a falta da entrega não vale. */
 export function linkLimitText(limits: CoverageLinkLimits): string {
 	const max = `Máximo nesta entrega: ${formatKg(limits.MaxQuantity)} kg e ${formatBrl(limits.MaxAmount)}.`;
-	if (limits.Restores) return `${max} Recompõe o vínculo estornado desta NF na entrega: vale o saldo da linha da NF.`;
+	if (limits.Restores) {
+		return `${max} Recompõe o vínculo estornado desta NF na entrega (${formatKg(limits.RestoreQuantity)} kg a recompor).`;
+	}
 	if (limits.LackQuantity === null || limits.LackAmount === null) {
 		return `${max} A falta da entrega não é conhecida (sem apuração ou sem preço): vale o saldo da linha.`;
 	}
@@ -655,7 +679,7 @@ export function linkableCoverageDeliveries(
 			const limits = linkLimits(line, d);
 			return { ...d, LackQuantity: limits.LackQuantity, LackAmount: limits.LackAmount };
 		})
-		.filter(d => d.RestoresReversedLink || d.LackQuantity === null || d.LackQuantity > QUANTITY_TOLERANCE);
+		.filter(d => (d.RestoresReversedLink && d.RestorableQuantity > QUANTITY_TOLERANCE) || d.LackQuantity === null || d.LackQuantity > QUANTITY_TOLERANCE);
 }
 
 /** Sugestão ao escolher a entrega: o máximo em kg e o R$ proporcional ao preço da linha, dentro do limite em R$. */
@@ -672,9 +696,12 @@ export function validateLink(quantityText: string, amountText: string, limits: C
 	if (Number.isNaN(quantity) || Number.isNaN(amount)) return "Número inválido: use o formato 1.234,56.";
 	if (!(quantity > 0) || !(amount > 0)) return "Informe kg e valor maiores que zero.";
 
-	// Recompor o vínculo estornado não depende da falta da entrega: só o saldo da linha.
-	const lackQuantity = limits.Restores ? null : limits.LackQuantity;
-	const lackAmount = limits.Restores ? null : limits.LackAmount;
+	// Ao recompor o vínculo estornado, a falta que vale é o maior entre a da entrega e o que há a recompor.
+	const lackQuantity = effectiveLack(limits.LackQuantity, limits.Restores, limits.RestoreQuantity);
+	const lackAmount = effectiveLack(limits.LackAmount, limits.Restores, limits.RestoreAmount);
+	const lackLabel = limits.Restores
+		? "do maior entre o que falta de NF na entrega e o vínculo estornado a recompor"
+		: "do que falta de NF na entrega";
 	if (lackQuantity !== null && lackQuantity <= QUANTITY_TOLERANCE) {
 		return "Esta entrega não tem falta de NF a cobrir.";
 	}
@@ -683,11 +710,11 @@ export function validateLink(quantityText: string, amountText: string, limits: C
 	const a = round(amount, 2);
 	if (q > limits.LineQuantity) return `O kg passa do saldo da linha da NF (${formatKg(limits.LineQuantity)} kg).`;
 	if (lackQuantity !== null && q > lackQuantity) {
-		return `O kg passa do que falta de NF na entrega (${formatKg(lackQuantity)} kg).`;
+		return `O kg passa ${lackLabel} (${formatKg(lackQuantity)} kg).`;
 	}
 	if (a > limits.LineAmount) return `O valor passa do saldo da linha da NF (${formatBrl(limits.LineAmount)}).`;
 	if (lackAmount !== null && a > lackAmount) {
-		return `O valor passa do que falta de NF na entrega (${formatBrl(lackAmount)}).`;
+		return `O valor passa ${lackLabel} (${formatBrl(lackAmount)}).`;
 	}
 	return "";
 }
