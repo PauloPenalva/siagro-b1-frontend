@@ -1,6 +1,7 @@
 import MessageToast from "sap/m/MessageToast";
 import ODataModel from "sap/ui/model/odata/v4/ODataModel";
 import MessageBox from "sap/m/MessageBox";
+import { checkBranchCancellationDeadline } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import type { Select$ChangeEvent } from "sap/m/Select";
 import type { InputBase$ChangeEvent } from "sap/m/InputBase";
@@ -43,7 +44,7 @@ export default class Add extends CommonController {
 		// StateCode precisa existir no cache da entidade transiente: propriedade ausente do
 		// create() faz o value help estourar "Must not change a property before it has been read".
 		const oContext = oBinding.create({
-			StateCode: null, TaxRegime: null, PisCofinsRegime: "Cumulative", IssuesNfe: false, SapNfSequenceCode: null, SapWarehouseCode: null, IssuesProducerCounterNote: false, ThirdPartyPurchaseReturnUsageCode: null, FreightServiceItemCode: null,
+			StateCode: null, TaxRegime: null, PisCofinsRegime: "Cumulative", IssuesNfe: false, SapNfSequenceCode: null, SapWarehouseCode: null, IssuesProducerCounterNote: false, NfeCancellationDeadlineHours: null, ThirdPartyPurchaseReturnUsageCode: null, FreightServiceItemCode: null,
 			LegalName: null, TradeName: null, StateRegistration: null, Street: null,
 			StreetNumber: null, Complement: null, District: null, MunicipalityCode: null,
 			ZipCode: null, Phone: null,
@@ -118,6 +119,11 @@ export default class Add extends CommonController {
 		
     if (!this.validateForm("formBranchs")) {
       MessageBox.warning("Por favor, preencha corretamente todos os campos obrigatórios.");
+      return;
+    }
+
+    // GAC-1226: o prazo da filial é vazio (vale o da Integração SAP) ou inteiro a partir de 1.
+    if (!checkBranchCancellationDeadline(id => this.byId(id), message => MessageBox.warning(message))) {
       return;
     }
     

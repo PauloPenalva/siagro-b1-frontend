@@ -75,7 +75,7 @@ export function reopenTransferRefusal(row: TransshipmentRow): string {
 }
 
 /** Situações em que a carga já consumiu (ou encerrou) o romaneio e ele não pode sair dela. */
-const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Completed", "TransitLoss"];
+const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Completed", "TransitLoss", "AdvanceInvoiced"];
 
 /**
  * Aviso de quem tenta estornar/desvincular um romaneio de carga encerrada — ou `null` se a carga
@@ -85,11 +85,19 @@ const CLOSED_LOAD_STATUSES = ["PartiallyInvoiced", "Invoiced", "Discharged", "Co
  * Entregas (há nota a cancelar) ou por transferência entre armazéns de terceiros (não há nota
  * nenhuma — mandar "cancelar os documentos de saída" deixaria o usuário procurando o que não
  * existe). A tela não sabe qual dos dois foi, então diz os dois caminhos.
+ *
+ * `serverDecides`: a carga pode ter NF antecipada viva (GAC-1226); ver o comentário no corpo.
  */
 export function closedLoadWarning(
-	loadCode: string, loadStatus: string, statusText: string, action: string
+	loadCode: string, loadStatus: string, statusText: string, action: string, serverDecides = false
 ): string {
 	if (!CLOSED_LOAD_STATUSES.includes(loadStatus)) return null;
+
+	// GAC-1226 §7.3: com NF antecipada viva o servidor deixa desvincular enquanto o expedido restante cobre as notas que
+	// não são antecipadas. Quem chama sabe se a carga pode tê-la (FiscalCoverageHelpers.mayHaveAdvanceNote): aí o
+	// servidor decide e a tela mostra a recusa dele. Concluída e quebra de trajeto o servidor recusa sempre
+	// (ShipmentLoadsDetachTransactionsService e EnsureNoPhysicalExitAsync): seguem barradas aqui, com a frase de hoje.
+	if (serverDecides === true && loadStatus !== "TransitLoss" && loadStatus !== "Completed") return null;
 
 	if (loadStatus === "Completed") {
 		return `A carga ${loadCode} está concluída. Se ela foi concluída por transferência entre armazéns, ` +

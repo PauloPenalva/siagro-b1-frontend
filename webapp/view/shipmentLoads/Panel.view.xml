@@ -61,6 +61,26 @@
 					</List>
 				</Panel>
 
+				<!-- GAC-1226: NF emitida antes da expedição; nada saiu ainda. Logo depois da Planejada, como a carga anda:
+				     ao expedir ela passa a Faturada ou Faturada Parcial. Só com a cobertura fiscal ligada: o controller
+				     cria o binding da lista (o modelo do cartão fica em dependents) e mostra a raia. Desligada ou
+				     STANDALONE, nenhuma consulta. -->
+				<Panel
+					headerText="Faturada antecipada ({panel>/countAdvanceInvoiced})"
+					expandable="false"
+					visible="{= ${panel>/advanceLaneVisible} === true }">
+					<List
+						id="listAdvanceInvoiced"
+						updateFinished=".onLaneUpdated"
+						noDataText="Nenhuma carga faturada antecipada.">
+						<dependents>
+							<CustomListItem id="advanceLaneTemplate" type="Navigation" press=".onOpenLoad">
+								<core:Fragment fragmentName="siagrob1.view.shipmentLoads.fragments.LoadCard" type="XML"/>
+							</CustomListItem>
+						</dependents>
+					</List>
+				</Panel>
+
 				<Panel headerText="Carregada ({panel>/countOpen})" expandable="false">
 					<List
 						id="listOpen"

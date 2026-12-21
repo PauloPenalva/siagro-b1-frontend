@@ -9,25 +9,9 @@ import ODataModel from "sap/ui/model/odata/v4/ODataModel";
 import formatter from "siagrob1/model/formatter";
 import { BaseController } from "./BaseController";
 import { localIsoDate } from "siagrob1/helpers/DateHelpers";
-
-/** As raias do painel, na ordem em que a carga anda. */
-const LANES = [
-  { id: "listPlanned", status: "Planned", count: "countPlanned" },
-  { id: "listOpen", status: "Open", count: "countOpen" },
-  // GAC-1181, Task 11: entre Carregada e Faturada Parcial — a carga descarregou num armazém
-  // intermediário e aguarda a saída do transbordo antes de seguir o ciclo de faturamento.
-  { id: "listInTransshipment", status: "InTransshipment", count: "countInTransshipment" },
-  { id: "listPartiallyInvoiced", status: "PartiallyInvoiced", count: "countPartiallyInvoiced" },
-  { id: "listInvoiced", status: "Invoiced", count: "countInvoiced" },
-  // GAC-1171 (melhorias): entre Faturada e Devolvida, a carga marcada como descarregada no destino.
-  { id: "listDischarged", status: "Discharged", count: "countDischarged" },
-  // Spec 2026-10-09: recusa registrada aguardando as NF-e de entrada; a carga fica travada até concluir ou cancelar.
-  { id: "listRefusalPending", status: "RefusalPending", count: "countRefusalPending" },
-  { id: "listReturned", status: "Returned", count: "countReturned" },
-  // GAC-1213: logo após Devolvida — também é um encerramento sem faturar, com a mercadoria perdida.
-  { id: "listTransitLoss", status: "TransitLoss", count: "countTransitLoss" },
-  { id: "listCompleted", status: "Completed", count: "countCompleted" },
-];
+import CustomListItem from "sap/m/CustomListItem";
+import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { ADVANCE_LANE_ID, PanelLane, laneFilter, panelLanes } from "siagrob1/helpers/ShipmentLoadPanelHelpers";
 
 /**
  * Painel diário das cargas.
@@ -48,6 +32,7 @@ export default class Panel extends BaseController {
     this.getView().setModel(new JSONModel({
       date: localIsoDate(new Date()),
       branchCode: "",
+      advanceLaneVisible: false,
     }), "panel");
 
     this.getRouter().getRoute("shipmentLoadsPanel")
@@ -57,8 +42,18 @@ export default class Panel extends BaseController {
           this._branchesLoaded = true;
           void this.loadBranches();
         }
-        this.applyFilters();
+        void this.refreshLanes();
       });
+  }
+
+  /**
+   * GAC-1226: a raia Faturada antecipada só com a cobertura fiscal ligada (opções lidas uma vez por sessão). Desligada ou
+   * STANDALONE, a raia some e a lista dela fica sem binding: nenhuma consulta a mais por atualização.
+   */
+  private async refreshLanes(): Promise<void> {
+    const options = await requestFiscalCoverageOptions();
+    (this.getModel("panel") as JSONModel).setProperty("/advanceLaneVisible", options.Enabled === true);
+    this.applyFilters(panelLanes(options.Enabled));
   }
 
   /**
@@ -75,44 +70,43 @@ export default class Panel extends BaseController {
   }
 
   onFilterChange(): void {
-    this.applyFilters();
+    void this.refreshLanes();
   }
 
   onRefresh(): void {
-    this.applyFilters();
+    void this.refreshLanes();
   }
 
-  /**
-   * Uma raia, um `$filter`.
-   *
-   * O status entra como string crua no `$filter`, e não via `sap.ui.model.Filter`: filtro de
-   * enum monta o literal errado no V4 e estoura "Unsupported type".
-   */
-  private applyFilters(): void {
+  /** Uma raia, um `$filter` (laneFilter). */
+  private applyFilters(lanes: PanelLane[]): void {
     const panel = (this.getModel("panel") as JSONModel).getData() as {
       date?: string, branchCode?: string,
     };
 
-    LANES.forEach((lane) => {
+    lanes.forEach((lane) => {
       const list = this.byId(lane.id) as List;
+      const filter = laneFilter(lane.status, panel.date, panel.branchCode);
       const binding = list?.getBinding("items") as ODataListBinding;
 
-      if (!binding) return;
-
-      const filters = [`Status eq '${lane.status}'`];
-
-      if (panel.date) {
-        // LoadDate é datetime: o dia inteiro precisa de um intervalo, não de igualdade.
-        filters.push(`LoadDate ge ${panel.date}T00:00:00Z`);
-        filters.push(`LoadDate le ${panel.date}T23:59:59Z`);
+      if (!binding) {
+        // A raia antecipada nasce sem binding no XML: criado aqui, já com o filtro, na primeira vez com a cobertura ligada.
+        if (lane.id === ADVANCE_LANE_ID) this.bindAdvanceLane(list, filter);
+        return;
       }
 
-      if (panel.branchCode) {
-        filters.push(`BranchCode eq '${panel.branchCode.replace(/'/g, "''")}'`);
-      }
-
-      binding.changeParameters({ $filter: filters.join(" and ") });
+      binding.changeParameters({ $filter: filter });
       binding.refresh();
+    });
+  }
+
+  private bindAdvanceLane(list: List, filter: string): void {
+    const template = this.byId("advanceLaneTemplate") as CustomListItem;
+    if (!list || !template) return;
+
+    list.bindItems({
+      path: "/ShipmentLoads",
+      parameters: { $orderby: "Code", $filter: filter },
+      template: template.clone(),
     });
   }
 
@@ -124,7 +118,7 @@ export default class Panel extends BaseController {
    * zero. O sintoma era um painel com cartões e todas as raias marcando "(0)".
    */
   onLaneUpdated(ev: ListBase$UpdateFinishedEvent): void {
-    const lane = LANES.find(l => ev.getSource().getId().endsWith(`--${l.id}`));
+    const lane = panelLanes(true).find(l => ev.getSource().getId().endsWith(`--${l.id}`));
 
     if (!lane) return;
 

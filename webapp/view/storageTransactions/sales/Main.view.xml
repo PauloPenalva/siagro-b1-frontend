@@ -46,7 +46,8 @@
 					path: '/StorageTransactions',
           sorter: [
             { path: 'RowId', descending: true }
-          ]
+          ],
+          parameters: { $select: 'ShipmentLoad/InvoiceExcessQuantity' }
 				}"
 			>
 				<t:extension>

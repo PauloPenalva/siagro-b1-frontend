@@ -7,7 +7,24 @@ export type SapIntegrationSettings = {
   InvoiceSyncLastRunAt: string;
   /** Códigos (OCRG) dos grupos de fornecedor que são produtor rural, separados por vírgula. */
   RuralProducerGroupCodes: string;
+  // Cobertura fiscal da saída pela carga (GAC-1226).
+  FiscalCoverageEnabled: boolean;
+  /** Data pura `yyyy-MM-dd` (sem hora, para o fuso não mudar o dia); null = ainda não definida (strictNullChecks está desligado). */
+  FiscalCoverageStartDate: string;
+  AdvanceBillingEnabled: boolean;
+  CoverageRequireSameItem: boolean;
+  /** kg, 3 casas. Double: o OData rejeita decimal como texto. */
+  CoverageToleranceQuantity: number;
+  /** R$, 2 casas. */
+  CoverageToleranceAmount: number;
+  NfeCancellationDeadlineHours: number;
+  NfeCancellationWarningText: string;
 };
+
+/** Texto do aviso quando nada foi gravado: o mesmo que o servidor devolve (SapIntegrationSettings.DefaultCancellationWarningText). */
+export const DEFAULT_CANCELLATION_WARNING_TEXT =
+  "O prazo regular de cancelamento pode variar por estado; em São Paulo é de 24 horas. Cancelar fora do prazo, ou depois de a mercadoria sair, pode gerar multa. Confirme com a contabilidade.";
+export const DEFAULT_CANCELLATION_DEADLINE_HOURS = 24;
 
 export const MIN_SYNC_INTERVAL_MINUTES = 1;
 export const MAX_SYNC_INTERVAL_MINUTES = 1440;
@@ -22,12 +39,28 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
   const pick = (name: string) => data[name] ?? data[name.charAt(0).toLowerCase() + name.slice(1)];
 
   const interval = Number(pick("InvoiceSyncIntervalMinutes"));
+  const num = (name: string, fallback: number) => {
+    const raw = pick(name);
+    const value = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+    return Number.isFinite(value) ? value : fallback;
+  };
+  const startDate = pick("FiscalCoverageStartDate");
+  const warningText = pick("NfeCancellationWarningText");
 
   return {
     InvoiceSyncEnabled: pick("InvoiceSyncEnabled") === true,
     InvoiceSyncIntervalMinutes: interval > 0 ? interval : 15,
     InvoiceSyncLastRunAt: (pick("InvoiceSyncLastRunAt") as string) || null,
     RuralProducerGroupCodes: (pick("RuralProducerGroupCodes") as string) || "",
+    FiscalCoverageEnabled: pick("FiscalCoverageEnabled") === true,
+    // O servidor devolve DateTime ("2026-12-01T00:00:00"): só o dia interessa.
+    FiscalCoverageStartDate: typeof startDate === "string" && startDate ? startDate.slice(0, 10) : null,
+    AdvanceBillingEnabled: pick("AdvanceBillingEnabled") === true,
+    CoverageRequireSameItem: pick("CoverageRequireSameItem") !== false,
+    CoverageToleranceQuantity: num("CoverageToleranceQuantity", 0),
+    CoverageToleranceAmount: num("CoverageToleranceAmount", 0),
+    NfeCancellationDeadlineHours: num("NfeCancellationDeadlineHours", DEFAULT_CANCELLATION_DEADLINE_HOURS),
+    NfeCancellationWarningText: typeof warningText === "string" && warningText.trim() ? warningText : DEFAULT_CANCELLATION_WARNING_TEXT,
   };
 }
 
@@ -55,4 +88,66 @@ export function groupCodesToKeys(csv?: string): string[] {
 /** Chaves selecionadas para o texto gravado: ordenado (numérico) e sem repetição. */
 export function keysToGroupCodes(keys: string[]): string {
   return [...new Set((keys ?? []).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).join(",");
+}
+
+/**
+ * Recusa da cobertura fiscal, na mesma ordem e com as mesmas frases do servidor (SapIntegrationSettingsService):
+ * "" = válido. Antecipa a frase; quem decide é o servidor.
+ */
+export function validateCoverageSettings(settings: SapIntegrationSettings): string {
+  if (settings.FiscalCoverageEnabled && !settings.FiscalCoverageStartDate) {
+    return "Informe a data de início da cobertura fiscal.";
+  }
+  if (settings.AdvanceBillingEnabled && !settings.FiscalCoverageEnabled) {
+    return "A emissão de NF antes da expedição exige a cobertura fiscal ligada.";
+  }
+  if (Number(settings.CoverageToleranceQuantity) < 0 || Number(settings.CoverageToleranceAmount) < 0) {
+    return "A tolerância não pode ser negativa.";
+  }
+  // O campo é um Input Number: chega o texto digitado ("" ou "1,5", conforme o navegador), não só número.
+  const deadline = settings.NfeCancellationDeadlineHours as unknown;
+  const text = typeof deadline === "string" ? deadline.trim() : deadline;
+  if (text === "" || text === null || text === undefined) {
+    return "O prazo de cancelamento deve ser de pelo menos 1 hora.";
+  }
+  const hours = Number(text);
+  if (!Number.isInteger(hours)) {
+    return "O prazo de cancelamento deve ser um número inteiro de horas.";
+  }
+  if (hours < 1) {
+    return "O prazo de cancelamento deve ser de pelo menos 1 hora.";
+  }
+  return "";
+}
+
+export const BRANCH_DEADLINE_REFUSAL =
+  "Informe o prazo de cancelamento da NF-e em horas inteiras, a partir de 1, ou deixe em branco.";
+
+/**
+ * Prazo de cancelamento da filial (GAC-1226 §10): vazio vale o da Integração SAP; preenchido, só inteiro a partir de 1.
+ * Recebe o texto digitado (e não o valor do modelo): o tipo Int32 do campo rejeita "1,5" sem gravar, e o modelo
+ * ficaria com o valor anterior. "" = válido.
+ */
+export function branchCancellationDeadlineRefusal(raw: unknown): string {
+  const text = (typeof raw === "string" ? raw : typeof raw === "number" ? String(raw) : "").trim();
+  if (text === "") {
+    return "";
+  }
+  return /^\d+$/.test(text) && Number(text) >= 1 ? "" : BRANCH_DEADLINE_REFUSAL;
+}
+
+/**
+ * Checagem do prazo da filial antes de gravar, a mesma no incluir e no alterar: lê o texto digitado no campo (o tipo Int32
+ * recusa "1,5" sem gravar, e o modelo ficaria com o valor anterior). Campo fora da tela (STANDALONE): nada a checar.
+ * `false` = recusado, já avisado por `warn`.
+ */
+export function checkBranchCancellationDeadline(
+  byId: (id: string) => unknown, warn: (message: string) => void): boolean {
+  const input = byId("branchNfeCancellationDeadlineHours") as { getValue?: () => string } | null;
+  const refusal = branchCancellationDeadlineRefusal(input?.getValue?.());
+  if (refusal) {
+    warn(refusal);
+    return false;
+  }
+  return true;
 }

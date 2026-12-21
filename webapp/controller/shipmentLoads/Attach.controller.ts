@@ -8,6 +8,7 @@ import ODataModel from "sap/ui/model/odata/v4/ODataModel";
 import Table from "sap/ui/table/Table";
 import formatter from "siagrob1/model/formatter";
 import { BaseController } from "./BaseController";
+import { acceptsShipments } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /**
  * Papel do romaneio ao ser vinculado (GAC-1181, Task 11). `Key` vazia é a Origem — sem
@@ -71,16 +72,19 @@ export default class Attach extends BaseController {
 
     this.setBusy(true);
     try {
-      const load = await (this.getModel() as ODataModel)
-        .bindContext(`/ShipmentLoads(${id})`)
-        .requestObject() as Record<string, unknown>;
+      const loadBinding = (this.getModel() as ODataModel).bindContext(`/ShipmentLoads(${id})`);
+      const load = await loadBinding.requestObject() as Record<string, unknown>;
+      // GAC-1226 §7.3: pedido explícito, para não depender de o campo vir no objeto lido acima.
+      const invoiceExcess = Number(
+        await loadBinding.getBoundContext().requestProperty("InvoiceExcessQuantity") ?? 0);
 
-      // A lista já barra a carga encerrada ou cancelada antes de navegar; aqui a guarda vale
-      // para quem chega pela URL.
-      if (load.Status !== "Planned" && load.Status !== "Open" &&
-          load.Status !== "InTransshipment") {
+      // A lista já barra a carga que não aceita romaneio antes de navegar; aqui a guarda vale
+      // para quem chega pela URL. Espelha EnsureLoadAcceptsShipments: as situações de antes, a
+      // Faturada antecipada e a faturada com NF acima do expedido (FiscalCoverageHelpers.acceptsShipments).
+      if (!acceptsShipments(load.Status as string, invoiceExcess)) {
         MessageBox.warning(
-          `A carga ${load.Code as string} já foi encerrada ou cancelada e não aceita novos romaneios.`);
+          `A carga ${load.Code as string} não aceita novos romaneios na situação atual `
+          + `(${formatter.formatShipmentLoadStatus(load.Status as string)}).`);
         this.onNavBack();
         return;
       }

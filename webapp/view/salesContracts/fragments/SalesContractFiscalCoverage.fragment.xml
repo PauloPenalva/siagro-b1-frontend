@@ -1,0 +1,119 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers'
+	}">
+	<!-- Cobertura fiscal do contrato de venda (GAC-1226 §9): Real, Fiscal e Saldo, a linha "Sem apuração" e as
+	     entregas, calculados no servidor (FiscalCoverageForContract) e lidos para o JSONModel `coverage` pela
+	     FiscalCoverageSection. A seção só aparece com a cobertura ligada. Antes da resposta, ou depois de uma falha,
+	     as tabelas não aparecem: nada de zeros que pareçam reais. -->
+	<VBox busy="{coverage>/Loading}" busyIndicatorDelay="0">
+		<MessageStrip
+			type="Error"
+			showIcon="true"
+			text="{coverage>/Error}"
+			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Warning"
+			showIcon="true"
+			text="{coverage>/Summary/UnitWarning}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/Summary/UnitWarning} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Information"
+			showIcon="true"
+			text="{coverage>/OlderText}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/OlderText} }"
+			class="sapUiSmallMarginBottom"/>
+		<Table
+			id="contractCoverageBoardTable"
+			items="{coverage>/Board}"
+			visible="{= ${coverage>/Loaded} === true }"
+			width="48rem"
+			class="sapUiSizeCondensed">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Cobertura fiscal" level="H3"/>
+					<ToolbarSpacer/>
+					<ObjectStatus
+						title="Apuração"
+						text="{ path: 'coverage>/Summary/Assessment', formatter: 'fc.assessmentText' }"
+						state="{= ${coverage>/Summary/Assessment} === 'Final' ? 'Success' : (${coverage>/Summary/Assessment} === 'Provisional' ? 'Warning' : 'None') }"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text=""/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>Label}"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>Note}"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Text
+			class="sapUiSmallMarginTop"
+			text="{coverage>/UnassessedText}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/UnassessedText} }"/>
+		<Table
+			id="contractCoverageDeliveriesTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/Deliveries}"
+			visible="{= ${coverage>/Loaded} === true }"
+			noDataText="Nenhuma entrega na cobertura fiscal.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Entregas" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="NF"/></Column>
+				<Column width="8rem"><Text text="Carga"/></Column>
+				<Column width="8rem"><Text text="Apuração"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Real kg"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Fiscal kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="Fiscal R$"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. -->
+						<Link
+							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							press=".onOpenCoverageInvoice"/>
+						<Link
+							text="{coverage>LoadCode}"
+							enabled="{= !!${coverage>ShipmentLoadKey} }"
+							press=".onOpenCoverageLoad"/>
+						<Text text="{ path: 'coverage>Assessment', formatter: 'fc.assessmentText' }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>RealQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>FiscalQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>FiscalAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>BalanceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>BalanceAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

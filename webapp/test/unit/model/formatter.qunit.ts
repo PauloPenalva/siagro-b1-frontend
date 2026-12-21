@@ -245,6 +245,8 @@ QUnit.test("transferência entre armazéns de terceiros (GAC-1176): situação d
 QUnit.test("quebra de trajeto: rótulos", function (assert) {
 	assert.strictEqual(formatter.formatShipmentLoadStatus("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.stateShipmentLoadStatus("TransitLoss"), "Error");
+	assert.strictEqual(formatter.formatShipmentLoadStatus("AdvanceInvoiced"), "Faturada antecipada");
+	assert.strictEqual(formatter.stateShipmentLoadStatus("AdvanceInvoiced"), "Information");
 	assert.strictEqual(formatter.formatShipmentLoadMovementType("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.formatStorageTransactionType("TransitLoss"), "Quebra de trajeto");
 	assert.strictEqual(formatter.formatTransitLossReason("Damage"), "Avaria / mercadoria derrubada");
@@ -294,4 +296,9 @@ QUnit.test("a alocação dona mostra só a quebra que baixou do contrato", funct
 	assert.strictEqual(
 		formatter.formatAllocationEffectiveVolume("40000.000", true, "40000.000", "27900.000", "0.000", "Closed", "12000.000"),
 		"39.900,000", "a linha negativa da devolução já tira os 12.000");
+});
+
+QUnit.test("log da carga: o aviso fiscal dispensado tem rótulo em pt-BR (GAC-1226)", function (assert) {
+	assert.strictEqual(formatter.formatShipmentLoadChangeLogField("FiscalAlert"), "Aviso fiscal");
+	assert.strictEqual(formatter.formatShipmentLoadChangeLogField("Desconhecido"), "Desconhecido");
 });

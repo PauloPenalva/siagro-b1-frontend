@@ -821,6 +821,8 @@ const formatter = {
     m.set("RefusalPending", "Recusa aguardando NF-e");
     // GAC-1213: mercadoria perdida no trajeto (avaria, sinistro, roubo); encerra a carga.
     m.set("TransitLoss", "Quebra de trajeto");
+    // GAC-1226: NF emitida antes da expedição, nada expedido ainda.
+    m.set("AdvanceInvoiced", "Faturada antecipada");
 
     return m.get(value);
   },
@@ -859,6 +861,8 @@ const formatter = {
     m.set("RefusalPending", "Error");
     // GAC-1213: perda de mercadoria — Error, não Warning, porque é prejuízo e não só mudança de lugar.
     m.set("TransitLoss", "Error");
+    // GAC-1226: Information, como a Carregada: a NF existe, mas a mercadoria ainda não saiu.
+    m.set("AdvanceInvoiced", "Information");
 
     return m.get(value);
   },
@@ -1051,6 +1055,8 @@ const formatter = {
     m.set("Status", "Situação");
     m.set("CancellationReason", "Motivo do cancelamento");
     m.set("LoadType", "Tipo de carga");
+    // GAC-1226 §8: aviso de NF cancelada no SAP, dispensado pelo usuário (o valor antigo é o texto do aviso).
+    m.set("FiscalAlert", "Aviso fiscal");
 
     return m.get(value) ?? value;
   },

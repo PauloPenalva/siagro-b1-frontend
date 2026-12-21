@@ -7,8 +7,9 @@ import SessionService from "siagrob1/services/SessionService";
 import { sendJson, odataValue, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   INVALID_INTERVAL_MESSAGE, SapIntegrationSettings, formatLastRunText, groupCodesToKeys, isValidSyncInterval,
-  keysToGroupCodes, normalizeSapIntegrationSettings,
+  keysToGroupCodes, normalizeSapIntegrationSettings, validateCoverageSettings,
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
+import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Estado da tela: a configuração do servidor mais a flag que desabilita tudo fora do SAPB1. */
 type ScreenState = SapIntegrationSettings & {
@@ -80,17 +81,35 @@ export default class Main extends CommonController {
       return;
     }
 
+    const coverageRefusal = validateCoverageSettings(state);
+    if (coverageRefusal) {
+      MessageBox.warning(coverageRefusal);
+      return;
+    }
+
     this.setBusy(true);
     try {
       const result = await sendJson("POST", ServerRoutes.sapIntegrationSettingsSave, {
         InvoiceSyncEnabled: state.InvoiceSyncEnabled === true,
         InvoiceSyncIntervalMinutes: Number(state.InvoiceSyncIntervalMinutes),
         RuralProducerGroupCodes: keysToGroupCodes(state.RuralProducerGroupKeys),
+        FiscalCoverageEnabled: state.FiscalCoverageEnabled === true,
+        // Data pura yyyy-MM-dd (o DatePicker já a entrega assim): nada de toISOString, que é UTC.
+        FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
+        AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
+        CoverageRequireSameItem: state.CoverageRequireSameItem === true,
+        // Número (Double), nunca texto: o OData recusa decimal como string.
+        CoverageToleranceQuantity: Number(state.CoverageToleranceQuantity),
+        CoverageToleranceAmount: Number(state.CoverageToleranceAmount),
+        NfeCancellationDeadlineHours: Number(state.NfeCancellationDeadlineHours),
+        NfeCancellationWarningText: state.NfeCancellationWarningText ?? "",
       });
       if (!result.ok) {
         MessageBox.error(result.message);
         return;
       }
+      // GAC-1226: as telas releem as opções da cobertura (ligada, desligada, NF antecipada) sem recarregar a página.
+      invalidateFiscalCoverageOptions();
       const groups = state.SupplierGroups;
       this.model().setData(this.buildState(true, odataValue<unknown>(result.data)));
       this.model().setProperty("/SupplierGroups", groups);

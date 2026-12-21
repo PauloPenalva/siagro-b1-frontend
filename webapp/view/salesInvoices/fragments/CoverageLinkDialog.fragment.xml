@@ -1,0 +1,126 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	core:require="{
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers'
+	}">
+	<!-- "Vincular saldo" (GAC-1226 §5.4): a linha da NF passa a cobrir kg e R$ de uma entrega num contrato. As entregas
+	     vêm de FiscalCoverageLinkableDeliveries (as mesmas regras da criação). Tudo no JSONModel `coverageLink`: o
+	     diálogo não liga nada ao documento da view. kg e R$ são digitados em pt-BR e conferidos contra o saldo da linha
+	     e o que falta de NF na entrega (validateLink); recompor o vínculo estornado à mão da mesma NF na entrega
+	     (RestoresReversedLink, enquanto houver RestorableQuantity) vale o maior entre a falta e o que há a recompor,
+	     dentro do saldo da linha. O R$ segue o kg na proporção do saldo da linha (onCoverageLinkQuantityChange);
+	     editado fora dela, a validação avisa o valor esperado. Quem decide por fim é o servidor. -->
+	<Dialog
+		title="Vincular saldo"
+		contentWidth="60rem">
+		<content>
+			<!-- Ocupado só no conteúdo: "Voltar" continua disponível enquanto lista ou grava. -->
+			<VBox class="sapUiSmallMargin" busy="{coverageLink>/Busy}" busyIndicatorDelay="0">
+				<ObjectIdentifier
+					title="{coverageLink>/ItemCode}"
+					text="{coverageLink>/ItemName}"/>
+				<Text
+					class="sapUiTinyMarginTop sapUiSmallMarginBottom"
+					text="{coverageLink>/LineText}"/>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{coverageLink>/LoadError}"
+					visible="{= !!${coverageLink>/LoadError} }"
+					class="sapUiSmallMarginBottom"/>
+				<Table
+					id="coverageLinkDeliveriesTable"
+					class="sapUiSizeCondensed"
+					mode="SingleSelectLeft"
+					items="{coverageLink>/Deliveries}"
+					selectionChange=".onCoverageLinkDeliverySelect"
+					noDataText="Nenhuma entrega deste cliente tem falta de NF que este saldo possa cobrir.">
+					<columns>
+						<Column width="8rem"><Text text="NF"/></Column>
+						<Column width="9rem"><Text text="Contrato"/></Column>
+						<Column width="8rem"><Text text="Carga"/></Column>
+						<Column width="8rem"><Text text="Apuração"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Fiscal kg"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Falta kg"/></Column>
+						<Column width="10rem" hAlign="End"><Text text="Falta R$"/></Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<cells>
+								<Text text="{= ${coverageLink>TaxDocumentNumber} || ${coverageLink>InvoiceNumber} }"/>
+								<Text text="{coverageLink>ContractCode}"/>
+								<Text text="{coverageLink>LoadCode}"/>
+								<Text text="{ path: 'coverageLink>Assessment', formatter: 'fc.assessmentText' }"/>
+								<ObjectNumber number="{ path: 'coverageLink>FiscalQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+								<!-- Vazio = desconhecido (sem apuração ou sem preço): vale só o saldo da linha. -->
+								<ObjectNumber number="{ path: 'coverageLink>LackQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+								<ObjectNumber number="{ path: 'coverageLink>LackAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+							</cells>
+						</ColumnListItem>
+					</items>
+				</Table>
+				<f:Form editable="true" class="sapUiSmallMarginTop">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="2" columnsXL="2"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="kg">
+									<f:fields>
+										<Input
+											value="{coverageLink>/QuantityText}"
+											textAlign="End"
+											placeholder="0,000"
+											enabled="{= ${coverageLink>/HasSelection} === true }"
+											valueLiveUpdate="true"
+											liveChange=".onCoverageLinkQuantityChange"
+											change=".onCoverageLinkQuantityChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="R$">
+									<f:fields>
+										<Input
+											value="{coverageLink>/AmountText}"
+											textAlign="End"
+											placeholder="0,00"
+											enabled="{= ${coverageLink>/HasSelection} === true }"
+											valueLiveUpdate="true"
+											liveChange=".onCoverageLinkInputChange"
+											change=".onCoverageLinkInputChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<Text
+					class="sapUiTinyMarginTop"
+					text="{coverageLink>/LimitText}"
+					visible="{= !!${coverageLink>/LimitText} }"/>
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="{coverageLink>/Message}"
+					visible="{= ${coverageLink>/HasSelection} === true &amp;&amp; !!${coverageLink>/Message} }"
+					class="sapUiTinyMarginTop"/>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button
+				text="Vincular"
+				type="Emphasized"
+				enabled="{= ${coverageLink>/HasSelection} === true &amp;&amp; !${coverageLink>/Message} &amp;&amp; ${coverageLink>/Busy} !== true }"
+				press=".onCoverageLinkConfirm"/>
+		</beginButton>
+		<endButton>
+			<Button text="Voltar" press=".onCoverageLinkClose"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
