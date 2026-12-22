@@ -113,6 +113,9 @@
 											placeholder="0,000"
 											valueLiveUpdate="true"
 											liveChange=".onRowsChange"/>
+										<Text
+											text="{adjustment>/QuantityNote}"
+											visible="{= !!${adjustment>/QuantityNote} }"/>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Valor (R$)" visible="{= ${adjustment>/Type} === 'Complement' }">
@@ -267,7 +270,7 @@
 									value="{adjustment>Quantity}"
 									textAlign="End"
 									placeholder="0,000"
-									enabled="{= ${adjustment>/ValueOnly} !== true || ${adjustment>/Type} !== 'Complement' }"
+									enabled="{adjustment>/KgEditable}"
 									valueLiveUpdate="true"
 									liveChange=".onRowsChange"/>
 								<Input

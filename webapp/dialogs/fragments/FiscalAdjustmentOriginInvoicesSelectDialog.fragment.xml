@@ -7,8 +7,8 @@
     }"
 >
 <!--
-  NF citada de um ajuste fiscal de venda (GAC-1226 parte A, §9): notas de venda Normal, vivas e com nota no SAP, do
-  cliente escolhido. O filtro (tipo, situação, SapDocEntry e cliente) é aplicado na abertura pelo FiscalAdjustmentDialog,
+  NF citada de um ajuste fiscal de venda (GAC-1226 parte A, §9): notas de venda Normal, confirmadas e com nota no SAP,
+  do cliente escolhido (na devolução fiscal, também emitidas pelo Siagro). O filtro (originInvoiceFilter) é aplicado na abertura pelo FiscalAdjustmentDialog,
   como $filter estático (enum não cabe em sap.ui.model.Filter). Quem decide de fato é o servidor.
 -->
 <TableSelectDialog
@@ -17,6 +17,9 @@
   growingThreshold="20"
   items="{
     path: '/SalesInvoices',
+    parameters: {
+      $select: 'Key,SapDraftEntry,TaxDocumentIssuedByThirdParty'
+    },
     sorter: [
       { path: 'InvoiceDate', descending: true },
       { path: 'InvoiceNumber', descending: true }

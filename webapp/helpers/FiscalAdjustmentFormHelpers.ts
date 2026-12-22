@@ -294,3 +294,61 @@ export function normalizeAdjustmentRow(raw: unknown): AdjustmentListRow {
 export function canAllocateAdjustment(row: AdjustmentListRow, canManageAdjustments: boolean): boolean {
 	return canManageAdjustments === true && row?.HasRemaining === true && row.InvoiceStatus !== "Cancelled";
 }
+
+/**
+ * "Só valor" no ratear depois. A lista (FiscalAdjustmentsList) não traz a flag; o resumo do documento traz
+ * (`LineBalances[].ValueOnly`): com ela, vale ela. Sem ela, complemento sem kg a ratear é tratado como só valor (o
+ * servidor recusa kg acima do saldo de qualquer forma). Devolução fiscal nunca é só valor.
+ */
+export function allocateValueOnly(type: AdjustmentType, valueOnly: boolean, remainingQuantity: number): boolean {
+	if (type !== "Complement") return false;
+	if (typeof valueOnly === "boolean") return valueOnly;
+	return !(remainingQuantity > 0);
+}
+
+/** O kg do rateio é digitável: devolução fiscal sempre; complemento só se não for só de valor. */
+export function kgEditable(type: AdjustmentType, valueOnly: boolean): boolean {
+	return type !== "Complement" || valueOnly !== true;
+}
+
+function odataText(value: string): string {
+	return `'${(value ?? "").replace(/'/g, "''")}'`;
+}
+
+/**
+ * `$filter` do value help da NF citada: venda Normal, confirmada, com nota no SAP, do cliente. A devolução fiscal própria
+ * exige também NF emitida pelo Siagro (esboço no SAP e não emitida por terceiro). `extra` vem do seed (ex.: a carga).
+ */
+export function originInvoiceFilter(type: AdjustmentType, cardCode: string, extra: string): string {
+	return [
+		"InvoiceType eq 'Normal'",
+		"InvoiceStatus eq 'Confirmed'",
+		"SapDocEntry ne null",
+		`CardCode eq ${odataText(cardCode)}`,
+		type === "FiscalReturn" ? "SapDraftEntry ne null and TaxDocumentIssuedByThirdParty eq false" : "",
+		extra ? `(${extra})` : "",
+	].filter(Boolean).join(" and ");
+}
+
+/** A NF já escolhida ainda serve depois de trocar o tipo? `issuedBySiagro` null = desconhecido (seed): fica. */
+export function originStillQualifies(type: AdjustmentType, issuedBySiagro: boolean): boolean {
+	return type !== "FiscalReturn" || issuedBySiagro !== false;
+}
+
+/**
+ * Quantidade pré-preenchida pelo seed (que vem SEMPRE em kg, ex.: o saldo da carga) contra a unidade da linha citada.
+ * Linha em KG: o kg é a quantidade. Outra unidade: um número em kg num campo de SC enganaria, então o campo fica vazio e
+ * a nota diz o saldo em kg. Valor que o usuário digitou nunca é apagado; vazio ou igual ao seed = intocado. Linha ainda
+ * desconhecida (unidade vazia) ou sem seed: nada muda.
+ */
+export function seededQuantity(
+	seedKg: number, seedText: string, unit: string, currentText: string,
+): { quantityText: string; note: string } {
+	const current = currentText ?? "";
+	const untouched = current.trim() === "" || current === seedText;
+	const code = text(unit).toUpperCase();
+	if (!(seedKg > 0) || !seedText || !untouched || !code) return { quantityText: current, note: "" };
+	if (code === "KG") return { quantityText: seedText, note: "" };
+	const kg = seedKg.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+	return { quantityText: "", note: `Saldo da carga: ${kg} kg. Informe a quantidade em ${text(unit)} da NF.` };
+}

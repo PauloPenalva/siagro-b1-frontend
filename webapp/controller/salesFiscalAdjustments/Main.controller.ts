@@ -10,7 +10,9 @@ import {
 	AdjustmentListRow, canAllocateAdjustment, normalizeAdjustmentRow,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, adjustmentListPayload } from "siagrob1/helpers/FiscalAdjustmentHelpers";
-import { COVERAGE_OFF, FiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import {
+	COVERAGE_OFF, FiscalCoverageOptions, cachedFiscalCoverageOptions, requestFiscalCoverageOptions,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
 type ListRow = AdjustmentListRow & { CanAllocate: boolean };
@@ -28,6 +30,7 @@ type AdjustmentFilter = {
 };
 
 const NO_PERMISSION = "Você não tem permissão para ajustes fiscais.";
+const OPTIONS_FAILED = "Não foi possível ler as opções dos ajustes fiscais. Atualize a página para tentar de novo.";
 
 /**
  * Ajustes fiscais de venda (GAC-1226 parte A, §9.2): lista Complementos e Devoluções fiscais com o saldo a ratear, emite
@@ -41,6 +44,8 @@ export default class Main extends CommonController {
 	private _adjustment: FiscalAdjustmentDialog;
 	/** Descarta a resposta de uma busca quando outra (ou outra entrada na rota) já começou. */
 	private _searchId = 0;
+	/** A leitura das opções falhou (diferente de "sem permissão"). */
+	private _optionsFailed = false;
 
 	onInit(): void {
 		this.getView().setModel(new JSONModel(Main.emptyList()), "list");
@@ -71,6 +76,8 @@ export default class Main extends CommonController {
 		this._searchId++;
 		this.listModel().setData(Main.emptyList());
 		const options = await requestFiscalCoverageOptions();
+		// Falha não fica no cache (devolve tudo desligado): sem valor guardado, foi falha e não falta de permissão.
+		this._optionsFailed = cachedFiscalCoverageOptions() === null;
 		(this.getView().getModel("options") as JSONModel).setData({ ...options });
 		await this.onSearch();
 	}
@@ -89,6 +96,10 @@ export default class Main extends CommonController {
 
 	async onSearch(): Promise<void> {
 		const options = this.options();
+		if (this._optionsFailed) {
+			this.listModel().setData({ ...Main.emptyList(), Error: OPTIONS_FAILED });
+			return;
+		}
 		if (options.CanManageAdjustments !== true) {
 			// O servidor recusaria com 403: a faixa diz o porquê sem ir até ele.
 			this.listModel().setData({ ...Main.emptyList(), Error: NO_PERMISSION });
@@ -96,7 +107,8 @@ export default class Main extends CommonController {
 		}
 		const f = this.filter();
 		if (f.DateFrom && f.DateTo && f.DateFrom > f.DateTo) {
-			this.listModel().setProperty("/Error", "A data inicial deve ser menor ou igual à final.");
+			this._searchId++;
+			this.listModel().setData({ ...Main.emptyList(), Error: "A data inicial deve ser menor ou igual à final." });
 			return;
 		}
 

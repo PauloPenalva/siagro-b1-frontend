@@ -1,6 +1,7 @@
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentCreateRequest, adjustmentAllocateRequest, allocationSummary,
-	canAllocateAdjustment, editorRows, fillFromBalance, normalizeAdjustmentRow,
+	allocateValueOnly, canAllocateAdjustment, editorRows, fillFromBalance, kgEditable, normalizeAdjustmentRow,
+	originInvoiceFilter, originStillQualifies, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -175,4 +176,49 @@ QUnit.test("canAllocateAdjustment: só com permissão, saldo e documento não ca
 	assert.strictEqual(canAllocateAdjustment(row, false), false);
 	assert.strictEqual(canAllocateAdjustment({ ...row, InvoiceStatus: "Cancelled" }, true), false);
 	assert.strictEqual(canAllocateAdjustment({ ...row, HasRemaining: false }, true), false);
+});
+
+QUnit.test("allocateValueOnly: flag do servidor quando há; senão complemento sem kg a ratear", function (assert) {
+	assert.strictEqual(allocateValueOnly("Complement", undefined, 1500), false, "complemento com kg a ratear: kg liberado");
+	assert.strictEqual(allocateValueOnly("Complement", undefined, 0), true, "sem kg a ratear: só valor");
+	assert.strictEqual(allocateValueOnly("Complement", true, 1500), true, "flag do servidor manda");
+	assert.strictEqual(allocateValueOnly("Complement", false, 0), false);
+	assert.strictEqual(allocateValueOnly("FiscalReturn", undefined, 0), false, "devolução fiscal nunca é só valor");
+	assert.strictEqual(allocateValueOnly("FiscalReturn", true, 0), false);
+});
+
+QUnit.test("ratear depois: complemento com kg preenche kg; só valor e devolução seguem a regra", function (assert) {
+	const rows = [editorRow("a", "", "", { BalanceQuantity: 1500, BalanceAmount: 3000 })];
+	assert.strictEqual(fillFromBalance(rows, allocateValueOnly("Complement", undefined, 1500))[0].Quantity, "1.500");
+	assert.strictEqual(fillFromBalance(rows, allocateValueOnly("Complement", undefined, 0))[0].Quantity, "");
+	assert.strictEqual(fillFromBalance(rows, allocateValueOnly("FiscalReturn", undefined, 0))[0].Quantity, "1.500");
+	assert.strictEqual(kgEditable("Complement", false), true);
+	assert.strictEqual(kgEditable("Complement", true), false);
+	assert.strictEqual(kgEditable("FiscalReturn", true), true);
+});
+
+QUnit.test("originInvoiceFilter: confirmada, com nota no SAP, do cliente; devolução exige emitida pelo Siagro", function (assert) {
+	assert.strictEqual(originInvoiceFilter("Complement", "C'1", ""),
+		"InvoiceType eq 'Normal' and InvoiceStatus eq 'Confirmed' and SapDocEntry ne null and CardCode eq 'C''1'");
+	assert.strictEqual(originInvoiceFilter("FiscalReturn", "C1", "ShipmentLoadKey eq 123"),
+		"InvoiceType eq 'Normal' and InvoiceStatus eq 'Confirmed' and SapDocEntry ne null and CardCode eq 'C1'"
+		+ " and SapDraftEntry ne null and TaxDocumentIssuedByThirdParty eq false and (ShipmentLoadKey eq 123)");
+});
+
+QUnit.test("originStillQualifies: trocar para devolução fiscal larga NF não emitida pelo Siagro", function (assert) {
+	assert.strictEqual(originStillQualifies("Complement", false), true);
+	assert.strictEqual(originStillQualifies("FiscalReturn", true), true);
+	assert.strictEqual(originStillQualifies("FiscalReturn", false), false);
+	assert.strictEqual(originStillQualifies("FiscalReturn", null), true, "desconhecido (veio do seed): o servidor decide");
+});
+
+QUnit.test("seededQuantity: o kg do seed só fica em linha KG; outra unidade limpa e explica", function (assert) {
+	assert.deepEqual(seededQuantity(12000, "12.000", "KG", "12.000"), { quantityText: "12.000", note: "" }, "linha KG mantém");
+	assert.deepEqual(seededQuantity(12000, "12.000", "kg", ""), { quantityText: "12.000", note: "" }, "volta a KG: devolve o seed");
+	assert.deepEqual(seededQuantity(12000, "12.000", "SC", "12.000"),
+		{ quantityText: "", note: "Saldo da carga: 12.000,000 kg. Informe a quantidade em SC da NF." }, "SC limpa e avisa");
+	assert.deepEqual(seededQuantity(12000, "12.000", "SC", "200"), { quantityText: "200", note: "" }, "digitado pelo usuário fica");
+	assert.deepEqual(seededQuantity(12000, "12.000", "KG", "150"), { quantityText: "150", note: "" });
+	assert.deepEqual(seededQuantity(null, "", "SC", "30"), { quantityText: "30", note: "" }, "sem seed nada muda");
+	assert.deepEqual(seededQuantity(12000, "12.000", "", "12.000"), { quantityText: "12.000", note: "" }, "linha ainda desconhecida");
 });

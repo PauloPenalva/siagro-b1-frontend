@@ -13,8 +13,8 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataCollection, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import {
-	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocationSummary,
-	editorRows, fillFromBalance,
+	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocateValueOnly,
+	allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, adjustmentTypeText, overBalanceWarning } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, normalizeCoverage, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
@@ -49,6 +49,11 @@ export type FiscalAdjustmentSeed = {
 	originFilter?: string;
 	/** Emitir pela carga: vai no pedido (o servidor dispensa a permissão de ajustes). */
 	shipmentLoadKey?: string;
+	/**
+	 * Quantidade sugerida, SEMPRE em kg (ex.: o saldo da carga). Só vira a quantidade do documento se a linha citada for
+	 * em KG; em outra unidade o campo fica vazio e uma nota mostra o kg (seededQuantity). O usuário digita na unidade
+	 * da linha.
+	 */
 	quantity?: number;
 	amount?: number;
 	valueOnly?: boolean;
@@ -70,6 +75,11 @@ export type FiscalAdjustmentAllocateSeed = {
 	cardName?: string;
 	remainingQuantity: number;
 	remainingAmount: number;
+	/**
+	 * Documento só de valor, quando quem abre sabe (o resumo do documento traz `LineBalances[].ValueOnly`). Ausente:
+	 * complemento sem kg a ratear é tratado como só valor (allocateValueOnly).
+	 */
+	valueOnly?: boolean;
 };
 
 type OriginLine = { Key: string; Text: string; UnitOfMeasureCode: string; ItemText: string };
@@ -92,6 +102,15 @@ type DialogState = AdjustmentFormState & {
 	OriginText: string;
 	OriginLocked: boolean;
 	OriginFilter: string;
+	/** NF citada emitida pelo Siagro (esboço no SAP, não de terceiro); null = desconhecido (veio do seed). */
+	OriginIssuedBySiagro: boolean;
+	/** O kg do rateio é digitável (kgEditable). */
+	KgEditable: boolean;
+	/** kg sugerido pelo seed e o texto que ele pôs na quantidade (para saber se o usuário mexeu). */
+	SeedQuantity: number;
+	SeedQuantityText: string;
+	/** Nota ao lado da quantidade (seed em kg com linha em outra unidade). */
+	QuantityNote: string;
 	Lines: OriginLine[];
 	LineText: string;
 	UsageName: string;
@@ -123,10 +142,6 @@ function numberText(value: number, decimals: number): string {
 		: "";
 }
 
-function quote(value: string): string {
-	return `'${(value ?? "").replace(/'/g, "''")}'`;
-}
-
 /**
  * Diálogo de ajuste fiscal de venda (GAC-1226 parte A, §9): emite Complemento ou Devolução fiscal citando uma NF de
  * venda e rateia em kg e R$ pelas entregas; ou rateia depois um documento já emitido. No molde do
@@ -141,6 +156,8 @@ export default class FiscalAdjustmentDialog {
 	private _inFlight = false;
 	/** Descarta resposta atrasada (linhas da NF, busca de entregas) depois de outra escolha ou de reabrir. */
 	private _requestId = 0;
+	/** Leituras em andamento (linhas da NF, busca de entregas): o "ocupado" segue o conjunto, não a última. */
+	private readonly _pending = new Set<number>();
 
 	constructor(private readonly host: FiscalAdjustmentDialogHost) {
 		host.view.setModel(new JSONModel({}), MODEL);
@@ -148,7 +165,7 @@ export default class FiscalAdjustmentDialog {
 
 	/** Emitir: complemento ou devolução fiscal citando uma NF. */
 	async open(seed: FiscalAdjustmentSeed): Promise<void> {
-		this._requestId++;
+		this.resetRequests();
 		const type = seed.type;
 		const valueOnly = type === "Complement" && (seed.valueOnly ?? !(seed.quantity > 0));
 		const rows = editorRows([], seed.deliveries ?? [], type);
@@ -166,7 +183,10 @@ export default class FiscalAdjustmentDialog {
 			UsageCode: typeof seed.usageCode === "number" ? String(seed.usageCode) : "",
 			UsageName: seed.usageName ?? "",
 			ValueOnly: valueOnly,
+			KgEditable: kgEditable(type, valueOnly),
 			QuantityText: valueOnly ? "" : numberText(seed.quantity, 3),
+			SeedQuantity: seed.quantity > 0 ? seed.quantity : null,
+			SeedQuantityText: numberText(seed.quantity, 3),
 			AmountText: type === "Complement" ? numberText(seed.amount, 2) : "",
 			Rows: seed.propose ? fillFromBalance(rows, valueOnly) : rows,
 		});
@@ -178,7 +198,8 @@ export default class FiscalAdjustmentDialog {
 
 	/** Ratear depois: o teto é o que o documento ainda tem a ratear. */
 	async openAllocate(seed: FiscalAdjustmentAllocateSeed): Promise<void> {
-		this._requestId++;
+		this.resetRequests();
+		const valueOnly = allocateValueOnly(seed.type, seed.valueOnly, seed.remainingQuantity);
 		this.setState({
 			...this.baseState("allocate", seed.type),
 			Title: `Ratear ${adjustmentTypeText(seed.type).toLowerCase()} ${seed.documentText ?? ""}`.trim(),
@@ -189,6 +210,8 @@ export default class FiscalAdjustmentDialog {
 			RemainingQuantity: seed.remainingQuantity,
 			RemainingAmount: seed.remainingAmount,
 			RemainingText: `${formatKg(seed.remainingQuantity)} kg · ${formatBrl(seed.remainingAmount)}`,
+			ValueOnly: valueOnly,
+			KgEditable: kgEditable(seed.type, valueOnly),
 		});
 		await this.ensureDialog();
 		this.refreshFooter();
@@ -211,12 +234,36 @@ export default class FiscalAdjustmentDialog {
 		}
 	}
 
+	/** Não fecha enquanto emite/rateia: o resultado ainda vai chegar (Esc também, pelo escapeHandler). */
 	onCancel(): void {
+		if (this._inFlight) return;
 		this._dialog?.close();
 	}
 
 	onAfterClose(): void {
-		this._requestId++;
+		this.resetRequests();
+	}
+
+	/**
+	 * Troca o tipo do documento a emitir (para quem hospeda e oferece a troca). A NF citada que não serve ao tipo novo
+	 * (devolução fiscal exige NF emitida pelo Siagro) é largada; o value help seguinte já filtra pelo tipo novo.
+	 */
+	changeType(type: AdjustmentType): void {
+		const s = this.state();
+		if (s.Mode !== "create" || s.Type === type) return;
+		const valueOnly = type === "Complement" && s.ValueOnly === true;
+		this.model().setProperty("/Type", type);
+		this.model().setProperty("/TypeText", adjustmentTypeText(type));
+		this.model().setProperty("/Title", type === "Complement" ? "Novo complemento" : "Nova devolução fiscal");
+		this.model().setProperty("/ValueOnly", valueOnly);
+		this.model().setProperty("/KgEditable", kgEditable(type, valueOnly));
+		if (s.OriginInvoiceKey && !s.OriginLocked && !originStillQualifies(type, s.OriginIssuedBySiagro)) {
+			this.clearOrigin();
+			this.model().setProperty("/Rows", []);
+		} else {
+			this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(type, ""));
+		}
+		this.refreshFooter();
 	}
 
 	async onCustomerValueHelp(): Promise<void> {
@@ -241,13 +288,7 @@ export default class FiscalAdjustmentDialog {
 			MessageBox.warning("Escolha o cliente antes da NF citada.");
 			return;
 		}
-		const filter = [
-			"InvoiceType eq 'Normal'",
-			"InvoiceStatus ne 'Cancelled'",
-			"SapDocEntry ne null",
-			`CardCode eq ${quote(s.CardCode)}`,
-			s.OriginFilter ? `(${s.OriginFilter})` : "",
-		].filter(Boolean).join(" and ");
+		const filter = originInvoiceFilter(s.Type, s.CardCode, s.OriginFilter);
 		const ctx = await DialogHelper.openTableSelectDialog(this.host.controller, "FiscalAdjustmentOriginInvoicesSelectDialog",
 			["InvoiceNumber", "TaxDocumentNumber"], [], undefined, filter);
 		if (!ctx) return;
@@ -257,6 +298,9 @@ export default class FiscalAdjustmentDialog {
 		this.clearOrigin();
 		this.model().setProperty("/OriginInvoiceKey", key);
 		this.model().setProperty("/OriginText", tax ? `NF ${tax} (documento ${number})` : number);
+		this.model().setProperty("/OriginIssuedBySiagro",
+			ctx.getProperty("SapDraftEntry") !== null && ctx.getProperty("SapDraftEntry") !== undefined
+			&& ctx.getProperty("TaxDocumentIssuedByThirdParty") !== true);
 		this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(this.state().Type, tax || number));
 		// As entregas buscadas eram da NF anterior (a busca é por linha da NF citada): recomeça o rateio.
 		this.model().setProperty("/Rows", []);
@@ -319,12 +363,11 @@ export default class FiscalAdjustmentDialog {
 			if (value) body[name] = value;
 		}
 
-		const requestId = ++this._requestId;
-		this.model().setProperty("/Busy", true);
+		const requestId = this.beginRequest();
 		this.model().setProperty("/SearchError", "");
 		const result = await sendJson("POST", ServerRoutes.fiscalAdjustmentsSearchDeliveries, body);
+		this.endRequest(requestId);
 		if (requestId !== this._requestId) return;
-		this.model().setProperty("/Busy", false);
 		if (!result.ok) {
 			this.model().setProperty("/SearchError", result.message);
 			return;
@@ -339,7 +382,7 @@ export default class FiscalAdjustmentDialog {
 
 	onFillFromBalance(): void {
 		const s = this.state();
-		this.model().setProperty("/Rows", fillFromBalance(s.Rows, s.Type === "Complement" && s.ValueOnly === true));
+		this.model().setProperty("/Rows", fillFromBalance(s.Rows, !kgEditable(s.Type, s.ValueOnly)));
 		this.refreshFooter();
 	}
 
@@ -358,6 +401,7 @@ export default class FiscalAdjustmentDialog {
 	/** Só valor: o kg do rateio some (o servidor recusa kg em documento só de valor). */
 	onValueOnlyChange(): void {
 		const s = this.state();
+		this.model().setProperty("/KgEditable", kgEditable(s.Type, s.ValueOnly));
 		if (s.ValueOnly === true) {
 			this.model().setProperty("/QuantityText", "");
 			this.model().setProperty("/Rows", (s.Rows ?? []).map(r => ({ ...r, Quantity: "" })));
@@ -419,15 +463,15 @@ export default class FiscalAdjustmentDialog {
 
 	/** Linhas da NF citada (OData, só o que o diálogo usa). Uma linha só: já fica escolhida. */
 	private async loadOriginLines(invoiceKey: string, preferredItemKey?: string): Promise<void> {
-		const requestId = ++this._requestId;
-		this.model().setProperty("/Busy", true);
+		const requestId = this.beginRequest();
 		let lines: OriginLine[] = [];
+		// Binding só de leitura: destruído depois de ler, para não ficar preso ao modelo a cada NF escolhida.
+		const binding = (this.host.view.getModel() as ODataModel)
+			.bindList(`/SalesInvoices(${invoiceKey})/Items`, undefined, undefined, undefined, {
+				$select: "Key,ItemCode,ItemName,Quantity,UnitOfMeasureCode",
+			});
 		try {
-			const contexts = await (this.host.view.getModel() as ODataModel)
-				.bindList(`/SalesInvoices(${invoiceKey})/Items`, undefined, undefined, undefined, {
-					$select: "Key,ItemCode,ItemName,Quantity,UnitOfMeasureCode",
-				})
-				.requestContexts(0, 100);
+			const contexts = await binding.requestContexts(0, 100);
 			lines = contexts.map(ctx => {
 				const o = ctx.getObject() as { Key: string; ItemCode: string; ItemName: string; Quantity: number | string; UnitOfMeasureCode: string };
 				const itemText = `${o.ItemCode} - ${o.ItemName ?? ""}`;
@@ -440,9 +484,11 @@ export default class FiscalAdjustmentDialog {
 			});
 		} catch {
 			// O handler global de mensagens do OData mostra a falha; a NF fica sem linha (o servidor recusa ao emitir).
+		} finally {
+			binding.destroy();
+			this.endRequest(requestId);
 		}
 		if (requestId !== this._requestId) return;
-		this.model().setProperty("/Busy", false);
 		// Itens antes da chave: o Select precisa dos itens para mostrar a escolhida.
 		this.model().setProperty("/Lines", lines);
 		this.model().setProperty("/LineCount", lines.length);
@@ -456,16 +502,24 @@ export default class FiscalAdjustmentDialog {
 		const line = (s.Lines ?? []).find(l => l.Key === s.OriginItemKey);
 		this.model().setProperty("/UnitOfMeasureCode", line?.UnitOfMeasureCode ?? "");
 		this.model().setProperty("/LineText", line?.Text ?? "");
+		if (s.Mode === "create") {
+			// O seed vem em kg: só fica na quantidade se a linha for KG (veja seededQuantity).
+			const seeded = seededQuantity(s.SeedQuantity, s.SeedQuantityText, line?.UnitOfMeasureCode ?? "", s.QuantityText);
+			this.model().setProperty("/QuantityText", seeded.quantityText);
+			this.model().setProperty("/QuantityNote", seeded.note);
+		}
 		this.refreshFooter();
 	}
 
 	private clearOrigin(): void {
 		this.model().setProperty("/OriginInvoiceKey", "");
 		this.model().setProperty("/OriginText", "");
+		this.model().setProperty("/OriginIssuedBySiagro", null);
 		this.model().setProperty("/OriginItemKey", "");
 		this.model().setProperty("/Lines", []);
 		this.model().setProperty("/LineCount", 0);
 		this.model().setProperty("/LineText", "");
+		this.model().setProperty("/QuantityNote", "");
 		this.model().setProperty("/UnitOfMeasureCode", "");
 		this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(this.state().Type, ""));
 	}
@@ -479,7 +533,7 @@ export default class FiscalAdjustmentDialog {
 			quantity = s.RemainingQuantity;
 			amount = s.RemainingAmount;
 		} else {
-			const valueOnly = s.Type === "Complement" && s.ValueOnly === true;
+			const valueOnly = !kgEditable(s.Type, s.ValueOnly);
 			const typedQuantity = parseBrNumber(s.QuantityText) ?? 0;
 			const typedAmount = parseBrNumber(s.AmountText) ?? 0;
 			const kg = (s.UnitOfMeasureCode ?? "").trim().toUpperCase() === "KG";
@@ -508,6 +562,8 @@ export default class FiscalAdjustmentDialog {
 		return {
 			Mode: mode, Title: "", Type: type, TypeText: adjustmentTypeText(type),
 			CardCode: "", CardName: "", OriginInvoiceKey: "", OriginText: "", OriginLocked: false, OriginFilter: "",
+			OriginIssuedBySiagro: null, KgEditable: type !== "Complement",
+			SeedQuantity: null, SeedQuantityText: "", QuantityNote: "",
 			OriginItemKey: "", Lines: [], LineCount: 0, LineText: "", UnitOfMeasureCode: "",
 			UsageCode: "", UsageName: "", ValueOnly: type === "Complement", QuantityText: "", AmountText: "",
 			PaymentConditionCode: "", PaymentConditionName: "", TaxPayerComments: "",
@@ -515,6 +571,26 @@ export default class FiscalAdjustmentDialog {
 			DocumentKey: "", DocumentText: "", RemainingQuantity: 0, RemainingAmount: 0, RemainingText: "",
 			Search: emptySearch(), SearchError: "", Rows: [], Summary: "", Warning: "", Busy: false,
 		};
+	}
+
+	/** Nova leitura: entra no conjunto e liga o "ocupado". */
+	private beginRequest(): number {
+		const id = ++this._requestId;
+		this._pending.add(id);
+		this.model().setProperty("/Busy", true);
+		return id;
+	}
+
+	/** Fim de leitura (também da superada): sai do conjunto; o "ocupado" só desliga quando não sobra nenhuma. */
+	private endRequest(id: number): void {
+		this._pending.delete(id);
+		if (this._pending.size === 0) this.model().setProperty("/Busy", false);
+	}
+
+	/** Reabrir/fechar: respostas pendentes passam a ser descartadas e não mexem mais no "ocupado". */
+	private resetRequests(): void {
+		this._requestId++;
+		this._pending.clear();
 	}
 
 	private setState(state: DialogState): void {
@@ -537,5 +613,10 @@ export default class FiscalAdjustmentDialog {
 			controller: this as unknown as Controller,
 		}) as unknown as Dialog;
 		this.host.view.addDependent(this._dialog);
+		// Esc não fecha enquanto emite/rateia (o botão Cancelar também respeita a trava).
+		this._dialog.setEscapeHandler((handlers: { resolve: () => void; reject: () => void }) => {
+			if (this._inFlight) handlers.reject();
+			else handlers.resolve();
+		});
 	}
 }
