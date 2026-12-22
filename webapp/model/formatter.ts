@@ -1267,6 +1267,8 @@ const formatter = {
     m.set("Normal", "Normal");
     m.set("Return", "Retorno");
     m.set("IcmsComplement", "Complemento de ICMS");
+    m.set("Complement", "Complemento");
+    m.set("FiscalReturn", "Devolução fiscal");
     
     return m.get(value);
   },

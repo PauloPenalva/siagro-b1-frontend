@@ -15,6 +15,10 @@ export type FiscalCoverageOptions = {
 	StartDate: string;
 	/** Estornar e vincular à mão (FISCAL_COVERAGE_MANAGE ou ADMIN). */
 	CanManage: boolean;
+	/** Ajustes fiscais (complemento e devolução fiscal) ligados. */
+	AdjustmentsEnabled: boolean;
+	/** Ratear depois e estornar ajustes (FISCAL_ADJUSTMENT_MANAGE ou ADMIN). */
+	CanManageAdjustments: boolean;
 };
 
 /** Vínculo de cobertura. Situações em texto (nome do enum). */
@@ -84,6 +88,11 @@ export type FiscalCoverageLineBalance = {
 	LineAmount: number;
 	LinkedQuantity: number;
 	LinkedAmount: number;
+	/** Só em documento de ajuste: kg e R$ ainda a ratear (0 nos demais). */
+	RemainingQuantity: number;
+	RemainingAmount: number;
+	/** Linha só de valor (sem kg). */
+	ValueOnly: boolean;
 };
 
 /**
@@ -219,6 +228,9 @@ function normalizeLineBalance(raw: unknown): FiscalCoverageLineBalance {
 		LineAmount: toNumber(pick("LineAmount")),
 		LinkedQuantity: toNumber(pick("LinkedQuantity")),
 		LinkedAmount: toNumber(pick("LinkedAmount")),
+		RemainingQuantity: toNumber(pick("RemainingQuantity")),
+		RemainingAmount: toNumber(pick("RemainingAmount")),
+		ValueOnly: pick("ValueOnly") === true,
 	};
 }
 
@@ -264,6 +276,8 @@ export function normalizeCoverageOptions(raw: unknown): FiscalCoverageOptions {
 		AdvanceBillingEnabled: pick("AdvanceBillingEnabled") === true,
 		StartDate: toText(pick("StartDate")).slice(0, 10) || null,
 		CanManage: pick("CanManage") === true,
+		AdjustmentsEnabled: pick("AdjustmentsEnabled") === true,
+		CanManageAdjustments: pick("CanManageAdjustments") === true,
 	};
 }
 
@@ -397,6 +411,8 @@ export function linkKindText(value: string): string {
 	switch (value) {
 		case "Invoice": return "Normal";
 		case "Return": return "Devolução";
+		case "Complement": return "Complemento";
+		case "FiscalReturn": return "Devolução fiscal";
 		default: return value ?? "";
 	}
 }

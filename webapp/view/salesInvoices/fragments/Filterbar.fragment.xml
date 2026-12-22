@@ -48,6 +48,8 @@
             <core:ListItem key="Normal" text="Normal"/>
             <core:ListItem key="Return" text="Retorno"/>
             <core:ListItem key="IcmsComplement" text="Complemento de ICMS"/>
+            <core:ListItem key="Complement" text="Complemento"/>
+            <core:ListItem key="FiscalReturn" text="Devolução fiscal"/>
           </Select>
       </fb:control>
     </fb:FilterGroupItem>

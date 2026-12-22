@@ -1,0 +1,9 @@
+<mvc:View
+	controllerName="siagrob1.controller.salesFiscalAdjustments.Main"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc">
+
+	<!-- Provisória: a tela real (lista, emissão e rateio) vem na Tarefa 13 do GAC-1226. -->
+	<Page title="Ajustes fiscais de venda" />
+</mvc:View>

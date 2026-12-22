@@ -105,6 +105,8 @@ QUnit.test("linkStatusText e linkKindText", function (assert) {
 	assert.strictEqual(linkStatusText("Reversed"), "Estornado");
 	assert.strictEqual(linkKindText("Invoice"), "Normal");
 	assert.strictEqual(linkKindText("Return"), "Devolução");
+	assert.strictEqual(linkKindText("Complement"), "Complemento");
+	assert.strictEqual(linkKindText("FiscalReturn"), "Devolução fiscal");
 });
 
 QUnit.module("FiscalCoverageHelpers - normalização");
@@ -151,13 +153,13 @@ QUnit.test("decimal em texto vira número; resposta vazia vira cobertura desliga
 });
 
 QUnit.test("opções nos dois formatos; vazio = tudo desligado", function (assert) {
-	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false };
+	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true };
 	assert.deepEqual(normalizeCoverageOptions(
-		{ Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01T00:00:00", CanManage: false }), expected);
+		{ Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01T00:00:00", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(
-		{ enabled: true, advanceBillingEnabled: true, startDate: "2026-12-01", canManage: false }), expected);
+		{ enabled: true, advanceBillingEnabled: true, startDate: "2026-12-01", canManage: false, adjustmentsEnabled: true, canManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(null),
-		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false });
+		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false, AdjustmentsEnabled: false, CanManageAdjustments: false });
 });
 
 QUnit.module("FiscalCoverageHelpers - quadro");
@@ -315,7 +317,8 @@ QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da lin
 QUnit.module("FiscalCoverageHelpers - vincular saldo (§5.4)");
 
 const line = { SalesInvoiceItemKey: "i1", ItemCode: "SOJA", ItemName: "Soja", LineQuantity: 40000, LineAmount: 80000,
-	LinkedQuantity: 30000, LinkedAmount: 60000 };
+	LinkedQuantity: 30000, LinkedAmount: 60000,
+	RemainingQuantity: 0, RemainingAmount: 0, ValueOnly: false };
 
 function delivery(balanceQuantity: number, balanceAmount: number): FiscalCoverageDelivery {
 	return { ...normalizeCoverage({ Deliveries: [{ DeliveryItemKey: "d1", SalesContractKey: "c1" }] }).Deliveries[0],
@@ -540,4 +543,12 @@ QUnit.test("linkableCoverageDeliveries: entrega sem falta não é oferecida; fal
 	assert.strictEqual(rows[0].LackQuantity, 4000);
 	assert.strictEqual(rows[0].LackAmount, 8000);
 	assert.strictEqual(rows[1].LackQuantity, null, "desconhecida fica vazia");
+});
+
+QUnit.test("linha do documento de ajuste traz o que falta ratear e se é só de valor", function (assert) {
+	const s = normalizeCoverage({ lineBalances: [{ salesInvoiceItemKey: "i", remainingQuantity: 12.5, remainingAmount: 30, valueOnly: true }] });
+	assert.strictEqual(s.LineBalances[0].RemainingQuantity, 12.5);
+	assert.strictEqual(s.LineBalances[0].RemainingAmount, 30);
+	assert.strictEqual(s.LineBalances[0].ValueOnly, true);
+	assert.strictEqual(normalizeCoverage({ lineBalances: [{}] }).LineBalances[0].ValueOnly, false);
 });

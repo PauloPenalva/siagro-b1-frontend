@@ -97,6 +97,8 @@ export default class Main extends CommonController {
         // Data pura yyyy-MM-dd (o DatePicker já a entrega assim): nada de toISOString, que é UTC.
         FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
         AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
+        // Só vale com a cobertura ligada (o servidor também recusa).
+        FiscalAdjustmentsEnabled: state.FiscalCoverageEnabled === true && state.FiscalAdjustmentsEnabled === true,
         CoverageRequireSameItem: state.CoverageRequireSameItem === true,
         // Número (Double), nunca texto: o OData recusa decimal como string.
         CoverageToleranceQuantity: Number(state.CoverageToleranceQuantity),

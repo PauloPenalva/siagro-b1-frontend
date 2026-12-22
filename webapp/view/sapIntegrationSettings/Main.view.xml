@@ -60,6 +60,10 @@
 							<f:FormElement label="Emitir NF antes da expedição">
 								<Switch state="{sap>/AdvanceBillingEnabled}" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
+							<f:FormElement label="Ajustes fiscais (complemento e devolução)">
+							<!-- Só com a cobertura ligada: o servidor recusa ligar sem ela. -->
+								<Switch state="{sap>/FiscalAdjustmentsEnabled}" enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }" />
+							</f:FormElement>
 							<f:FormElement label="Exigir mesmo produto no vínculo">
 								<Switch state="{sap>/CoverageRequireSameItem}" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
