@@ -1,0 +1,310 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	core:require="{
+		Float: 'sap/ui/model/type/Float'
+	}">
+	<!-- Emitir complemento ou devolução fiscal e ratear (GAC-1226 parte A, §9). Tudo no JSONModel "adjustment"; o
+	     controlador do fragmento é o FiscalAdjustmentDialog (helpers/FiscalAdjustmentDialog.ts), compartilhado entre a
+	     tela avulsa, a carga e o detalhe do documento. Mode "create" emite (cabeçalho + rateio opcional); Mode
+	     "allocate" só rateia um documento já emitido. kg e R$ são digitados em pt-BR (parseBrNumber); quem decide por
+	     fim é o servidor. -->
+	<Dialog
+		id="fiscalAdjustmentDialog"
+		title="{adjustment>/Title}"
+		contentWidth="72rem"
+		resizable="true"
+		draggable="true"
+		afterClose=".onAfterClose">
+		<content>
+			<VBox class="sapUiSmallMargin" busy="{adjustment>/Busy}" busyIndicatorDelay="0">
+				<!-- Documento já emitido (ratear depois). -->
+				<ObjectHeader
+					visible="{= ${adjustment>/Mode} === 'allocate' }"
+					title="{adjustment>/DocumentText}"
+					number="{adjustment>/RemainingText}"
+					numberUnit="a ratear">
+					<attributes>
+						<ObjectAttribute title="Tipo" text="{adjustment>/TypeText}"/>
+						<ObjectAttribute title="Cliente" text="{adjustment>/CardName}"/>
+					</attributes>
+				</ObjectHeader>
+
+				<f:Form editable="true" visible="{= ${adjustment>/Mode} === 'create' }">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="3"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer title="NF citada">
+							<f:formElements>
+								<f:FormElement label="Cliente">
+									<f:fields>
+										<Input
+											value="{adjustment>/CardCode}"
+											description="{adjustment>/CardName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											editable="{= ${adjustment>/OriginLocked} !== true }"
+											valueHelpRequest=".onCustomerValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="NF citada">
+									<f:fields>
+										<Input
+											value="{adjustment>/OriginText}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											placeholder="Escolha o cliente primeiro"
+											enabled="{= !!${adjustment>/CardCode} }"
+											editable="{= ${adjustment>/OriginLocked} !== true }"
+											valueHelpRequest=".onOriginValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Linha da NF" visible="{= ${adjustment>/LineCount} > 1 }">
+									<f:fields>
+										<Select
+											forceSelection="false"
+											required="true"
+											items="{adjustment>/Lines}"
+											selectedKey="{adjustment>/OriginItemKey}"
+											change=".onLineChange">
+											<core:Item key="{adjustment>Key}" text="{adjustment>Text}"/>
+										</Select>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Produto" visible="{= ${adjustment>/LineCount} === 1 }">
+									<f:fields>
+										<Text text="{adjustment>/LineText}"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer title="{adjustment>/TypeText}">
+							<f:formElements>
+								<f:FormElement label="Utilização" visible="{= ${adjustment>/Type} === 'Complement' }">
+									<f:fields>
+										<Input
+											value="{adjustment>/UsageCode}"
+											description="{adjustment>/UsageName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onUsageValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Só valor" visible="{= ${adjustment>/Type} === 'Complement' }">
+									<f:fields>
+										<CheckBox
+											text="Complemento só de valor (sem quantidade, rateio só em R$)"
+											selected="{adjustment>/ValueOnly}"
+											select=".onValueOnlyChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Quantidade" visible="{= ${adjustment>/Type} === 'FiscalReturn' || ${adjustment>/ValueOnly} !== true }">
+									<f:fields>
+										<Input
+											value="{adjustment>/QuantityText}"
+											description="{adjustment>/UnitOfMeasureCode}"
+											required="true"
+											textAlign="End"
+											placeholder="0,000"
+											valueLiveUpdate="true"
+											liveChange=".onRowsChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Valor (R$)" visible="{= ${adjustment>/Type} === 'Complement' }">
+									<f:fields>
+										<Input
+											value="{adjustment>/AmountText}"
+											required="true"
+											textAlign="End"
+											placeholder="0,00"
+											valueLiveUpdate="true"
+											liveChange=".onRowsChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Valor" visible="{= ${adjustment>/Type} === 'FiscalReturn' }">
+									<f:fields>
+										<Text text="Sai da NF citada: preço da linha × quantidade devolvida."/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer title="Nota">
+							<f:formElements>
+								<f:FormElement label="Condição de pagamento" visible="{= ${adjustment>/Type} === 'Complement' }">
+									<f:fields>
+										<Input
+											value="{adjustment>/PaymentConditionCode}"
+											description="{adjustment>/PaymentConditionName}"
+											placeholder="A da NF citada"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											valueHelpRequest=".onPaymentConditionValueHelp"
+											change=".onPaymentConditionChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Texto da nota">
+									<f:fields>
+										<TextArea
+											value="{adjustment>/TaxPayerComments}"
+											placeholder="{adjustment>/CommentsPlaceholder}"
+											rows="3"
+											growing="true"
+											width="100%"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+
+				<!-- Rateio: busca de entregas do cliente e kg/R$ por entrega. Pode emitir sem ratear. -->
+				<Title text="Rateio por entrega" level="H3" class="sapUiSmallMarginTop"/>
+				<Text
+					class="sapUiTinyMarginBottom"
+					visible="{= ${adjustment>/Mode} === 'create' }"
+					text="Opcional: sem rateio o documento é emitido e fica com saldo a ratear nesta tela."/>
+				<f:Form editable="true">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="4"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Contrato">
+									<f:fields>
+										<Input
+											value="{adjustment>/Search/SalesContractCode}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											valueHelpRequest=".onContractValueHelp"
+											change=".onContractChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Nº contrato do cliente">
+									<f:fields>
+										<Input value="{adjustment>/Search/CustomerContractNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Nº NF">
+									<f:fields>
+										<Input value="{adjustment>/Search/TaxDocumentNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Documento">
+									<f:fields>
+										<Input value="{adjustment>/Search/InvoiceNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Carga">
+									<f:fields>
+										<Input value="{adjustment>/Search/LoadCode}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{adjustment>/SearchError}"
+					visible="{= !!${adjustment>/SearchError} }"
+					class="sapUiTinyMarginTop"/>
+				<Table
+					id="fiscalAdjustmentRowsTable"
+					class="sapUiSizeCondensed sapUiTinyMarginTop"
+					items="{adjustment>/Rows}"
+					ariaLabelledBy="fiscalAdjustmentRowsTitle"
+					noDataText="Busque as entregas do cliente para ratear.">
+					<headerToolbar>
+						<OverflowToolbar>
+							<Title id="fiscalAdjustmentRowsTitle" text="Entregas" level="H4"/>
+							<ToolbarSpacer/>
+							<Button text="Buscar entregas" icon="sap-icon://search" type="Emphasized" press=".onSearch"/>
+							<Button text="Preencher pelo saldo" press=".onFillFromBalance" enabled="{= ${adjustment>/Rows}.length > 0 }"/>
+							<Button text="Limpar rateio" press=".onClearRows" enabled="{= ${adjustment>/Rows}.length > 0 }"/>
+						</OverflowToolbar>
+					</headerToolbar>
+					<columns>
+						<Column width="8rem"><Text text="NF"/></Column>
+						<Column width="9rem"><Text text="Contrato"/></Column>
+						<Column width="7rem"><Text text="Carga"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Saldo R$"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Ratear kg"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Ratear R$"/></Column>
+						<Column width="3rem" hAlign="Center"><Text text=""/></Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<cells>
+								<Text text="{adjustment>DocumentText}"/>
+								<Text text="{adjustment>ContractCode}"/>
+								<Text text="{adjustment>LoadCode}"/>
+								<!-- Saldo = Real − Fiscal: positivo é falta de NF (complemento), negativo é sobra (devolução). -->
+								<ObjectNumber
+									number="{ path: 'adjustment>SaldoQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									state="{= ${adjustment>SaldoQuantity} === null ? 'None' : ${adjustment>SaldoQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
+								<ObjectNumber
+									number="{ path: 'adjustment>SaldoAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
+									state="{= ${adjustment>SaldoAmount} === null ? 'None' : ${adjustment>SaldoAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
+								<Input
+									value="{adjustment>Quantity}"
+									textAlign="End"
+									placeholder="0,000"
+									enabled="{= ${adjustment>/ValueOnly} !== true || ${adjustment>/Type} !== 'Complement' }"
+									valueLiveUpdate="true"
+									liveChange=".onRowsChange"/>
+								<Input
+									value="{adjustment>Amount}"
+									textAlign="End"
+									placeholder="0,00"
+									valueLiveUpdate="true"
+									liveChange=".onRowsChange"/>
+								<Button icon="sap-icon://decline" type="Transparent" tooltip="Tirar do rateio" press=".onRemoveRow"/>
+							</cells>
+						</ColumnListItem>
+					</items>
+				</Table>
+				<Text
+					class="sapUiTinyMarginTop"
+					text="Saldo: positivo = falta de NF (cabe complemento); negativo = sobra de NF (cabe devolução fiscal)."/>
+				<ObjectStatus
+					class="sapUiSmallMarginTop"
+					text="{adjustment>/Summary}"
+					state="Information"/>
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="{adjustment>/Warning}"
+					visible="{= !!${adjustment>/Warning} }"
+					class="sapUiTinyMarginTop"/>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button
+				text="{= ${adjustment>/Mode} === 'allocate' ? 'Ratear' : 'Emitir' }"
+				type="Emphasized"
+				enabled="{= ${adjustment>/Busy} !== true }"
+				press=".onSave"/>
+		</beginButton>
+		<endButton>
+			<Button text="Cancelar" press=".onCancel"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
