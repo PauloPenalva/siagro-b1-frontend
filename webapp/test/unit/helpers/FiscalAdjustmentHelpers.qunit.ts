@@ -1,23 +1,13 @@
 import {
-	suggestAdjustmentType, proposeAllocations, allocationTotals, validateAdjustment, allocationPayload,
+	suggestAdjustmentType, allocationTotals, validateAdjustment, allocationPayload,
 	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow, adjustmentCreateBody, adjustmentAllocateBody,
 	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
 	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedOriginKeyFrom, citedOriginKeyUrl, citedInvoiceUrl, sameKey,
-	proposalCap, returnDocumentAmount,
+	proposalPlan, returnDocumentAmount, kgFactor, documentKg, documentTotals, ProposalPlanInput,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
-import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
 
 QUnit.module("FiscalAdjustmentHelpers");
-
-function delivery(key: string, balanceQuantity: number, balanceAmount: number, extra: Partial<FiscalCoverageDelivery> = {}): FiscalCoverageDelivery {
-	return {
-		DeliveryItemKey: key, SalesInvoiceKey: "nf", SalesContractKey: "c-" + key, ShipmentLoadKey: "l", InvoiceNumber: "10",
-		TaxDocumentNumber: "100", LoadCode: "CG1", ContractCode: "VC-1", Assessment: "Final", FiscalQuantity: 0, FiscalAmount: 0,
-		RealQuantity: 0, RealAmount: 0, BalanceQuantity: balanceQuantity, BalanceAmount: balanceAmount,
-		RestoresReversedLink: false, RestorableQuantity: 0, RestorableAmount: 0, ...extra,
-	};
-}
 
 function row(key: string, quantity: string, amount: string, extra: Partial<AdjustmentAllocationRow> = {}): AdjustmentAllocationRow {
 	return { DeliveryItemKey: key, SalesContractKey: "c-" + key, Label: key, BalanceQuantity: null, BalanceAmount: null, Quantity: quantity, Amount: amount, ...extra };
@@ -30,20 +20,6 @@ QUnit.test("suggestAdjustmentType: falta = complemento, sobra = devolução fisc
 	assert.strictEqual(suggestAdjustmentType(null, null), null);
 	assert.strictEqual(suggestAdjustmentType(0, 50.5), "Complement", "só o valor também decide");
 	assert.strictEqual(suggestAdjustmentType(-0.0004, 0), null, "dentro da tolerância de 0,001 kg");
-});
-
-QUnit.test("proposeAllocations: só as entregas com saldo do sinal do tipo, em módulo", function (assert) {
-	const list = [delivery("a", 1500, 3000), delivery("b", -200, -400), delivery("c", 0, 0), delivery("d", null, null)];
-	const complement = proposeAllocations(list, "Complement");
-	assert.deepEqual(complement.map(r => r.DeliveryItemKey), ["a"]);
-	assert.strictEqual(complement[0].Quantity, "1.500");
-	assert.strictEqual(complement[0].Amount, "3.000,00");
-	assert.strictEqual(complement[0].BalanceQuantity, 1500);
-	assert.strictEqual(complement[0].SalesContractKey, "c-a");
-	const ret = proposeAllocations(list, "FiscalReturn");
-	assert.deepEqual(ret.map(r => r.DeliveryItemKey), ["b"]);
-	assert.strictEqual(ret[0].Quantity, "200");
-	assert.strictEqual(ret[0].Amount, "400,00");
 });
 
 QUnit.test("allocationTotals soma em kg (3 casas) e R$ (centavo) sem ruído de ponto flutuante", function (assert) {
@@ -246,70 +222,93 @@ QUnit.test("sameKey: Guid sem diferenciar maiúscula (a rota e o OData podem div
 	assert.strictEqual(sameKey(undefined, undefined), false);
 });
 
-/* ---- D-A: a proposta de rateio nunca passa do documento a emitir ---- */
+/* ---- D-A: a proposta de rateio nunca passa do documento ---- */
 
-QUnit.test("returnDocumentAmount: quantidade × preço da linha, centavo meio para cima", function (assert) {
+QUnit.test("returnDocumentAmount: quantidade × preço, meio para o par como o servidor (ToEven)", function (assert) {
 	assert.strictEqual(returnDocumentAmount(2100, 2), 4200);
-	assert.strictEqual(returnDocumentAmount(1, 1.005), 1.01);
-	assert.strictEqual(returnDocumentAmount(10, 0.123456), 1.23);
+	assert.strictEqual(returnDocumentAmount(2.5, 2.01), 5.02, "5,025 → 5,02 (2 é par)");
+	assert.strictEqual(returnDocumentAmount(1, 1.015), 1.02, "1,015 → 1,02 (1 é ímpar, sobe para o par)");
+	assert.strictEqual(returnDocumentAmount(1, 1.005), 1, "1,005 → 1,00 (0 é par)");
+	assert.strictEqual(returnDocumentAmount(1, 1.025), 1.02, "1,025 → 1,02");
+	assert.strictEqual(returnDocumentAmount(10, 0.123456), 1.23, "fora do meio: arredondamento comum");
+	assert.strictEqual(returnDocumentAmount(10, 0.126), 1.26);
 	assert.strictEqual(returnDocumentAmount(0, 2), 0);
-	assert.strictEqual(returnDocumentAmount(5, undefined), 0, "sem preço o documento não vale nada conhecido");
+	assert.strictEqual(returnDocumentAmount(5, undefined), 0);
 });
 
-QUnit.test("proposalCap: devolução fiscal = min(saldo da carga, quantidade × preço da NF citada)", function (assert) {
-	const base = { type: "FiscalReturn" as const, valueOnly: false, unitIsKg: true, balanceQuantity: 2100, balanceAmount: 7990 };
-	assert.deepEqual(proposalCap({ ...base, quantity: 2100, unitPrice: 2 }), { quantity: 2100, amount: 4200 }, "repro: R$ 7.990 de saldo, documento R$ 4.200");
-	assert.deepEqual(proposalCap({ ...base, quantity: 1000, unitPrice: 2 }), { quantity: 1000, amount: 2000 }, "quantidade menor recalcula o teto");
-	assert.deepEqual(proposalCap({ ...base, quantity: 2100, unitPrice: 5 }), { quantity: 2100, amount: 7990 }, "documento maior que o saldo: vale o saldo");
-	assert.deepEqual(proposalCap({ ...base, quantity: 2100, unitPrice: undefined }), { quantity: 2100, amount: 0 }, "preço desconhecido: não propõe R$");
-	assert.deepEqual(proposalCap({ ...base, quantity: NaN, unitPrice: 2 }), { quantity: 0, amount: 0 }, "quantidade ilegível: documento vazio");
-	assert.deepEqual(proposalCap({ ...base, unitIsKg: false, quantity: 100, unitPrice: 2 }), { quantity: 0, amount: 200 },
-		"outra unidade: o kg do documento é do servidor, então não se propõe kg");
+QUnit.test("kgFactor/documentKg: KG ou vazio = 1; UM comercial = fator; senão desconhecido", function (assert) {
+	const complement = { CommercialUnitOfMeasureCode: "SC", CommercialFactor: 60 };
+	assert.strictEqual(kgFactor("KG", undefined), 1);
+	assert.strictEqual(kgFactor("", undefined), 1, "unidade vazia = kg, como o servidor");
+	assert.strictEqual(kgFactor(" kg ", null), 1);
+	assert.strictEqual(kgFactor("sc", complement), 60);
+	assert.strictEqual(kgFactor("SC", undefined), undefined, "sem complemento: sem fator");
+	assert.strictEqual(kgFactor("TON", complement), undefined, "unidade que não é a comercial");
+	assert.strictEqual(kgFactor("SC", { CommercialUnitOfMeasureCode: "SC", CommercialFactor: 0 }), undefined);
+	assert.strictEqual(documentKg(35, 60), 2100, "35 SC × 60");
+	assert.strictEqual(documentKg(35, undefined), undefined);
+	assert.strictEqual(documentKg(0.0004, 1), 0);
 });
 
-QUnit.test("proposalCap: complemento = min(saldo, valor digitado); só valor não tem kg", function (assert) {
-	const base = { type: "Complement" as const, valueOnly: false, unitIsKg: true, balanceQuantity: 500, balanceAmount: 1000 };
-	assert.deepEqual(proposalCap({ ...base, quantity: 300, amount: 400 }), { quantity: 300, amount: 400 }, "valor abaixo do saldo");
-	assert.deepEqual(proposalCap({ ...base, quantity: 900, amount: 5000 }), { quantity: 500, amount: 1000 }, "documento acima do saldo");
-	assert.deepEqual(proposalCap({ ...base, valueOnly: true, quantity: 300, amount: 400 }), { quantity: 0, amount: 400 }, "só valor: kg 0");
-	assert.deepEqual(proposalCap({ ...base, quantity: 300, amount: NaN }), { quantity: 300, amount: 0 });
-	assert.deepEqual(proposalCap({ ...base, balanceQuantity: undefined, balanceAmount: undefined, quantity: 300, amount: 400 }),
-		{ quantity: 300, amount: 400 }, "sem saldo informado, vale o documento");
+function plan(extra: Partial<ProposalPlanInput> = {}): ReturnType<typeof proposalPlan> {
+	return proposalPlan({
+		mode: "create", proposing: true, type: "FiscalReturn", valueOnly: false, quantity: 2100, amount: undefined, unitPrice: 2, kgFactor: 1,
+		balanceQuantity: 2100, balanceAmount: 7990, remainingQuantity: 0, remainingAmount: 0, ...extra,
+	});
+}
+
+QUnit.test("documentTotals: o que o documento vale (undefined = desconhecido)", function (assert) {
+	assert.deepEqual(documentTotals({ type: "FiscalReturn", valueOnly: false, quantity: 35, unitPrice: 2, kgFactor: 60 }), { quantity: 2100, amount: 70 });
+	assert.deepEqual(documentTotals({ type: "FiscalReturn", valueOnly: false, quantity: 35, unitPrice: undefined, kgFactor: undefined }),
+		{ quantity: undefined, amount: undefined });
+	assert.deepEqual(documentTotals({ type: "FiscalReturn", valueOnly: false, quantity: undefined, unitPrice: 2, kgFactor: 1 }),
+		{ quantity: undefined, amount: undefined }, "nada digitado: desconhecido");
+	assert.deepEqual(documentTotals({ type: "Complement", valueOnly: true, quantity: 10, amount: 400, kgFactor: 1 }), { quantity: 0, amount: 400 },
+		"só valor: kg conhecido e zero");
+	assert.deepEqual(documentTotals({ type: "Complement", valueOnly: false, quantity: 10, amount: 400, kgFactor: 1 }), { quantity: 10, amount: 400 });
 });
 
-QUnit.test("proposeAllocations com teto: o repro (saldo 7.990 / 2.100 kg, preço 2,00 → R$ 4.200 e 2.100 kg)", function (assert) {
-	const list = [delivery("a", -2100, -7990)];
-	const rows = proposeAllocations(list, "FiscalReturn", { quantity: 2100, amount: 4200 });
-	assert.strictEqual(rows[0].Quantity, "2.100");
-	assert.strictEqual(rows[0].Amount, "4.200,00");
-	assert.strictEqual(rows[0].BalanceAmount, 7990, "o saldo da entrega continua o real");
-	assert.strictEqual(proposeAllocations(list, "FiscalReturn")[0].Amount, "7.990,00", "sem teto, como antes");
+QUnit.test("proposalPlan (emitir): devolução fiscal = min(saldo da carga, quantidade × preço) — o repro", function (assert) {
+	assert.deepEqual(plan().cap, { quantity: 2100, amount: 4200 }, "saldo R$ 7.990, documento R$ 4.200");
+	assert.deepEqual(plan({ quantity: 1000 }).cap, { quantity: 1000, amount: 2000 }, "quantidade menor recalcula");
+	assert.deepEqual(plan({ unitPrice: 5 }).cap, { quantity: 2100, amount: 7990 }, "documento maior que o saldo: vale o saldo");
+	assert.deepEqual(plan({ quantity: 35, kgFactor: 60, balanceQuantity: 5000 }).cap, { quantity: 2100, amount: 70 }, "35 SC × 60 = 2.100 kg");
 });
 
-QUnit.test("proposeAllocations com teto: várias entregas, na ordem, sem perder nem inventar centavo", function (assert) {
-	const list = [delivery("a", -700.5, -3000.01), delivery("b", -700.25, -3000.01), delivery("c", -699.25, -1990.01)];
-	const rows = proposeAllocations(list, "FiscalReturn", { quantity: 1500, amount: 4200.01 });
-	assert.deepEqual(rows.map(r => r.Amount), ["3.000,01", "1.200,00", ""], "a primeira leva o que cabe, a segunda o resto, a terceira nada");
-	assert.deepEqual(rows.map(r => r.Quantity), ["700,5", "700,25", "99,25"]);
-	const totals = allocationTotals(rows);
-	assert.strictEqual(totals.amount, 4200.01);
-	assert.strictEqual(totals.quantity, 1500);
-	const under = proposeAllocations(list, "FiscalReturn", { quantity: 99999, amount: 99999 });
-	assert.strictEqual(allocationTotals(under).amount, 7990.03, "teto folgado: o saldo de cada entrega");
-	const zero = proposeAllocations(list, "FiscalReturn", { quantity: 0, amount: 0 });
-	assert.deepEqual(zero.map(r => [r.Quantity, r.Amount]), [["", ""], ["", ""], ["", ""]], "teto 0 não propõe nada");
+QUnit.test("proposalPlan (emitir): dimensão desconhecida não limita (nunca teto 0)", function (assert) {
+	assert.deepEqual(plan({ quantity: undefined }).cap, { quantity: 2100, amount: 7990 }, "nada digitado: só o saldo da carga");
+	assert.deepEqual(plan({ unitPrice: undefined }).cap, { quantity: 2100, amount: 7990 }, "preço desconhecido");
+	assert.strictEqual(plan({ kgFactor: undefined, quantity: 35, balanceQuantity: 5000 }).cap.quantity, 5000, "fator desconhecido: saldo");
+	assert.deepEqual(plan({ quantity: undefined, unitPrice: undefined, kgFactor: undefined, balanceQuantity: undefined, balanceAmount: undefined }).cap,
+		{ quantity: undefined, amount: undefined }, "tela avulsa sem nada digitado: sem teto");
 });
 
-QUnit.test("proposeAllocations com teto: complemento só valor (kg 0) e valor abaixo do saldo", function (assert) {
-	const list = [delivery("a", 100, 500), delivery("b", 50, 250)];
-	const rows = proposeAllocations(list, "Complement", { quantity: 0, amount: 600 });
-	assert.deepEqual(rows.map(r => [r.Quantity, r.Amount]), [["", "500,00"], ["", "100,00"]]);
+QUnit.test("proposalPlan (emitir): complemento = min(saldo, valor digitado); só valor tem kg 0", function (assert) {
+	const base = { type: "Complement" as const, unitPrice: undefined as number, balanceQuantity: 500, balanceAmount: 1000 };
+	assert.deepEqual(plan({ ...base, quantity: 300, amount: 400 }).cap, { quantity: 300, amount: 400 }, "valor abaixo do saldo");
+	assert.deepEqual(plan({ ...base, quantity: 900, amount: 5000 }).cap, { quantity: 500, amount: 1000 });
+	assert.deepEqual(plan({ ...base, valueOnly: true, quantity: undefined, amount: 400 }).cap, { quantity: 0, amount: 400 }, "só valor: kg 0 (conhecido)");
+	assert.deepEqual(plan({ ...base, quantity: 300, amount: undefined }).cap, { quantity: 300, amount: 1000 }, "valor não digitado: saldo");
+});
+
+QUnit.test("proposalPlan: ratear depois limita pelo que falta ratear do documento", function (assert) {
+	const allocate = { mode: "allocate" as const, proposing: false, remainingQuantity: 700, remainingAmount: 1500, quantity: undefined as number, unitPrice: undefined as number };
+	const p = plan(allocate);
+	assert.deepEqual(p.cap, { quantity: 700, amount: 1500 });
+	assert.strictEqual(p.recompute, false, "ratear depois nunca refaz sozinho");
+	assert.deepEqual(plan({ ...allocate, valueOnly: true, type: "Complement" }).cap, { quantity: 0, amount: 1500 }, "só valor: kg 0");
+});
+
+QUnit.test("proposalPlan: refaz sozinho só ao emitir e enquanto a proposta é a do sistema", function (assert) {
+	assert.strictEqual(plan().recompute, true);
+	assert.strictEqual(plan({ proposing: false }).recompute, false, "linha editada: não refaz");
+	assert.strictEqual(plan({ mode: "allocate" }).recompute, false);
 });
 
 QUnit.test("validateAdjustment: rateio acima do que falta ratear diz o que o número é", function (assert) {
 	const input = { type: "Complement" as const, quantity: 1, amount: 1, documentQuantity: 10, documentAmount: 100, ceiling: "remaining" as const };
 	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "10,002", "")] }), "O rateio em kg passa do que falta ratear (10).");
-	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "", "100,01")] }), "O rateio em R$ passa do que falta ratear (100,00).");
+	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "", "100,01")] }), "O rateio em R$ passa do que falta ratear (100,00)." );
 	assert.strictEqual(validateAdjustment({ ...input, ceiling: undefined, rows: [row("a", "", "100,01")] }),
 		"O rateio em R$ passa do total do documento (100,00).");
 });

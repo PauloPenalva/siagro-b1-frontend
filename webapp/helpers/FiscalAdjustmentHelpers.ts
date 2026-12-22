@@ -1,4 +1,4 @@
-import { FiscalCoverageDelivery, formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /**
  * Ajustes fiscais de venda (GAC-1226 parte A, §9): "Complemento" (falta de NF) e "Devolução fiscal" (sobra de NF),
@@ -79,54 +79,122 @@ export function suggestAdjustmentType(balanceKg: number, balanceAmount: number):
 	return sign > 0 ? "Complement" : sign < 0 ? "FiscalReturn" : null;
 }
 
-/** Teto da proposta de rateio (o documento a emitir): kg e R$; ausente = sem teto naquela unidade. */
+/** Teto da proposta de rateio: kg e R$; `undefined` = dimensão desconhecida, sem teto (0 só quando se SABE que é zero). */
 export interface ProposalCap {
 	quantity?: number;
 	amount?: number;
 }
 
-/** R$ de uma devolução fiscal: quantidade (na unidade da linha citada) × preço unitário da linha, meio para cima em 2 casas. */
-export function returnDocumentAmount(quantity: number, unitPrice: number): number {
-	if (!(Number(quantity) > 0) || !(Number(unitPrice) > 0)) return 0;
-	return round(Number(quantity) * Number(unitPrice), 2);
+/**
+ * Meio para o par sobre inteiro escalado, como o `decimal.Round(…, ToEven)` do servidor. O toPrecision tira o ruído
+ * binário antes de decidir se é meio (2,5 × 2,01 = 5,0249999… no ponto flutuante).
+ */
+function roundHalfEven(value: number, decimals: number): number {
+	const scaled = Number((Math.abs(value) * 10 ** decimals).toPrecision(15));
+	const floor = Math.floor(scaled);
+	const diff = scaled - floor;
+	const result = Math.abs(diff - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+	return Math.sign(value) * result / 10 ** decimals || 0;
 }
 
-export interface ProposalCapInput {
-	type: AdjustmentType;
-	valueOnly: boolean;
-	/** Quantidade do documento na unidade da linha citada; ausente ou ilegível = 0. */
-	quantity: number;
-	/** A linha citada é em KG: só então a quantidade do documento é kg (outra unidade: quem converte é o servidor). */
-	unitIsKg: boolean;
-	/** Preço unitário da linha citada (devolução fiscal). */
-	unitPrice?: number;
-	/** R$ digitado (complemento). */
-	amount?: number;
-	/** Saldo da carga em módulo; ausente = sem saldo a limitar. */
-	balanceQuantity?: number;
-	balanceAmount?: number;
+/** R$ de uma devolução fiscal: quantidade × preço da linha citada, 2 casas, meio para o par (o teto do servidor). */
+export function returnDocumentAmount(quantity: number, unitPrice: number): number {
+	if (!(Number(quantity) > 0) || !(Number(unitPrice) > 0)) return 0;
+	return roundHalfEven(Number(quantity) * Number(unitPrice), 2);
+}
+
+/** Complemento do produto: o que decide o kg de uma unidade comercial. */
+export interface KgComplement {
+	CommercialUnitOfMeasureCode?: string;
+	CommercialFactor?: number;
 }
 
 /**
- * O que a proposta de rateio pode somar: o menor entre o saldo da carga e o documento. Devolução fiscal vale
- * quantidade × preço da linha citada (sem preço, nada se propõe em R$); complemento vale o valor digitado. O kg do
- * documento só é conhecido quando a linha é em KG: em outra unidade (ou só valor) não se propõe kg.
+ * kg por unidade da linha, como o `KgFactor` do servidor: KG ou vazio = 1; a UM comercial do produto = o fator dela;
+ * qualquer outra coisa (ou complemento ainda não lido) = undefined (desconhecido).
  */
-export function proposalCap(input: ProposalCapInput): ProposalCap {
-	const quantity = Number(input.quantity) > 0 ? Number(input.quantity) : 0;
-	const documentQuantity = input.valueOnly || !input.unitIsKg ? 0 : round(quantity, 3);
-	const documentAmount = input.type === "FiscalReturn"
-		? returnDocumentAmount(quantity, input.unitPrice)
-		: round(Number(input.amount) > 0 ? Number(input.amount) : 0, 2);
+export function kgFactor(lineUnit: string, complement?: KgComplement): number {
+	const unit = (lineUnit ?? "").trim().toUpperCase();
+	if (unit === "" || unit === "KG") return 1;
+	const commercial = (complement?.CommercialUnitOfMeasureCode ?? "").trim().toUpperCase();
+	return complement && Number(complement.CommercialFactor) > 0 && unit === commercial ? Number(complement.CommercialFactor) : undefined;
+}
+
+/** kg do documento = quantidade na unidade da linha × fator, 3 casas; fator desconhecido = desconhecido. */
+export function documentKg(quantity: number, factor: number): number {
+	return Number(factor) > 0 && Number(quantity) >= 0 ? round(Number(quantity) * Number(factor), 3) : undefined;
+}
+
+export interface DocumentTotalsInput {
+	type: AdjustmentType;
+	valueOnly: boolean;
+	/** Quantidade digitada, na unidade da linha citada; ausente/ilegível/≤ 0 = ainda não digitada. */
+	quantity?: number;
+	/** R$ digitado (complemento). */
+	amount?: number;
+	/** Preço unitário da linha citada (devolução fiscal). */
+	unitPrice?: number;
+	kgFactor?: number;
+}
+
+/**
+ * O que o documento a emitir vale em kg e R$; `undefined` = desconhecido (nada digitado, preço ou fator ausentes).
+ * Devolução fiscal: R$ = quantidade × preço. Complemento: R$ = o digitado; só valor = 0 kg (conhecido).
+ */
+export function documentTotals(input: DocumentTotalsInput): ProposalCap {
+	const quantity = Number(input.quantity) > 0 ? Number(input.quantity) : undefined;
+	const kg = input.valueOnly ? 0 : quantity === undefined ? undefined : documentKg(quantity, input.kgFactor);
+	let amount: number;
+	if (input.type === "FiscalReturn") {
+		amount = quantity !== undefined && Number(input.unitPrice) > 0 ? returnDocumentAmount(quantity, input.unitPrice) : undefined;
+	} else {
+		amount = Number(input.amount) > 0 ? round(Number(input.amount), 2) : undefined;
+	}
+	return { quantity: kg, amount };
+}
+
+export interface ProposalPlanInput extends DocumentTotalsInput {
+	mode: "create" | "allocate";
+	/** A proposta ainda é a do sistema (ninguém mexeu nas linhas). */
+	proposing: boolean;
+	/** Saldo da carga em módulo (emitir); ausente = sem saldo a limitar. */
+	balanceQuantity?: number;
+	balanceAmount?: number;
+	/** O que ainda falta ratear do documento (ratear depois). */
+	remainingQuantity?: number;
+	remainingAmount?: number;
+}
+
+function minDefined(a: number, b: number): number {
+	return a === undefined ? b : b === undefined ? a : Math.min(a, b);
+}
+
+/**
+ * Qual teto vale agora e se a proposta se refaz sozinha quando o documento muda. Emitir: o menor entre o saldo da
+ * carga e o documento (dimensão desconhecida não limita). Ratear depois: o que falta ratear (só valor: kg 0). Só se
+ * refaz ao emitir e enquanto a proposta é a do sistema.
+ */
+export function proposalPlan(input: ProposalPlanInput): { cap: ProposalCap; recompute: boolean } {
+	if (input.mode === "allocate") {
+		return {
+			cap: { quantity: input.valueOnly ? 0 : input.remainingQuantity, amount: input.remainingAmount },
+			recompute: false,
+		};
+	}
+	const document = documentTotals(input);
 	return {
-		quantity: typeof input.balanceQuantity === "number" ? Math.min(round(input.balanceQuantity, 3), documentQuantity) : documentQuantity,
-		amount: typeof input.balanceAmount === "number" ? Math.min(round(input.balanceAmount, 2), documentAmount) : documentAmount,
+		cap: {
+			quantity: minDefined(document.quantity, typeof input.balanceQuantity === "number" ? round(input.balanceQuantity, 3) : undefined),
+			amount: minDefined(document.amount, typeof input.balanceAmount === "number" ? round(input.balanceAmount, 2) : undefined),
+		},
+		recompute: input.proposing === true,
 	};
 }
 
 /**
- * Reparte o teto pelos valores, na ordem: cada um leva o que cabe do que sobrou. Teto ausente devolve os valores como
- * estão; o resto é sempre em inteiros escalados, então a soma é exata (nenhum centavo se perde nem se inventa).
+ * Preenche o teto pelos valores na ordem das linhas: cada uma leva o que cabe do que sobrou. Os valores e o teto são
+ * arredondados antes (3 casas no kg, 2 no R$) e o resto sai de subtração arredondada, então a soma fecha com o teto
+ * sem perder nem inventar centavo. Teto ausente (`undefined`) devolve os valores como estão.
  */
 export function capValues(values: number[], cap: number, decimals: number, alreadyUsed = 0): number[] {
 	if (typeof cap !== "number") return values.slice();
@@ -136,26 +204,6 @@ export function capValues(values: number[], cap: number, decimals: number, alrea
 		left = round(left - take, decimals);
 		return take;
 	});
-}
-
-/** Entregas com saldo do sinal do tipo viram linhas do rateio, com o saldo em módulo como valor proposto (até o teto). */
-export function proposeAllocations(deliveries: FiscalCoverageDelivery[], type: AdjustmentType, cap?: ProposalCap): AdjustmentAllocationRow[] {
-	const wanted = type === "Complement" ? 1 : -1;
-	const kept = (deliveries ?? []).filter(d => balanceSign(d.BalanceQuantity, d.BalanceAmount) === wanted);
-	// Só a parte do saldo que tem o sinal do tipo: a outra (se vier com sinal oposto) não se propõe.
-	const quantities = capValues(
-		kept.map(d => typeof d.BalanceQuantity === "number" ? Math.max(0, wanted * d.BalanceQuantity) : 0), cap?.quantity, 3);
-	const amounts = capValues(
-		kept.map(d => typeof d.BalanceAmount === "number" ? Math.max(0, wanted * d.BalanceAmount) : 0), cap?.amount, 2);
-	return kept.map((d, i) => ({
-		DeliveryItemKey: d.DeliveryItemKey,
-		SalesContractKey: d.SalesContractKey,
-		Label: [d.InvoiceNumber && `NF ${d.InvoiceNumber}`, d.ContractCode].filter(Boolean).join(" / ") || d.DeliveryItemKey,
-		BalanceQuantity: typeof d.BalanceQuantity === "number" ? Math.abs(d.BalanceQuantity) : null,
-		BalanceAmount: typeof d.BalanceAmount === "number" ? Math.abs(d.BalanceAmount) : null,
-		Quantity: quantities[i] > 0 ? formatKg(quantities[i]) : "",
-		Amount: amounts[i] > 0 ? formatAmount(amounts[i]) : "",
-	}));
 }
 
 /** Soma do rateio: kg com 3 casas, R$ com 2 (sem o ruído do ponto flutuante). */

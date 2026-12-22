@@ -16,7 +16,7 @@ import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocateValueOnly,
 	allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
-import { AdjustmentType, ProposalCap, adjustmentTypeText, overBalanceWarning, proposalCap } from "siagrob1/helpers/FiscalAdjustmentHelpers";
+import { AdjustmentType, KgComplement, ProposalCap, adjustmentTypeText, documentTotals, kgFactor, overBalanceWarning, proposalPlan } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, normalizeCoverage, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
@@ -82,7 +82,7 @@ export type FiscalAdjustmentAllocateSeed = {
 	valueOnly?: boolean;
 };
 
-type OriginLine = { Key: string; Text: string; UnitOfMeasureCode: string; ItemText: string; UnitPrice: number };
+type OriginLine = { Key: string; ItemCode: string; Text: string; UnitOfMeasureCode: string; ItemText: string; UnitPrice: number };
 
 type SearchState = {
 	SalesContractKey: string;
@@ -114,6 +114,9 @@ type DialogState = AdjustmentFormState & {
 	/** Saldo da carga (kg e R$ em módulo) que a proposta não ultrapassa; null = sem saldo a limitar. */
 	SeedBalanceQuantity: number;
 	SeedBalanceAmount: number;
+	/** Entregas do seed da carga: voltam às linhas quando a NF é escolhida no value help (carga com várias NFs). */
+	SeedDeliveries: FiscalCoverageDelivery[];
+	SeedRestore: boolean;
 	/** Nota ao lado da quantidade (seed em kg com linha em outra unidade). */
 	QuantityNote: string;
 	Lines: OriginLine[];
@@ -197,6 +200,9 @@ export default class FiscalAdjustmentDialog {
 			Proposing: seed.propose === true,
 			SeedBalanceQuantity: seed.propose && typeof seed.quantity === "number" ? seed.quantity : null,
 			SeedBalanceAmount: seed.propose && typeof seed.amount === "number" ? seed.amount : null,
+			SeedDeliveries: seed.propose ? seed.deliveries ?? [] : [],
+			// Carga com várias NFs: as linhas voltam (e a proposta se refaz) quando a NF é escolhida.
+			SeedRestore: seed.propose === true && !!seed.originFilter && !seed.originInvoiceKey,
 		});
 		this.refreshProposal();
 		await this.ensureDialog();
@@ -272,7 +278,10 @@ export default class FiscalAdjustmentDialog {
 		} else {
 			this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(type, ""));
 		}
-		this.refreshProposal();
+		// As linhas foram calculadas para o sinal do tipo anterior: não se propõe de novo, o usuário busca as entregas.
+		this.model().setProperty("/Proposing", false);
+		this.model().setProperty("/SeedRestore", false);
+		this.model().setProperty("/Rows", []);
 		this.refreshFooter();
 	}
 
@@ -312,8 +321,11 @@ export default class FiscalAdjustmentDialog {
 			ctx.getProperty("SapDraftEntry") !== null && ctx.getProperty("SapDraftEntry") !== undefined
 			&& ctx.getProperty("TaxDocumentIssuedByThirdParty") !== true);
 		this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(this.state().Type, tax || number));
-		// As entregas buscadas eram da NF anterior (a busca é por linha da NF citada): recomeça o rateio.
-		this.model().setProperty("/Rows", []);
+		// As entregas buscadas eram da NF anterior (a busca é por linha da NF citada): recomeça o rateio. Carga com
+		// várias NFs: as entregas do seed voltam e a proposta se refaz quando a linha for aplicada.
+		const restore = s.SeedRestore === true;
+		this.model().setProperty("/Rows", restore ? editorRows([], s.SeedDeliveries ?? [], s.Type) : []);
+		this.model().setProperty("/Proposing", restore);
 		await this.loadOriginLines(key);
 	}
 
@@ -393,7 +405,7 @@ export default class FiscalAdjustmentDialog {
 
 	onFillFromBalance(): void {
 		const s = this.state();
-		this.model().setProperty("/Rows", fillFromBalance(s.Rows, !kgEditable(s.Type, s.ValueOnly), this.proposalCapNow()));
+		this.model().setProperty("/Rows", fillFromBalance(s.Rows, !kgEditable(s.Type, s.ValueOnly), this.currentPlan().cap));
 		this.refreshFooter();
 	}
 
@@ -435,30 +447,66 @@ export default class FiscalAdjustmentDialog {
 		this.refreshFooter();
 	}
 
-	/** Teto da proposta agora: o menor entre o saldo da carga e o documento que o formulário descreve. */
-	private proposalCapNow(): ProposalCap {
+	/** Decisão pura (proposalPlan) com o que o formulário descreve agora: teto vigente e se a proposta se refaz. */
+	private currentPlan(): { cap: ProposalCap; recompute: boolean } {
 		const s = this.state();
 		const line = (s.Lines ?? []).find(l => l.Key === s.OriginItemKey);
 		const quantity = parseBrNumber(s.QuantityText);
 		const amount = parseBrNumber(s.AmountText);
-		return proposalCap({
+		return proposalPlan({
+			mode: s.Mode,
+			proposing: s.Proposing === true,
 			type: s.Type,
 			valueOnly: !kgEditable(s.Type, s.ValueOnly),
-			quantity: Number.isFinite(quantity) ? quantity : 0,
-			unitIsKg: (s.UnitOfMeasureCode ?? "").trim().toUpperCase() === "KG",
+			quantity: Number.isFinite(quantity) ? quantity : undefined,
+			amount: Number.isFinite(amount) ? amount : undefined,
 			unitPrice: line?.UnitPrice,
-			amount: Number.isFinite(amount) ? amount : 0,
+			kgFactor: s.KgFactor ?? undefined,
 			balanceQuantity: s.SeedBalanceQuantity ?? undefined,
 			balanceAmount: s.SeedBalanceAmount ?? undefined,
+			remainingQuantity: s.RemainingQuantity,
+			remainingAmount: s.RemainingAmount,
 		});
 	}
 
 	/** Refaz a proposta do seed pelo documento atual (tipo, linha citada, quantidade, valor, unidade). */
 	private refreshProposal(): void {
 		const s = this.state();
-		if (s.Mode !== "create" || s.Proposing !== true) return;
+		const plan = this.currentPlan();
+		if (!plan.recompute) return;
 		const cleared = (s.Rows ?? []).map(r => ({ ...r, Quantity: "", Amount: "" }));
-		this.model().setProperty("/Rows", fillFromBalance(cleared, !kgEditable(s.Type, s.ValueOnly), this.proposalCapNow()));
+		this.model().setProperty("/Rows", fillFromBalance(cleared, !kgEditable(s.Type, s.ValueOnly), plan.cap));
+	}
+
+	/** Complementos de produto já lidos (item → complemento): o fator de kg da UM comercial não muda durante o diálogo. */
+	private readonly _complements = new Map<string, KgComplement>();
+	/** Identifica a linha citada vigente: a leitura do fator de uma linha superada é descartada. */
+	private _lineToken = 0;
+
+	/** kg por unidade da linha: já certo para KG/vazio e para item lido; senão lê o complemento do produto (uma vez). */
+	private applyKgFactor(line: OriginLine): void {
+		const token = ++this._lineToken;
+		const known = kgFactor(line?.UnitOfMeasureCode, this._complements.get(line?.ItemCode));
+		this.model().setProperty("/KgFactor", known ?? null);
+		if (!line || known !== undefined || this._complements.has(line.ItemCode)) return;
+		void this.loadKgFactor(line, token);
+	}
+
+	private async loadKgFactor(line: OriginLine, token: number): Promise<void> {
+		let complement: KgComplement = null;
+		try {
+			const func = (this.host.view.getModel() as ODataModel).bindContext(ServerRoutes.itemsGetComplement);
+			func.setParameter("ItemCode", line.ItemCode);
+			await func.invoke();
+			complement = (func.getBoundContext().getObject() as KgComplement) ?? null;
+		} catch {
+			return; // fator desconhecido: a proposta não limita o kg e o servidor julga
+		}
+		this._complements.set(line.ItemCode, complement ?? {});
+		if (token !== this._lineToken) return;
+		this.model().setProperty("/KgFactor", kgFactor(line.UnitOfMeasureCode, complement) ?? null);
+		this.refreshProposal();
+		this.refreshFooter();
 	}
 
 	private async create(): Promise<void> {
@@ -525,6 +573,7 @@ export default class FiscalAdjustmentDialog {
 				const itemText = `${o.ItemCode} - ${o.ItemName ?? ""}`;
 				return {
 					Key: o.Key,
+					ItemCode: o.ItemCode,
 					UnitOfMeasureCode: o.UnitOfMeasureCode,
 					UnitPrice: Number(o.UnitPrice),
 					ItemText: itemText,
@@ -552,6 +601,7 @@ export default class FiscalAdjustmentDialog {
 		this.model().setProperty("/UnitOfMeasureCode", line?.UnitOfMeasureCode ?? "");
 		this.model().setProperty("/LineText", line?.Text ?? "");
 		this.model().setProperty("/UnitPrice", line && Number.isFinite(line.UnitPrice) ? line.UnitPrice : null);
+		this.applyKgFactor(line);
 		if (s.Mode === "create") {
 			// O seed vem em kg: só fica na quantidade se a linha for KG (veja seededQuantity).
 			const seeded = seededQuantity(s.SeedQuantity, s.SeedQuantityText, line?.UnitOfMeasureCode ?? "", s.QuantityText);
@@ -573,6 +623,8 @@ export default class FiscalAdjustmentDialog {
 		this.model().setProperty("/QuantityNote", "");
 		this.model().setProperty("/UnitOfMeasureCode", "");
 		this.model().setProperty("/UnitPrice", null);
+		this.model().setProperty("/KgFactor", null);
+		this._lineToken++;
 		this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(this.state().Type, ""));
 	}
 
@@ -585,13 +637,17 @@ export default class FiscalAdjustmentDialog {
 			quantity = s.RemainingQuantity;
 			amount = s.RemainingAmount;
 		} else {
-			const valueOnly = !kgEditable(s.Type, s.ValueOnly);
-			const typedQuantity = parseBrNumber(s.QuantityText) ?? 0;
-			const typedAmount = parseBrNumber(s.AmountText) ?? 0;
-			const kg = (s.UnitOfMeasureCode ?? "").trim().toUpperCase() === "KG";
-			// Teto desconhecido (outra unidade, número ilegível) sai do rodapé: quem confere é o servidor.
-			quantity = valueOnly ? 0 : kg && Number.isFinite(typedQuantity) ? typedQuantity : undefined;
-			amount = s.Type === "Complement" && Number.isFinite(typedAmount) ? typedAmount : undefined;
+			const typedQuantity = parseBrNumber(s.QuantityText);
+			const typedAmount = parseBrNumber(s.AmountText);
+			// Mesmo documento da validação antes de Emitir; teto desconhecido (sem preço/fator, número ilegível) sai do rodapé.
+			const totals = documentTotals({
+				type: s.Type, valueOnly: !kgEditable(s.Type, s.ValueOnly),
+				quantity: Number.isFinite(typedQuantity) ? typedQuantity : undefined,
+				amount: Number.isFinite(typedAmount) ? typedAmount : undefined,
+				unitPrice: s.UnitPrice, kgFactor: s.KgFactor ?? undefined,
+			});
+			quantity = totals.quantity;
+			amount = totals.amount;
 		}
 		this.model().setProperty("/Summary", allocationSummary(s.Rows ?? [], quantity, amount));
 		let warning: string = null;
@@ -616,7 +672,7 @@ export default class FiscalAdjustmentDialog {
 			CardCode: "", CardName: "", OriginInvoiceKey: "", OriginText: "", OriginLocked: false, OriginFilter: "",
 			OriginIssuedBySiagro: null, KgEditable: type !== "Complement",
 			SeedQuantity: null, SeedQuantityText: "", QuantityNote: "",
-			Proposing: false, SeedBalanceQuantity: null, SeedBalanceAmount: null, UnitPrice: null,
+			Proposing: false, SeedBalanceQuantity: null, SeedBalanceAmount: null, SeedDeliveries: [], SeedRestore: false, UnitPrice: null, KgFactor: null,
 			OriginItemKey: "", Lines: [], LineCount: 0, LineText: "", UnitOfMeasureCode: "",
 			UsageCode: "", UsageName: "", ValueOnly: type === "Complement", QuantityText: "", AmountText: "",
 			PaymentConditionCode: "", PaymentConditionName: "", TaxPayerComments: "",

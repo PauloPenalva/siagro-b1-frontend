@@ -18,7 +18,7 @@ function delivery(key: string, balanceQuantity: number, balanceAmount: number, e
 
 function state(extra: Partial<AdjustmentFormState> = {}): AdjustmentFormState {
 	return {
-		Type: "Complement", OriginInvoiceKey: "nf-1", OriginItemKey: "it-1", LineCount: 1, UnitOfMeasureCode: "KG",
+		Type: "Complement", OriginInvoiceKey: "nf-1", OriginItemKey: "it-1", LineCount: 1, UnitOfMeasureCode: "KG", KgFactor: 1,
 		UsageCode: "12", ValueOnly: true, QuantityText: "", AmountText: "1.000,00", PaymentConditionCode: "",
 		TaxPayerComments: "", ShipmentLoadKey: "", Rows: [], ...extra,
 	};
@@ -87,7 +87,7 @@ QUnit.test("adjustmentCreateRequest: confere o rateio antes de enviar e nunca de
 	assert.strictEqual(adjustmentCreateRequest(state({ ValueOnly: false, QuantityText: "100", Rows: [editorRow("a", "100,5", "")] })).message,
 		"O rateio em kg passa do total do documento (100).", "linha em kg: a quantidade é o teto em kg");
 	assert.strictEqual(adjustmentCreateRequest(state({
-		ValueOnly: false, QuantityText: "100", UnitOfMeasureCode: "SC", Rows: [editorRow("a", "6.000", "")],
+		ValueOnly: false, QuantityText: "100", UnitOfMeasureCode: "SC", KgFactor: undefined, Rows: [editorRow("a", "6.000", "")],
 	})).message, null, "outra unidade: o kg do documento é do servidor");
 });
 
@@ -235,18 +235,50 @@ QUnit.test("normalizeAdjustmentRow: ValueOnly da lista vence a dedução; ausent
 	assert.strictEqual(allocateValueOnly("Complement", absent.ValueOnly, absent.RemainingQuantity), true, "deduz como antes");
 });
 
-/* ---- D-A: proposta limitada pelo documento ---- */
+/* ---- D-A: proposta limitada pelo documento (o caminho real do diálogo: editorRows + fillFromBalance) ---- */
 
-QUnit.test("fillFromBalance com teto: preenche só até o documento, na ordem das linhas", function (assert) {
-	const rows = [editorRow("a", "", "", { BalanceQuantity: 1000, BalanceAmount: 3000.01 }),
-		editorRow("b", "", "", { BalanceQuantity: 1100, BalanceAmount: 4989.99 })];
-	const filled = fillFromBalance(rows, false, { quantity: 2100, amount: 4200 });
-	assert.deepEqual(filled.map(r => [r.Quantity, r.Amount]), [["1.000", "3.000,01"], ["1.100", "1.199,99"]]);
-	assert.deepEqual(fillFromBalance(rows, true, { quantity: 2100, amount: 4200 }).map(r => r.Quantity), ["", ""], "só valor: sem kg");
-	assert.deepEqual(fillFromBalance(rows, false).map(r => r.Amount), ["3.000,01", "4.989,99"], "sem teto, como antes");
-	const mixed = [editorRow("a", "500", "1.000,00"), ...rows];
+function proposed(deliveries: FiscalCoverageDelivery[], type: "Complement" | "FiscalReturn", valueOnly: boolean, cap?: { quantity?: number; amount?: number }) {
+	return fillFromBalance(editorRows([], deliveries, type), valueOnly, cap);
+}
+
+QUnit.test("fillFromBalance com teto: o repro (saldo 7.990 / 2.100 kg, preço 2,00 → 2.100 kg e R$ 4.200)", function (assert) {
+	const rows = proposed([delivery("a", -2100, -7990)], "FiscalReturn", false, { quantity: 2100, amount: 4200 });
+	assert.strictEqual(rows[0].Quantity, "2.100");
+	assert.strictEqual(rows[0].Amount, "4.200,00");
+	assert.strictEqual(rows[0].BalanceAmount, 7990, "o saldo da entrega continua o real");
+	assert.strictEqual(proposed([delivery("a", -2100, -7990)], "FiscalReturn", false)[0].Amount, "7.990,00", "sem teto, o saldo");
+	assert.strictEqual(proposed([delivery("a", -2100, -7990)], "FiscalReturn", false, { quantity: undefined, amount: undefined })[0].Amount, "7.990,00",
+		"dimensão desconhecida não limita");
+});
+
+QUnit.test("fillFromBalance com teto: várias entregas, na ordem, sem perder nem inventar centavo", function (assert) {
+	const list = [delivery("a", -700.5, -3000.01), delivery("b", -700.25, -3000.01), delivery("c", -699.25, -1990.01)];
+	const rows = proposed(list, "FiscalReturn", false, { quantity: 1500, amount: 4200.01 });
+	assert.deepEqual(rows.map(r => r.Amount), ["3.000,01", "1.200,00", ""]);
+	assert.deepEqual(rows.map(r => r.Quantity), ["700,5", "700,25", "99,25"]);
+	const sum = (xs: string[]) => xs.reduce((t, x) => t + (Number(x.replace(/\./g, "").replace(",", ".")) || 0), 0);
+	assert.strictEqual(Math.round(sum(rows.map(r => r.Amount)) * 100), 420001);
+	assert.strictEqual(Math.round(sum(rows.map(r => r.Quantity)) * 1000), 1500000);
+	assert.deepEqual(proposed(list, "FiscalReturn", false, { quantity: 0, amount: 0 }).map(r => [r.Quantity, r.Amount]),
+		[["", ""], ["", ""], ["", ""]], "teto 0 conhecido não propõe nada");
+});
+
+QUnit.test("fillFromBalance com teto: complemento abaixo do saldo e só valor (kg 0)", function (assert) {
+	const list = [delivery("a", 100, 500), delivery("b", 50, 250)];
+	assert.deepEqual(proposed(list, "Complement", true, { quantity: 0, amount: 600 }).map(r => [r.Quantity, r.Amount]),
+		[["", "500,00"], ["", "100,00"]]);
+	assert.deepEqual(proposed(list, "Complement", false, { quantity: 120, amount: 400 }).map(r => [r.Quantity, r.Amount]),
+		[["100", "400,00"], ["20", ""]]);
+});
+
+QUnit.test("fillFromBalance com teto: ratear depois (o que falta ratear) e linhas já digitadas contam", function (assert) {
+	const list = [delivery("a", 100, 500), delivery("b", 50, 250)];
+	assert.deepEqual(proposed(list, "Complement", false, { quantity: 120, amount: 700 }).map(r => [r.Quantity, r.Amount]),
+		[["100", "500,00"], ["20", "200,00"]]);
+	const mixed = [editorRow("a", "500", "1.000,00"),
+		editorRow("b", "", "", { BalanceQuantity: 1000, BalanceAmount: 3000.01 }), editorRow("c", "", "", { BalanceQuantity: 1100, BalanceAmount: 4989.99 })];
 	assert.deepEqual(fillFromBalance(mixed, false, { quantity: 2100, amount: 4200 }).map(r => [r.Quantity, r.Amount]),
-		[["500", "1.000,00"], ["1.000", "3.000,01"], ["600", "199,99"]], "o já digitado também conta no teto");
+		[["500", "1.000,00"], ["1.000", "3.000,01"], ["600", "199,99"]]);
 });
 
 QUnit.test("adjustmentCreateRequest: devolução fiscal confere o rateio em R$ contra quantidade × preço antes de enviar", function (assert) {
@@ -256,4 +288,13 @@ QUnit.test("adjustmentCreateRequest: devolução fiscal confere o rateio em R$ c
 	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "4.200,00")] }).message, null);
 	assert.strictEqual(adjustmentCreateRequest({ ...base, UnitPrice: undefined, Rows: [editorRow("a", "2.100", "7.990,00")] }).message, null,
 		"preço desconhecido: quem confere é o servidor");
+});
+
+QUnit.test("adjustmentCreateRequest: kg do documento = quantidade × fator da linha (SC), também antes de Emitir", function (assert) {
+	const base = state({ Type: "FiscalReturn", ValueOnly: false, QuantityText: "35", UnitOfMeasureCode: "SC", KgFactor: 60, UsageCode: "" });
+	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100,002", "")] }).message,
+		"O rateio em kg passa do total do documento (2.100).");
+	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "")] }).message, null);
+	assert.strictEqual(adjustmentCreateRequest({ ...base, KgFactor: undefined, Rows: [editorRow("a", "99.999", "")] }).message, null,
+		"fator desconhecido: o servidor julga");
 });

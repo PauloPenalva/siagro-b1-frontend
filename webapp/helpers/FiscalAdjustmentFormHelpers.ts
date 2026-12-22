@@ -1,6 +1,6 @@
 import {
 	AdjustmentAllocationRow, AdjustmentType, adjustmentAllocateBody, adjustmentCreateBody, adjustmentTypeText,
-	ProposalCap, allocationTotals, capValues, returnDocumentAmount, validateAdjustment,
+	ProposalCap, allocationTotals, capValues, documentTotals, validateAdjustment,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -43,6 +43,8 @@ export interface AdjustmentFormState {
 	ShipmentLoadKey: string;
 	/** Preço unitário da linha citada: a devolução fiscal vale quantidade × preço (teto do rateio em R$). */
 	UnitPrice?: number;
+	/** kg por unidade da linha citada (KG/vazio = 1; UM comercial = o fator do produto); ausente = desconhecido. */
+	KgFactor?: number;
 	Rows: AdjustmentAllocationRow[];
 }
 
@@ -61,10 +63,6 @@ function code(value: string): number {
 	const raw = text(value);
 	if (!raw) return null;
 	return /^\d+$/.test(raw) ? Number(raw) : NaN;
-}
-
-function isKg(unit: string): boolean {
-	return text(unit).toUpperCase() === "KG";
 }
 
 /**
@@ -102,13 +100,17 @@ export function adjustmentCreateRequest(state: AdjustmentFormState): AdjustmentR
 	}
 
 	const rows = state.Rows ?? [];
+	// O que o documento vale (kg pelo fator da linha, R$ da devolução = quantidade × preço); desconhecido, o servidor julga.
+	const totals = documentTotals({
+		type: state.Type, valueOnly, quantity, amount, unitPrice: state.UnitPrice, kgFactor: state.KgFactor,
+	});
 	const message = validateAdjustment({
 		type: state.Type,
 		quantity,
 		amount,
 		valueOnly,
-		documentQuantity: valueOnly ? 0 : isKg(state.UnitOfMeasureCode) ? quantity : undefined,
-		documentAmount: complement ? amount : state.UnitPrice > 0 ? returnDocumentAmount(quantity, state.UnitPrice) : undefined,
+		documentQuantity: totals.quantity,
+		documentAmount: complement ? amount : totals.amount,
 		rows,
 	});
 	if (message) return refuse(message);
