@@ -1,4 +1,5 @@
 
+import { fiscalOnlyReturnMessage } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import formatter from "siagrob1/model/formatter";
 import MessageBox from "sap/m/MessageBox";
@@ -584,6 +585,14 @@ export default class Main extends BaseController {
     // O complemento de ICMS não tem mercadoria: não há o que retornar (o servidor também recusa).
     if (ctx.getProperty("SalesInvoice/InvoiceType") === "IcmsComplement") {
       MessageBox.warning("O complemento de ICMS não pode ser retornado.");
+      return;
+    }
+
+    // Complemento e devolução fiscal (GAC-1226) são só fiscais e podem estar penduradas numa carga: sem mercadoria a
+    // retornar, e a mensagem da recusa da carga abaixo não se aplica a elas.
+    const fiscalOnlyMessage = fiscalOnlyReturnMessage(ctx.getProperty("SalesInvoice/InvoiceType") as string);
+    if (fiscalOnlyMessage) {
+      MessageBox.warning(fiscalOnlyMessage);
       return;
     }
 

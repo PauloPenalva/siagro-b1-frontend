@@ -1,7 +1,8 @@
 import {
 	suggestAdjustmentType, proposeAllocations, allocationTotals, validateAdjustment, allocationPayload,
 	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow, adjustmentCreateBody, adjustmentAllocateBody,
-	adjustmentListPayload, localDateText,
+	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
+	LoadInvoiceRow, fiscalOnlyReturnMessage,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -147,4 +148,68 @@ QUnit.test("localDateText: vazio para texto em branco e Date inválida; nunca Na
 	assert.strictEqual(localDateText(new Date("lixo")), "");
 	assert.strictEqual(localDateText(" 2026-12-22T00:00:00"), "2026-12-22");
 	assert.deepEqual(adjustmentListPayload({ dateFrom: new Date("lixo"), dateTo: "  " }), {}, "data inválida não vai no corpo");
+});
+
+function loadInvoice(extra: Partial<LoadInvoiceRow> = {}): LoadInvoiceRow {
+	return {
+		Key: "nf1", InvoiceNumber: "10", TaxDocumentNumber: "100", InvoiceType: "Normal", InvoiceStatus: "Confirmed",
+		SapDocEntry: 55, SapDraftEntry: 54, CardCode: "C1", CardName: "Cliente 1", ...extra,
+	};
+}
+
+QUnit.module("FiscalAdjustmentHelpers - carga (T14)");
+
+QUnit.test("isFiscalOnlyInvoice: só Complement e FiscalReturn; o resto é documento físico", function (assert) {
+	assert.strictEqual(isFiscalOnlyInvoice("Complement"), true);
+	assert.strictEqual(isFiscalOnlyInvoice("FiscalReturn"), true);
+	for (const type of ["Normal", "Return", "IcmsComplement", "", undefined, null]) {
+		assert.strictEqual(isFiscalOnlyInvoice(type), false, String(type));
+	}
+	assert.strictEqual(formatter.isPhysicalInvoice("Normal"), true, "formatter p/ views");
+	assert.strictEqual(formatter.isPhysicalInvoice("Complement"), false);
+});
+
+QUnit.test("citableLoadInvoices: confirmada, Normal, com nota no SAP; devolução fiscal só a emitida pelo Siagro", function (assert) {
+	const rows = [
+		loadInvoice({ Key: "ok" }),
+		loadInvoice({ Key: "so-vinculada", SapDraftEntry: null }),
+		loadInvoice({ Key: "cancelada", InvoiceStatus: "Cancelled" }),
+		loadInvoice({ Key: "pendente", InvoiceStatus: "Pending" }),
+		loadInvoice({ Key: "sem-sap", SapDocEntry: null, SapDraftEntry: null }),
+		loadInvoice({ Key: "complemento", InvoiceType: "Complement" }),
+		loadInvoice({ Key: "devolucao-fiscal", InvoiceType: "FiscalReturn" }),
+		loadInvoice({ Key: "devolucao", InvoiceType: "Return" }),
+	];
+	assert.deepEqual(citableLoadInvoices(rows, "Complement").map(r => r.Key), ["ok", "so-vinculada"]);
+	assert.deepEqual(citableLoadInvoices(rows, "FiscalReturn").map(r => r.Key), ["ok"]);
+	assert.deepEqual(citableLoadInvoices(null, "Complement"), []);
+});
+
+QUnit.test("hasLiveSapInvoice: documento fiscal pendurado na carga não conta como NF da carga", function (assert) {
+	assert.strictEqual(hasLiveSapInvoice([loadInvoice({ InvoiceType: "Complement" }), loadInvoice({ InvoiceType: "FiscalReturn" })]), false);
+	assert.strictEqual(hasLiveSapInvoice([loadInvoice({ InvoiceType: "Complement" }), loadInvoice()]), true);
+	assert.strictEqual(hasLiveSapInvoice([loadInvoice({ InvoiceStatus: "Cancelled" })]), false);
+	assert.strictEqual(hasLiveSapInvoice([]), false);
+});
+
+QUnit.test("canAdjustLoad: chave, carga Normal, quadro lido, saldo e NF citável", function (assert) {
+	const ok = { loadType: "Normal", enabled: true, loaded: true, balanceKg: 100, balanceAmount: 200, invoices: [loadInvoice()] };
+	assert.strictEqual(canAdjustLoad(ok), true, "falta");
+	assert.strictEqual(canAdjustLoad({ ...ok, balanceKg: -100, balanceAmount: -200 }), true, "sobra");
+	assert.strictEqual(canAdjustLoad({ ...ok, enabled: false }), false, "chave desligada");
+	assert.strictEqual(canAdjustLoad({ ...ok, loaded: false }), false, "quadro não lido");
+	assert.strictEqual(canAdjustLoad({ ...ok, loadType: "Removal" }), false);
+	assert.strictEqual(canAdjustLoad({ ...ok, balanceKg: 0, balanceAmount: 0 }), false, "saldo zero");
+	assert.strictEqual(canAdjustLoad({ ...ok, balanceKg: null, balanceAmount: null }), false, "saldo desconhecido");
+	assert.strictEqual(canAdjustLoad({ ...ok, invoices: [] }), false, "sem NF");
+	assert.strictEqual(canAdjustLoad({ ...ok, invoices: [loadInvoice({ InvoiceType: "Complement" })] }), false,
+		"só ajuste na carga não é NF da carga");
+	assert.strictEqual(canAdjustLoad({ ...ok, balanceKg: -100, balanceAmount: -200, invoices: [loadInvoice({ SapDraftEntry: null })] }),
+		true, "visível; a escolha da NF explica quando a devolução fiscal não tem NF citável");
+});
+
+QUnit.test("fiscalOnlyReturnMessage: complemento e devolução fiscal não se retornam", function (assert) {
+	assert.strictEqual(fiscalOnlyReturnMessage("Complement"), "O complemento fiscal não pode ser retornado.");
+	assert.strictEqual(fiscalOnlyReturnMessage("FiscalReturn"), "A devolução fiscal não pode ser retornada.");
+	assert.strictEqual(fiscalOnlyReturnMessage("Normal"), "");
 });

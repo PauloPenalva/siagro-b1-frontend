@@ -38,6 +38,12 @@ import {
   requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
+import Event from "sap/ui/base/Event";
+import { FiscalCoverageSummary } from "siagrob1/helpers/FiscalCoverageHelpers";
+import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
+import {
+  canAdjustLoad, citableLoadInvoices, LoadInvoiceRow, suggestAdjustmentType,
+} from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import {
   filterPlannedPurchaseReleases, findRowIndex, parsePlannedQuantity, PlannedContractType, PlannedPurchaseRelease,
   PlannedSalesRelease, plannedReleaseKey,
@@ -181,6 +187,19 @@ export default class Detail extends BaseController {
     return loadType === "Normal" && acceptsShipments(status ?? "", Number(invoiceExcessQuantity ?? 0));
   }
 
+  /**
+   * "Ajuste fiscal" (GAC-1226 parte A): visível com a chave ligada, o quadro lido, saldo diferente de zero e NF viva com
+   * nota no SAP. `invoices` vem de `adjust>/Invoices` (grade de documentos de saída): Complemento e Devolução fiscal
+   * pendurados na carga não contam como NF da carga.
+   */
+  canAdjust(loadType?: string, enabled?: boolean, loaded?: boolean, balanceKg?: number, balanceAmount?: number,
+    invoices?: LoadInvoiceRow[]): boolean {
+    return canAdjustLoad({
+      loadType: loadType ?? "", enabled: enabled === true, loaded: loaded === true,
+      balanceKg: balanceKg ?? null, balanceAmount: balanceAmount ?? null, invoices: invoices ?? [],
+    });
+  }
+
   private _loadKey: string;
 
   private _refusalDialog: Dialog;
@@ -209,6 +228,12 @@ export default class Detail extends BaseController {
   /** Cobertura fiscal (GAC-1226 §9): modelo `coverage`, nasce desligado; as opções chegam no route matched. */
   private _coverage: FiscalCoverageSection<LoadCoverageView>;
 
+  /** Emissão do ajuste fiscal pela carga (o mesmo diálogo da tela avulsa). */
+  private _adjustment: FiscalAdjustmentDialog;
+
+  /** Trava de reentrância do "Ajuste fiscal": setada antes do primeiro await. */
+  private _adjustInFlight = false;
+
 
   onInit(): void {
     this.getView().setModel(new JSONModel({}), "ship");
@@ -217,6 +242,8 @@ export default class Detail extends BaseController {
     // Cobertura fiscal (GAC-1226): nasce desligada; as opções chegam no route matched.
     this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.fiscalCoverageForLoad, loadCoverageView,
       "Não foi possível ler a cobertura fiscal da carga");
+    // Documentos de saída da carga lidos pela grade, para a visibilidade do "Ajuste fiscal".
+    this.getView().setModel(new JSONModel({ Invoices: [] }), "adjust");
     this.initSapLinkFlags();
 
     // O value help do armazém grava com setValue, que não dispara `change` no Input: a lista de
@@ -246,6 +273,14 @@ export default class Detail extends BaseController {
     // Vínculo de NFs do SAP (GAC-1226): um documento de saída por NF. Com um só, SÓ navega até ele (sem
     // refreshAll): as recargas assíncronas da carga rejeitariam ao sair da view e mostrariam caixas de erro
     // falsas; ao voltar, o route matched recarrega a carga. Com vários, fica na carga e a atualiza.
+    // Ajuste fiscal pela carga (GAC-1226): criado o documento, vai ao detalhe dele, onde se transmite a NF-e (o ajuste
+    // é só fiscal: nada da carga muda, e ao voltar o route matched recarrega a carga e o quadro).
+    this._adjustment = new FiscalAdjustmentDialog({
+      controller: this,
+      view: this.getView(),
+      onCreated: (key) => this.navTo("salesInvoicesDetail", { id: key }),
+    });
+
     this._sapLink = new SapInvoiceLinkDialog({
       view: this.getView(),
       registerTableLayouts: (root) => this.registerTableLayouts(root),
@@ -295,6 +330,8 @@ export default class Detail extends BaseController {
     if (id == null) return;
 
     this._loadKey = id;
+    // Os documentos da carga anterior não habilitam o botão "Ajuste fiscal" desta.
+    (this.getView().getModel("adjust") as JSONModel).setProperty("/Invoices", []);
     // A view sobrevive à troca de carga: o quadro da carga anterior não pode aparecer até a resposta chegar.
     const knownCoverage = this._coverage.reset(id);
     // Síncrono, antes do round trip: a view sobrevive à troca de carga e a tabela não pode mostrar (nem
@@ -1728,6 +1765,81 @@ export default class Detail extends BaseController {
       const row = ctx.getObject() as { InvoiceType?: string; InvoiceStatus?: string; IsAdvanceBilling?: boolean };
       return row?.IsAdvanceBilling === true && row.InvoiceType === "Normal" && row.InvoiceStatus !== "Cancelled";
     });
+  }
+
+  /** A grade de documentos de saída mudou: guarda o que o botão "Ajuste fiscal" lê (só as linhas já carregadas). */
+  onLoadInvoicesChange(ev: Event): void {
+    const binding = ev.getSource<ODataListBinding>();
+    const rows = binding.getAllCurrentContexts().map(ctx => ctx.getObject() as LoadInvoiceRow).filter(Boolean);
+    (this.getView().getModel("adjust") as JSONModel).setProperty("/Invoices", rows);
+  }
+
+  /** Documentos de saída da carga inteiros (não a janela da grade), só com o que a escolha da NF citada precisa. */
+  private async requestLoadInvoices(loadKey: string): Promise<LoadInvoiceRow[]> {
+    const binding = (this.getModel() as ODataModel).bindList(
+      `/ShipmentLoads(${loadKey})/Invoices`, undefined, undefined, undefined,
+      { $select: "Key,InvoiceNumber,TaxDocumentNumber,InvoiceType,InvoiceStatus,SapDocEntry,SapDraftEntry,CardCode,CardName" });
+    const contexts = await binding.requestContexts(0, Infinity);
+    return contexts.map(ctx => ctx.getObject() as LoadInvoiceRow);
+  }
+
+  /**
+   * "Ajuste fiscal" (GAC-1226 parte A, §9): falta de NF → complemento, sobra → devolução fiscal (tipo do saldo da carga).
+   * Quantidade e valor = |saldo|, rateio proposto entre as entregas da carga com saldo. Com uma só NF citável ela já vai
+   * escolhida; com várias, o diálogo oferece só as da carga. A carga vai no pedido: emitir por aqui não exige a permissão
+   * de ajustes, e o servidor confere que a NF é desta carga.
+   */
+  async onFiscalAdjustment(): Promise<void> {
+    if (this._adjustInFlight) return;
+    this._adjustInFlight = true;
+    const loadKey = this._loadKey;
+
+    try {
+      const summary = (this.getView().getModel("coverage") as JSONModel).getProperty("/Summary") as FiscalCoverageSummary;
+      const type = suggestAdjustmentType(summary?.BalanceQuantity, summary?.BalanceAmount);
+      if (!type) {
+        MessageBox.warning("A carga não tem saldo fiscal a ajustar.");
+        return;
+      }
+
+      this.setBusy(true);
+      const invoices = await this.requestLoadInvoices(loadKey);
+      if (this._loadKey !== loadKey) return;
+
+      const candidates = citableLoadInvoices(invoices, type);
+      if (candidates.length === 0) {
+        MessageBox.warning(type === "FiscalReturn"
+          ? "Nenhuma NF desta carga foi emitida pelo Siagro no SAP: a devolução fiscal só cita NF emitida pelo Siagro."
+          : "Nenhuma NF viva desta carga tem nota no SAP.");
+        return;
+      }
+
+      const only = candidates.length === 1 ? candidates[0] : null;
+      // Clientes diferentes entre as NFs: o diálogo pede o cliente antes da NF.
+      const sameCustomer = new Set(candidates.map(c => c.CardCode)).size === 1 ? candidates[0] : null;
+
+      await this._adjustment.open({
+        type,
+        cardCode: sameCustomer?.CardCode,
+        cardName: sameCustomer?.CardName,
+        originInvoiceKey: only?.Key,
+        originText: only ? (only.TaxDocumentNumber ? `NF ${only.TaxDocumentNumber} (documento ${only.InvoiceNumber})` : only.InvoiceNumber) : "",
+        lockOrigin: only !== null,
+        // Várias NFs: o value help da NF oferece só as desta carga (a devolução fiscal, só as emitidas pelo Siagro).
+        originFilter: only ? undefined
+          : `ShipmentLoadKey eq ${loadKey} and InvoiceStatus eq 'Confirmed'${type === "FiscalReturn" ? " and SapDraftEntry ne null" : ""}`,
+        shipmentLoadKey: loadKey,
+        quantity: Math.abs(summary.BalanceQuantity ?? 0),
+        amount: Math.abs(summary.BalanceAmount ?? 0),
+        deliveries: summary.Deliveries,
+        propose: true,
+      });
+    } catch (e) {
+      MessageBox.error((e as Error).message || "Erro ao abrir o ajuste fiscal.");
+    } finally {
+      this.setBusy(false);
+      this._adjustInFlight = false;
+    }
   }
 
   /** A NF do vínculo abre o documento de saída (§9). */

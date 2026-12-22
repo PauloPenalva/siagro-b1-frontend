@@ -25,6 +25,7 @@ import {
   FreightCalculationMethod,
   freightUnitDescription,
 } from "siagrob1/helpers/FreightHelpers";
+import { isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { discountDescription, pricePerBagDescription } from "siagrob1/helpers/StorageExpenseHelpers";
 
 // O objeto tem nome para que um formatter possa chamar outro (ver
@@ -1261,6 +1262,9 @@ const formatter = {
     const text = Math.abs(diff).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     return diff < -0.0005 ? `-${text}` : text;
   },
+
+  /** Documento físico da carga (entrega ou devolução): falso só para Complemento e Devolução fiscal (GAC-1226). */
+  isPhysicalInvoice: (value: string) => !isFiscalOnlyInvoice(value),
 
   formatSalesInvoiceType: (value: string) => {
     const m = new Map<string, string>();

@@ -259,3 +259,71 @@ export function overBalanceWarning(rows: AdjustmentAllocationRow[]): string {
 		? `O saldo da entrega ${over[0].Label} vai inverter.`
 		: `O saldo das entregas ${over.map(r => r.Label).join(", ")} vai inverter.`;
 }
+
+/* ------------------------------------------------------------------ */
+/* Carga (Tarefa 14): ajuste fiscal pendurado na carga e botão         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Documento só fiscal: Complemento e Devolução fiscal. Pendurado na carga (`ShipmentLoadKey`) ao lado dos documentos
+ * físicos, NUNCA é entrega nem devolução física: não conta como NF da carga em botão, total ou conferência. É o único
+ * lugar com a comparação de texto; as views usam `formatter.isPhysicalInvoice`.
+ */
+export function isFiscalOnlyInvoice(type: string): boolean {
+	return type === "Complement" || type === "FiscalReturn";
+}
+
+/** Documento de saída da carga, só com o que o botão "Ajuste fiscal" lê (enums chegam como texto do OData). */
+export interface LoadInvoiceRow {
+	Key: string;
+	InvoiceNumber: string;
+	TaxDocumentNumber: string;
+	InvoiceType: string;
+	InvoiceStatus: string;
+	SapDocEntry: number;
+	SapDraftEntry: number;
+	CardCode: string;
+	CardName: string;
+}
+
+function hasValue(value: unknown): boolean {
+	return value !== null && value !== undefined && value !== "";
+}
+
+/** NF física viva da carga com nota no SAP: Normal, confirmada, com `SapDocEntry`. */
+function isLiveSapInvoice(row: LoadInvoiceRow): boolean {
+	return row?.InvoiceType === "Normal" && row.InvoiceStatus === "Confirmed" && hasValue(row.SapDocEntry);
+}
+
+/** Há NF viva com nota no SAP na carga (os ajustes fiscais da carga ignoram os documentos só fiscais). */
+export function hasLiveSapInvoice(rows: LoadInvoiceRow[]): boolean {
+	return (rows ?? []).some(isLiveSapInvoice);
+}
+
+/**
+ * NFs da carga que o ajuste pode citar: viva com nota no SAP; a devolução fiscal só cita a emitida pelo Siagro (tem
+ * esboço, `SapDraftEntry`), como a devolução da recusa.
+ */
+export function citableLoadInvoices(rows: LoadInvoiceRow[], type: AdjustmentType): LoadInvoiceRow[] {
+	return (rows ?? []).filter(row => isLiveSapInvoice(row) && (type !== "FiscalReturn" || hasValue(row.SapDraftEntry)));
+}
+
+/**
+ * "Ajuste fiscal" visível na carga: chave ligada, carga Normal, quadro de cobertura lido, saldo diferente de zero (o
+ * tipo sai dele) e ao menos uma NF viva com nota no SAP. Se a devolução fiscal não tiver NF citável, o botão ainda
+ * aparece e a escolha explica.
+ */
+export function canAdjustLoad(state: {
+	loadType: string; enabled: boolean; loaded: boolean; balanceKg: number; balanceAmount: number; invoices: LoadInvoiceRow[];
+}): boolean {
+	return state.enabled === true && state.loaded === true && state.loadType === "Normal"
+		&& suggestAdjustmentType(state.balanceKg, state.balanceAmount) !== null
+		&& hasLiveSapInvoice(state.invoices);
+}
+
+/** Recusa de "Retornar" para documento só fiscal (não há mercadoria a retornar); "" para os demais. */
+export function fiscalOnlyReturnMessage(type: string): string {
+	if (type === "Complement") return "O complemento fiscal não pode ser retornado.";
+	if (type === "FiscalReturn") return "A devolução fiscal não pode ser retornada.";
+	return "";
+}

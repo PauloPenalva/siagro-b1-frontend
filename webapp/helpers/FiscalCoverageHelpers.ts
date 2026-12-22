@@ -782,6 +782,8 @@ export type NfeCancellationWarning = {
 	Text: string;
 	/** Já descritos pelo servidor: "devolução 000123 (Confirmada)". */
 	Dependents: string[];
+	/** Rateios de ajuste fiscal (complemento, devolução fiscal) que o cancelamento estorna; valores com sinal. */
+	ReversedAdjustmentLinks: { Document: string; Quantity: number; Amount: number }[];
 };
 
 export function normalizeCancellationWarning(raw: unknown): NfeCancellationWarning {
@@ -797,6 +799,10 @@ export function normalizeCancellationWarning(raw: unknown): NfeCancellationWarni
 		LoadDischarged: pick("LoadDischarged") === true,
 		Text: toText(pick("Text")),
 		Dependents: Array.isArray(dependents) ? dependents.map(toText).filter(d => d !== "") : [],
+		ReversedAdjustmentLinks: toList(pick("ReversedAdjustmentLinks"), raw => {
+			const field = reader(raw);
+			return { Document: toText(field("Document")), Quantity: toNumber(field("Quantity")), Amount: toNumber(field("Amount")) };
+		}),
 	};
 }
 
@@ -823,6 +829,13 @@ export function cancellationWarningLines(w: NfeCancellationWarning): string[] {
 	}
 
 	if (w.Text) lines.push(w.Text);
+
+	// GAC-1226: o cancelamento da entrega estorna os rateios de ajuste fiscal e o documento volta a "a ratear".
+	if ((w.ReversedAdjustmentLinks?.length ?? 0) > 0) {
+		const items = w.ReversedAdjustmentLinks
+			.map(l => `${l.Document} (${formatKg(l.Quantity)} kg, ${formatBrl(l.Amount)})`).join("; ");
+		lines.push(`Estes rateios de ajustes fiscais serão estornados e os documentos voltam a "a ratear": ${items}.`);
+	}
 
 	if (w.Dependents.length > 0) {
 		lines.push(`Cancele antes os documentos dependentes: ${w.Dependents.join(", ")}.`);

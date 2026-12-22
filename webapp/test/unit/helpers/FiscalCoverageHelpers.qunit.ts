@@ -245,6 +245,30 @@ QUnit.test("cancellationWarningLines: sem autorização, só o texto; aviso vazi
 	assert.deepEqual(cancellationWarningLines(null), [], "falha na consulta: sem aviso");
 });
 
+QUnit.test("cancellationWarningLines: ajustes fiscais estornados (valores com sinal) e volta a ratear", function (assert) {
+	const w = warning({});
+	const withLinks = {
+		...w,
+		...normalizeCancellationWarning({
+			text: "Confira.", reversedAdjustmentLinks: [
+				{ document: "complemento 000123", quantity: 1000, amount: 200 },
+				{ document: "devolução fiscal 000124", quantity: -500, amount: -100.5 },
+			],
+		}),
+	};
+	assert.deepEqual(withLinks.ReversedAdjustmentLinks, [
+		{ Document: "complemento 000123", Quantity: 1000, Amount: 200 },
+		{ Document: "devolução fiscal 000124", Quantity: -500, Amount: -100.5 },
+	]);
+	assert.deepEqual(cancellationWarningLines(withLinks), [
+		"Confira.",
+		"Estes rateios de ajustes fiscais serão estornados e os documentos voltam a \"a ratear\": "
+		+ "complemento 000123 (1.000 kg, R$ 200,00); devolução fiscal 000124 (-500 kg, R$ -100,50).",
+	]);
+	assert.deepEqual(normalizeCancellationWarning({}).ReversedAdjustmentLinks, [], "sem lista: vazio");
+	assert.strictEqual(cancellationBlocked(withLinks), false, "só informa, não bloqueia");
+});
+
 QUnit.test("normalizeCancellationWarning: camelCase e envelope de valor", function (assert) {
 	const w = normalizeCancellationWarning({
 		hoursSinceAuthorization: 30, deadlineHours: 24, pastDeadline: true, loadShipped: true, loadDischarged: false,
