@@ -143,7 +143,8 @@ export function adjustmentAllocateRequest(
 	key: string, type: AdjustmentType, remainingQuantity: number, remainingAmount: number, rows: AdjustmentAllocationRow[],
 ): AdjustmentRequest {
 	const message = validateAdjustment({
-		type, quantity: 1, amount: 1, documentQuantity: remainingQuantity, documentAmount: remainingAmount, rows: rows ?? [],
+		type, quantity: 1, amount: 1, documentQuantity: remainingQuantity, documentAmount: remainingAmount,
+		ceiling: "remaining", rows: rows ?? [],
 	});
 	if (message) return refuse(message);
 	try {

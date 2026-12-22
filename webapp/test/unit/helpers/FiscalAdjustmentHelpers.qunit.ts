@@ -305,3 +305,11 @@ QUnit.test("proposeAllocations com teto: complemento só valor (kg 0) e valor ab
 	const rows = proposeAllocations(list, "Complement", { quantity: 0, amount: 600 });
 	assert.deepEqual(rows.map(r => [r.Quantity, r.Amount]), [["", "500,00"], ["", "100,00"]]);
 });
+
+QUnit.test("validateAdjustment: rateio acima do que falta ratear diz o que o número é", function (assert) {
+	const input = { type: "Complement" as const, quantity: 1, amount: 1, documentQuantity: 10, documentAmount: 100, ceiling: "remaining" as const };
+	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "10,002", "")] }), "O rateio em kg passa do que falta ratear (10).");
+	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "", "100,01")] }), "O rateio em R$ passa do que falta ratear (100,00).");
+	assert.strictEqual(validateAdjustment({ ...input, ceiling: undefined, rows: [row("a", "", "100,01")] }),
+		"O rateio em R$ passa do total do documento (100,00).");
+});

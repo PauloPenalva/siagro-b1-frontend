@@ -182,6 +182,8 @@ export interface AdjustmentInput {
 	/** Teto do rateio em kg e em R$ (o documento); ausente = não confere (o servidor decide). */
 	documentQuantity?: number;
 	documentAmount?: number;
+	/** O que o teto é: o total do documento (emitir) ou o que ainda falta ratear (ratear depois). */
+	ceiling?: "document" | "remaining";
 	rows: AdjustmentAllocationRow[];
 }
 
@@ -202,11 +204,12 @@ export function validateAdjustment(input: AdjustmentInput): string {
 	}
 
 	const totals = allocationTotals(rows);
+	const ceilingText = input.ceiling === "remaining" ? "que falta ratear" : "total do documento";
 	if (typeof input.documentQuantity === "number" && totals.quantity > round(input.documentQuantity, 3) + QUANTITY_TOLERANCE + 1e-9) {
-		return `O rateio em kg passa do total do documento (${formatKg(input.documentQuantity)}).`;
+		return `O rateio em kg passa do ${ceilingText} (${formatKg(input.documentQuantity)}).`;
 	}
 	if (typeof input.documentAmount === "number" && round(totals.amount, 2) > round(input.documentAmount, 2) + 1e-9) {
-		return `O rateio em R$ passa do total do documento (${formatAmount(input.documentAmount)}).`;
+		return `O rateio em R$ passa do ${ceilingText} (${formatAmount(input.documentAmount)}).`;
 	}
 	return null;
 }

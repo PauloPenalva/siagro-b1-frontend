@@ -96,7 +96,7 @@ QUnit.test("adjustmentAllocateRequest: teto = o que falta ratear; corpo com chav
 	assert.strictEqual(ok.message, null);
 	assert.deepEqual(ok.body, { Key: "doc-1", DeliveryItemKeys: ["a"], SalesContractKeys: ["c-a"], Quantities: [100], Amounts: [50] });
 	assert.strictEqual(adjustmentAllocateRequest("doc-1", "Complement", 100, 50, [editorRow("a", "100,002", "")]).message,
-		"O rateio em kg passa do total do documento (100).");
+		"O rateio em kg passa do que falta ratear (100).");
 	assert.strictEqual(adjustmentAllocateRequest("doc-1", "FiscalReturn", 0, 50, [editorRow("a", "", "")]).message,
 		"Informe ao menos uma entrega para ratear.");
 	assert.strictEqual(adjustmentAllocateRequest("doc-1", "FiscalReturn", 10, 50, [editorRow("a", "x", "")]).message,
