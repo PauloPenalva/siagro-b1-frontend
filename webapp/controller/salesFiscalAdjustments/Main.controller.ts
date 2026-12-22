@@ -191,6 +191,7 @@ export default class Main extends CommonController {
 			cardName: row.CardName,
 			remainingQuantity: row.RemainingQuantity,
 			remainingAmount: row.RemainingAmount,
+			valueOnly: row.ValueOnly,
 		});
 	}
 

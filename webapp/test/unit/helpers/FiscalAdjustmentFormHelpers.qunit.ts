@@ -222,3 +222,15 @@ QUnit.test("seededQuantity: o kg do seed só fica em linha KG; outra unidade lim
 	assert.deepEqual(seededQuantity(null, "", "SC", "30"), { quantityText: "30", note: "" }, "sem seed nada muda");
 	assert.deepEqual(seededQuantity(12000, "12.000", "", "12.000"), { quantityText: "12.000", note: "" }, "linha ainda desconhecida");
 });
+
+QUnit.test("normalizeAdjustmentRow: ValueOnly da lista vence a dedução; ausente = undefined", function (assert) {
+	const flagged = normalizeAdjustmentRow({ type: "Complement", valueOnly: true, remainingQuantity: 0 });
+	assert.strictEqual(flagged.ValueOnly, true);
+	assert.strictEqual(allocateValueOnly("Complement", flagged.ValueOnly, flagged.RemainingQuantity), true);
+	const notFlagged = normalizeAdjustmentRow({ type: "Complement", ValueOnly: false, remainingQuantity: 0 });
+	assert.strictEqual(notFlagged.ValueOnly, false, "PascalCase também");
+	assert.strictEqual(allocateValueOnly("Complement", notFlagged.ValueOnly, notFlagged.RemainingQuantity), false, "flag vence o palpite");
+	const absent = normalizeAdjustmentRow({ type: "Complement", remainingQuantity: 0 });
+	assert.strictEqual(absent.ValueOnly, undefined, "backend antigo: sem flag");
+	assert.strictEqual(allocateValueOnly("Complement", absent.ValueOnly, absent.RemainingQuantity), true, "deduz como antes");
+});

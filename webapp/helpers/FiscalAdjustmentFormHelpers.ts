@@ -251,6 +251,8 @@ export interface AdjustmentListRow {
 	RemainingAmount: number;
 	/** Ainda há kg (≥ 0,001) ou R$ (≥ 0,005) a ratear. */
 	HasRemaining: boolean;
+	/** Documento só de valor (servidor); undefined quando a resposta não traz (backend antigo: deduz-se). */
+	ValueOnly: boolean;
 }
 
 function toNumber(value: unknown): number {
@@ -287,6 +289,7 @@ export function normalizeAdjustmentRow(raw: unknown): AdjustmentListRow {
 		RemainingQuantity: remainingQuantity,
 		RemainingAmount: remainingAmount,
 		HasRemaining: remainingQuantity >= QUANTITY_TOLERANCE || remainingAmount >= AMOUNT_TOLERANCE,
+		ValueOnly: typeof pick("ValueOnly") === "boolean" ? pick("ValueOnly") as boolean : undefined,
 	};
 }
 
