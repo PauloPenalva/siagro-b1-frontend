@@ -1,6 +1,7 @@
 import {
 	suggestAdjustmentType, proposeAllocations, allocationTotals, validateAdjustment, allocationPayload,
-	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow,
+	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow, adjustmentCreateBody, adjustmentAllocateBody,
+	adjustmentListPayload, localDateText,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -44,7 +45,7 @@ QUnit.test("proposeAllocations: só as entregas com saldo do sinal do tipo, em m
 });
 
 QUnit.test("allocationTotals soma em kg (3 casas) e R$ (centavo) sem ruído de ponto flutuante", function (assert) {
-	const totals = allocationTotals([row("a", "0,1", "0,10"), row("b", "0,2", "0,20"), row("c", "1.000,5", "10,05"), row("d", "", "abc")]);
+	const totals = allocationTotals([row("a", "0,1", "0,10"), row("b", "0,2", "0,20"), row("c", "1.000,5", "10,05"), row("d", "", "")]);
 	assert.strictEqual(totals.quantity, 1000.8);
 	assert.strictEqual(totals.amount, 10.35);
 	assert.deepEqual(allocationTotals([]), { quantity: 0, amount: 0 });
@@ -99,4 +100,43 @@ QUnit.test("rótulos: Complemento e Devolução fiscal", function (assert) {
 	assert.strictEqual(adjustmentTypeText("FiscalReturn"), "Devolução fiscal");
 	assert.strictEqual(formatter.formatSalesInvoiceType("Complement"), "Complemento");
 	assert.strictEqual(formatter.formatSalesInvoiceType("FiscalReturn"), "Devolução fiscal");
+});
+
+QUnit.test("arredondamento meio para cima: 1,005 vira 1,01 (centavo) e 1,0005 vira 1,001 (kg)", function (assert) {
+	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).amount, 1.01);
+	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).quantity, 1.001);
+	assert.strictEqual(allocationTotals([row("a", "0", "2,675")]).amount, 2.68);
+});
+
+QUnit.test("número ilegível nunca é descartado em silêncio: totais e corpo lançam", function (assert) {
+	const bad = [row("a", "4.25", "1")];
+	assert.throws(() => allocationTotals(bad), /Quantidade inválida no rateio \(a\)\./);
+	assert.throws(() => allocationPayload([row("b", "1", "x,y")]), /Valor inválido no rateio \(b\)\./);
+});
+
+QUnit.test("adjustmentCreateBody: só o informado; rateio vazio não manda as coleções", function (assert) {
+	assert.deepEqual(adjustmentCreateBody({ type: "Complement", originInvoiceKey: "nf", amount: 150.5, usageCode: 7, taxPayerComments: "  " }),
+		{ Type: "Complement", OriginInvoiceKey: "nf", UsageCode: 7, Amount: 150.5 });
+	const body = adjustmentCreateBody({ type: "FiscalReturn", originInvoiceKey: "nf", originItemKey: "it", quantity: 10, shipmentLoadKey: "ld",
+		rows: [row("a", "10", "20")] });
+	assert.deepEqual(body, { Type: "FiscalReturn", OriginInvoiceKey: "nf", OriginItemKey: "it", Quantity: 10, ShipmentLoadKey: "ld",
+		DeliveryItemKeys: ["a"], SalesContractKeys: ["c-a"], Quantities: [10], Amounts: [20] });
+});
+
+QUnit.test("adjustmentAllocateBody exige ao menos uma entrega com valor", function (assert) {
+	assert.deepEqual(adjustmentAllocateBody("k", [row("a", "1", "2")]),
+		{ Key: "k", DeliveryItemKeys: ["a"], SalesContractKeys: ["c-a"], Quantities: [1], Amounts: [2] });
+	assert.throws(() => adjustmentAllocateBody("k", [row("a", "", "")]), /ao menos uma entrega/);
+	assert.throws(() => adjustmentAllocateBody("k", []), /ao menos uma entrega/);
+});
+
+QUnit.test("adjustmentListPayload: só o preenchido; datas locais como yyyy-MM-dd sem toISOString", function (assert) {
+	assert.deepEqual(adjustmentListPayload({}), {});
+	// 23h30 local do dia 5: toISOString em fuso negativo viraria dia 6.
+	const late = new Date(2026, 11, 5, 23, 30);
+	assert.deepEqual(adjustmentListPayload({ cardCode: " C1 ", status: "Confirmed", onlyUnallocated: true, dateFrom: late, dateTo: "2026-12-22T00:00:00",
+		customerContractNumber: "", salesContractKey: "g" }),
+		{ CardCode: "C1", SalesContractKey: "g", Status: "Confirmed", OnlyUnallocated: true, DateFrom: "2026-12-05", DateTo: "2026-12-22" });
+	assert.strictEqual(localDateText(new Date(2026, 0, 2, 0, 5)), "2026-01-02");
+	assert.strictEqual(adjustmentListPayload({ onlyUnallocated: false }).OnlyUnallocated, undefined);
 });

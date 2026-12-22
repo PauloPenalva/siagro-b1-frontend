@@ -456,6 +456,8 @@ export abstract class BaseController extends CommonController {
           "Normal": "Normal",
           "Return": "Retorno",
           "IcmsComplement": "Complemento de ICMS",
+          "Complement": "Complemento",
+          "FiscalReturn": "Devolução fiscal",
           "Legacy": "Legado",
         }
       });

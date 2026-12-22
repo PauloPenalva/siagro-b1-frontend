@@ -23,9 +23,11 @@ export interface AdjustmentAllocationRow {
 const QUANTITY_TOLERANCE = 0.001;
 const AMOUNT_TOLERANCE = 0.005;
 
+/** Meio para cima sobre inteiro escalado (1,005 → 1,01); o toPrecision tira o ruído binário de 1,005 × 100. */
 function round(value: number, decimals: number): number {
 	const factor = 10 ** decimals;
-	return Math.round((value + Number.EPSILON * Math.sign(value)) * factor) / factor;
+	const scaled = Math.round(Number((Math.abs(value) * factor).toPrecision(15)));
+	return Math.sign(value) * scaled / factor || 0;
 }
 
 /** Texto digitado → número; vazio ou ilegível → 0 (a validação separa o ilegível). */
@@ -36,6 +38,15 @@ function typed(text: string): number {
 
 function isUnreadable(text: string): boolean {
 	return Number.isNaN(parseBrNumber(text));
+}
+
+/** Primeira linha com kg ou R$ ilegível, em frase pt-BR; "" se todas leem. */
+function unreadableRowMessage(rows: AdjustmentAllocationRow[]): string {
+	for (const r of rows ?? []) {
+		if (isUnreadable(r.Quantity)) return `Quantidade inválida no rateio (${r.Label}).`;
+		if (isUnreadable(r.Amount)) return `Valor inválido no rateio (${r.Label}).`;
+	}
+	return "";
 }
 
 function formatAmount(value: number): string {
@@ -91,6 +102,8 @@ export function proposeAllocations(deliveries: FiscalCoverageDelivery[], type: A
 
 /** Soma do rateio: kg com 3 casas, R$ com 2 (sem o ruído do ponto flutuante). */
 export function allocationTotals(rows: AdjustmentAllocationRow[]): { quantity: number; amount: number } {
+	const unreadable = unreadableRowMessage(rows);
+	if (unreadable) throw new Error(unreadable);
 	let quantity = 0;
 	let amount = 0;
 	for (const r of rows ?? []) {
@@ -124,10 +137,8 @@ export function validateAdjustment(input: AdjustmentInput): string {
 	}
 
 	const rows = input.rows ?? [];
-	for (const r of rows) {
-		if (isUnreadable(r.Quantity)) return `Quantidade inválida no rateio (${r.Label}).`;
-		if (isUnreadable(r.Amount)) return `Valor inválido no rateio (${r.Label}).`;
-	}
+	const unreadable = unreadableRowMessage(rows);
+	if (unreadable) return unreadable;
 	if (input.valueOnly && rows.some(r => typed(r.Quantity) > 0)) {
 		return "Documento só de valor não ratea em kg.";
 	}
@@ -149,6 +160,8 @@ export function validateAdjustment(input: AdjustmentInput): string {
 export function allocationPayload(rows: AdjustmentAllocationRow[]): {
 	DeliveryItemKeys: string[]; SalesContractKeys: string[]; Quantities: number[]; Amounts: number[];
 } {
+	const unreadable = unreadableRowMessage(rows);
+	if (unreadable) throw new Error(unreadable);
 	const payload = { DeliveryItemKeys: [] as string[], SalesContractKeys: [] as string[], Quantities: [] as number[], Amounts: [] as number[] };
 	for (const r of rows ?? []) {
 		const quantity = round(typed(r.Quantity), 3);
@@ -160,6 +173,77 @@ export function allocationPayload(rows: AdjustmentAllocationRow[]): {
 		payload.Amounts.push(amount);
 	}
 	return payload;
+}
+
+export interface AdjustmentCreateInput {
+	type: AdjustmentType;
+	originInvoiceKey: string;
+	originItemKey?: string;
+	usageCode?: number;
+	quantity?: number;
+	amount?: number;
+	paymentConditionCode?: number;
+	taxPayerComments?: string;
+	shipmentLoadKey?: string;
+	rows?: AdjustmentAllocationRow[];
+}
+
+/**
+ * Corpo de FiscalAdjustmentsCreate: só vai o que foi informado (opcional ausente = 0 / sem rateio). O rateio vazio
+ * não manda as quatro coleções ("ratear depois"). Kg e R$ são números (Edm.Double).
+ */
+export function adjustmentCreateBody(input: AdjustmentCreateInput): Record<string, unknown> {
+	const body: Record<string, unknown> = { Type: input.type, OriginInvoiceKey: input.originInvoiceKey };
+	if (input.originItemKey) body.OriginItemKey = input.originItemKey;
+	if (typeof input.usageCode === "number") body.UsageCode = input.usageCode;
+	if (Number(input.quantity) > 0) body.Quantity = Number(input.quantity);
+	if (Number(input.amount) > 0) body.Amount = Number(input.amount);
+	if (typeof input.paymentConditionCode === "number") body.PaymentConditionCode = input.paymentConditionCode;
+	if (input.taxPayerComments?.trim()) body.TaxPayerComments = input.taxPayerComments.trim();
+	if (input.shipmentLoadKey) body.ShipmentLoadKey = input.shipmentLoadKey;
+	const allocation = allocationPayload(input.rows ?? []);
+	if (allocation.DeliveryItemKeys.length > 0) Object.assign(body, allocation);
+	return body;
+}
+
+/** Corpo de FiscalAdjustmentsAllocate: chave e as quatro coleções, ao menos uma linha (o servidor recusa vazio). */
+export function adjustmentAllocateBody(key: string, rows: AdjustmentAllocationRow[]): Record<string, unknown> {
+	const allocation = allocationPayload(rows);
+	if (allocation.DeliveryItemKeys.length === 0) throw new Error("Informe ao menos uma entrega para ratear.");
+	return { Key: key, ...allocation };
+}
+
+export interface AdjustmentListFilter {
+	cardCode?: string;
+	salesContractKey?: string;
+	customerContractNumber?: string;
+	/** Nome de InvoiceStatus: Pending | Confirmed | Cancelled | Returned. */
+	status?: string;
+	onlyUnallocated?: boolean;
+	/** Date (dia local) ou "yyyy-MM-dd". */
+	dateFrom?: Date | string;
+	dateTo?: Date | string;
+}
+
+/** "yyyy-MM-dd" do dia local (nunca toISOString, que é UTC e desloca o dia à noite). */
+export function localDateText(value: Date | string): string {
+	if (typeof value === "string") return value.slice(0, 10);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
+/** Corpo de FiscalAdjustmentsList: tudo opcional; só vai o preenchido; datas como texto "yyyy-MM-dd". */
+export function adjustmentListPayload(filter: AdjustmentListFilter): Record<string, unknown> {
+	const body: Record<string, unknown> = {};
+	const text = (v?: string) => (v ?? "").trim();
+	if (text(filter?.cardCode)) body.CardCode = text(filter.cardCode);
+	if (text(filter?.salesContractKey)) body.SalesContractKey = text(filter.salesContractKey);
+	if (text(filter?.customerContractNumber)) body.CustomerContractNumber = text(filter.customerContractNumber);
+	if (text(filter?.status)) body.Status = text(filter.status);
+	if (filter?.onlyUnallocated === true) body.OnlyUnallocated = true;
+	if (filter?.dateFrom) body.DateFrom = localDateText(filter.dateFrom);
+	if (filter?.dateTo) body.DateTo = localDateText(filter.dateTo);
+	return body;
 }
 
 /** Aviso (não bloqueia) quando o rateio passa do saldo da entrega: o saldo troca de sinal. Saldo desconhecido não avisa. */

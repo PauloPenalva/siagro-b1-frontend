@@ -50,7 +50,7 @@
 					<f:FormContainer title="Cobertura fiscal">
 						<f:formElements>
 							<f:FormElement label="Cobertura fiscal ligada">
-								<Switch state="{sap>/FiscalCoverageEnabled}" enabled="{= ${sap>/SapMode} === true }" />
+								<Switch state="{sap>/FiscalCoverageEnabled}" change=".onCoverageSwitchChange" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
 							<f:FormElement label="Início da cobertura">
 								<DatePicker value="{sap>/FiscalCoverageStartDate}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"

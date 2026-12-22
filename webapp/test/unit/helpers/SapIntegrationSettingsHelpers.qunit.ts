@@ -1,7 +1,7 @@
 import {
 	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
 	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal,
-	checkBranchCancellationDeadline
+	checkBranchCancellationDeadline, applyCoverageSwitch
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -146,4 +146,14 @@ QUnit.test("validateCoverageSettings: ajustes fiscais exigem a cobertura ligada"
 	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalAdjustmentsEnabled: true }),
 		"Os ajustes fiscais exigem a cobertura fiscal ligada.");
 	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", FiscalAdjustmentsEnabled: true }), "");
+});
+
+QUnit.test("applyCoverageSwitch: desligar a cobertura desliga os ajustes; ligar não os religa", function (assert) {
+	const on = { ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", FiscalAdjustmentsEnabled: true };
+	const off = applyCoverageSwitch(on, false);
+	assert.strictEqual(off.FiscalCoverageEnabled, false);
+	assert.strictEqual(off.FiscalAdjustmentsEnabled, false);
+	assert.strictEqual(validateCoverageSettings(off), "", "salvável sem passar pela frase de recusa");
+	assert.strictEqual(applyCoverageSwitch(off, true).FiscalAdjustmentsEnabled, false);
+	assert.strictEqual(applyCoverageSwitch(on, true).FiscalAdjustmentsEnabled, true);
 });

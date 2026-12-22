@@ -85,6 +85,8 @@
               <core:ListItem key="Return" text="Retorno" />
               <!-- Só nasce pelo "Complementar ICMS" da venda autorizada: aparece, mas não se escolhe. -->
               <core:ListItem key="IcmsComplement" text="Complemento de ICMS" enabled="false" />
+              <core:ListItem key="Complement" text="Complemento" enabled="false" />
+              <core:ListItem key="FiscalReturn" text="Devolução fiscal" enabled="false" />
             </Select>
             <!-- Na filial que emite NF-e pelo Siagro (ui>/taxLocked), o documento Normal é NF-e (transmitida depois de
                  confirmado) ou Outro (papel/talão, termina no Confirmar). Fora dela o campo some. -->

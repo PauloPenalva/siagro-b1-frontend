@@ -67,6 +67,14 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
   };
 }
 
+/**
+ * Estado depois de mexer na chave da cobertura: desligá-la desliga o que depende dela (ajustes fiscais), que na tela
+ * fica desabilitado enquanto a cobertura está desligada. Único lugar dessa regra; o save envia o estado como está.
+ */
+export function applyCoverageSwitch(settings: SapIntegrationSettings, coverageEnabled: boolean): SapIntegrationSettings {
+  return { ...settings, FiscalCoverageEnabled: coverageEnabled, FiscalAdjustmentsEnabled: coverageEnabled && settings.FiscalAdjustmentsEnabled };
+}
+
 /** O intervalo vale de 1 a 1440 minutos e é inteiro (mesma regra do servidor). */
 export function isValidSyncInterval(value: unknown): boolean {
   const minutes = Number(value);
