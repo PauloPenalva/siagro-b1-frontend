@@ -2,7 +2,7 @@ import {
 	suggestAdjustmentType, proposeAllocations, allocationTotals, validateAdjustment, allocationPayload,
 	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow, adjustmentCreateBody, adjustmentAllocateBody,
 	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
-	LoadInvoiceRow, fiscalOnlyReturnMessage,
+	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedInvoiceReadUrl,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -212,4 +212,24 @@ QUnit.test("fiscalOnlyReturnMessage: complemento e devolução fiscal não se re
 	assert.strictEqual(fiscalOnlyReturnMessage("Complement"), "O complemento fiscal não pode ser retornado.");
 	assert.strictEqual(fiscalOnlyReturnMessage("FiscalReturn"), "A devolução fiscal não pode ser retornada.");
 	assert.strictEqual(fiscalOnlyReturnMessage("Normal"), "");
+});
+
+QUnit.module("FiscalAdjustmentHelpers - NF citada no detalhe (T15)");
+
+QUnit.test("citedInvoiceFrom: número fiscal quando há; senão o do documento; sem origem, nada", function (assert) {
+	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "5521" } }),
+		{ Key: "k1", Text: "NF 5521" });
+	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "" } }),
+		{ Key: "k1", Text: "NF 000100" }, "sem número fiscal ainda");
+	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1" } }), { Key: "k1", Text: "NF citada" },
+		"origem sem número: o link continua útil");
+	assert.strictEqual(citedInvoiceFrom({ SalesInvoiceOrigin: null }), null);
+	assert.strictEqual(citedInvoiceFrom({}), null);
+	assert.strictEqual(citedInvoiceFrom(null), null);
+	assert.strictEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { InvoiceNumber: "1" } }), null, "sem chave não há para onde ir");
+});
+
+QUnit.test("citedInvoiceReadUrl: uma leitura explícita, com $select/$expand (sem propriedade tardia)", function (assert) {
+	assert.strictEqual(citedInvoiceReadUrl("/odata/SalesInvoices", "abc"),
+		"/odata/SalesInvoices(abc)?$select=Key&$expand=SalesInvoiceOrigin($select=Key,InvoiceNumber,TaxDocumentNumber)");
 });

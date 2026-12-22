@@ -1,3 +1,5 @@
+import { isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
+
 /**
  * Regras de tela da NF-e STANDALONE, puras para poderem ser testadas sem view.
  * As listas são as mesmas que o servidor aceita (`PaymentMeansCodes`, `PaymentStartRule`).
@@ -411,7 +413,11 @@ export function isTransmitNfeVisible(
   doc: { InvoiceType?: string; IsNfeReturn?: boolean; TaxDocumentKind?: string; SapDraftEntry?: number },
   nfeFlow?: boolean, sapMode?: boolean
 ): boolean {
-  return nfeFlow === true && doc?.InvoiceType === "Normal" && doc?.IsNfeReturn !== true
+  // Complemento e devolução fiscal (GAC-1226) são NF-e do Siagro como a venda: a devolução fiscal é `IsNfeReturn`, mas
+  // quem a transmite é este botão (o da devolução do cliente não vale para ela).
+  const transmitsHere = isFiscalOnlyInvoice(doc?.InvoiceType)
+    || (doc?.InvoiceType === "Normal" && doc?.IsNfeReturn !== true);
+  return nfeFlow === true && transmitsHere
     && doc?.TaxDocumentKind === "Nfe" && (sapMode !== true || doc?.SapDraftEntry != null);
 }
 
@@ -442,6 +448,8 @@ export type SalesReturnTaxDocumentState = "NotTracked" | "Pending" | "Processing
 export type SalesReturnTaxDocumentFields = {
   IsNfeReturn?: boolean; InvoiceStatus?: string; NfeStatus?: string; TaxDocumentIssuedByThirdParty?: boolean;
   SapDraftEntry?: number; SapDocEntry?: number; NfeConfirmationError?: string;
+  /** Opcional: a devolução fiscal (GAC-1226) é `IsNfeReturn`, mas a nota dela sai do SAP, não do cliente. */
+  InvoiceType?: string;
 };
 
 /**
@@ -513,7 +521,8 @@ export function salesReturnTaxDocumentStatusState(state: SalesReturnTaxDocumentS
  * depois). Só o complemento de ICMS não confirma à mão: quem o confirma é a autorização da NF-e.
  */
 export function isConfirmButtonVisible(invoiceType: string): boolean {
-  return invoiceType !== "IcmsComplement";
+  // Complemento e devolução fiscal nascem confirmados (a emissão cria e confirma): não há o que confirmar à mão.
+  return invoiceType !== "IcmsComplement" && !isFiscalOnlyInvoice(invoiceType);
 }
 
 /**
@@ -524,7 +533,8 @@ export function isConfirmButtonVisible(invoiceType: string): boolean {
  * cabe. A NF-e rejeitada em SAPB1 já tem a nota de crédito no SAP: quem a retransmite é o add-on, não o Siagro.
  */
 export function canTransmitSalesReturnNfe(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
-  if (!isSalesReturnTaxDocumentPending(doc)) {
+  // A devolução fiscal transmite pelo "Transmitir NF-e" geral (isTransmitNfeVisible): um botão só.
+  if (isFiscalOnlyInvoice(doc?.InvoiceType) || !isSalesReturnTaxDocumentPending(doc)) {
     return false;
   }
   if (sapMode === true) {
@@ -540,7 +550,8 @@ export function canTransmitSalesReturnNfe(doc: SalesReturnTaxDocumentFields, sap
  * cliente lançada e não concluída (nota de crédito sem NF-e) aceita, para informar de novo.
  */
 export function canInformSalesReturnTaxDocument(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
-  if (typeof sapMode !== "boolean" || !isSalesReturnTaxDocumentPending(doc)) {
+  // Devolução fiscal: a nota é a do SAP, nunca a do cliente.
+  if (typeof sapMode !== "boolean" || isFiscalOnlyInvoice(doc?.InvoiceType) || !isSalesReturnTaxDocumentPending(doc)) {
     return false;
   }
   if (sapMode && salesReturnTaxDocumentState(doc) === "Rejected") {
@@ -551,7 +562,7 @@ export function canInformSalesReturnTaxDocument(doc: SalesReturnTaxDocumentField
 
 /** "Remover nota informada": só no STANDALONE (em SAPB1 cancela-se a nota de crédito no SAP). */
 export function canRemoveSalesReturnTaxDocument(doc: SalesReturnTaxDocumentFields, sapMode?: boolean): boolean {
-  return sapMode === false && salesReturnTaxDocumentState(doc) === "Informed";
+  return sapMode === false && !isFiscalOnlyInvoice(doc?.InvoiceType) && salesReturnTaxDocumentState(doc) === "Informed";
 }
 
 /**
@@ -677,8 +688,12 @@ export function salesReturnTaxDocumentLabelState(doc: SalesReturnTaxDocumentFiel
  * estorna (o servidor recusa; a saída é Cancelar). A do "Devolver", sem carga, estorna como sempre.
  */
 export function isSalesInvoiceReverseVisible(
-  doc: { IsNfeReturn?: boolean; ShipmentLoadRefusalKey?: string; ShipmentLoadKey?: string }
+  doc: { IsNfeReturn?: boolean; ShipmentLoadRefusalKey?: string; ShipmentLoadKey?: string; InvoiceType?: string }
 ): boolean {
+  // Complemento e devolução fiscal não desfazem a confirmação (não há efeito físico a voltar): a saída é Cancelar.
+  if (isFiscalOnlyInvoice(doc?.InvoiceType)) {
+    return false;
+  }
   return !(doc?.IsNfeReturn === true && (doc.ShipmentLoadRefusalKey != null || doc.ShipmentLoadKey != null));
 }
 

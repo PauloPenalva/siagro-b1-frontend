@@ -1266,6 +1266,9 @@ const formatter = {
   /** Documento físico da carga (entrega ou devolução): falso só para Complemento e Devolução fiscal (GAC-1226). */
   isPhysicalInvoice: (value: string) => !isFiscalOnlyInvoice(value),
 
+  /** Complemento ou Devolução fiscal (GAC-1226): o inverso de `isPhysicalInvoice`, para o que só esses documentos mostram. */
+  isAdjustmentInvoice: (value: string) => isFiscalOnlyInvoice(value),
+
   formatSalesInvoiceType: (value: string) => {
     const m = new Map<string, string>();
     m.set("Normal", "Normal");

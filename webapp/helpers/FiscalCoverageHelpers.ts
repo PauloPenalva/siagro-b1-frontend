@@ -48,6 +48,8 @@ export type FiscalCoverageLink = {
 	ReversedAt: string;
 	ReversedBy: string;
 	ReversalReason: string;
+	/** O vínculo é de um complemento ou devolução fiscal (estornar exige a permissão de ajustes). */
+	IsAdjustment: boolean;
 };
 
 /** Entrega (linha do documento) num contrato: Real, Fiscal e Saldo dela. */
@@ -129,6 +131,13 @@ export type FiscalCoverageSummary = {
 	Links: FiscalCoverageLink[];
 	Deliveries: FiscalCoverageDelivery[];
 	LineBalances: FiscalCoverageLineBalance[];
+	/** Só no escopo do documento: ele é um complemento ou uma devolução fiscal (só fiscal, não entrega nada). */
+	IsAdjustment: boolean;
+	/** "Complement" | "FiscalReturn" quando IsAdjustment; "" nos demais. */
+	AdjustmentKind: string;
+	/** Parte do Fiscal vinda de ajustes (complemento +, devolução fiscal −). */
+	AdjustmentQuantity: number;
+	AdjustmentAmount: number;
 };
 
 /** Tolerância de quantidade do servidor (kg com 3 casas). */
@@ -191,6 +200,7 @@ function normalizeLink(raw: unknown): FiscalCoverageLink {
 		ReversedAt: toText(pick("ReversedAt")),
 		ReversedBy: toText(pick("ReversedBy")),
 		ReversalReason: toText(pick("ReversalReason")),
+		IsAdjustment: pick("IsAdjustment") === true,
 	};
 }
 
@@ -265,6 +275,10 @@ export function normalizeCoverage(raw: unknown): FiscalCoverageSummary {
 		Links: toList(pick("Links"), normalizeLink),
 		Deliveries: toList(pick("Deliveries"), normalizeDelivery),
 		LineBalances: toList(pick("LineBalances"), normalizeLineBalance),
+		IsAdjustment: pick("IsAdjustment") === true,
+		AdjustmentKind: toText(pick("AdjustmentKind")),
+		AdjustmentQuantity: toNumber(pick("AdjustmentQuantity")),
+		AdjustmentAmount: toNumber(pick("AdjustmentAmount")),
 	};
 }
 
@@ -514,6 +528,13 @@ export type InvoiceCoverageView = {
 	/** Há vínculo pendente: com a nota informada à mão (sem esboço), "Conferir chave" faz sentido. */
 	HasPendingLink: boolean;
 	UnitWarning: string;
+	/** O documento é um complemento ou uma devolução fiscal: a seção mostra o rateio, não a cobertura da NF normal. */
+	IsAdjustment: boolean;
+	AdjustmentKind: string;
+	/** "Complemento" / "Devolução fiscal"; "" fora de ajuste. */
+	AdjustmentText: string;
+	/** Linhas com kg ou R$ ainda a ratear ("Ratear" só faz sentido com alguma). */
+	AllocatableLines: number;
 };
 
 /** Modelo `coverage` de uma seção: opções da sessão, o resumo e as partes da tela, e o estado da leitura. */
@@ -559,11 +580,21 @@ export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverage
 
 /** Documento (§5.4): vínculos vigentes apartados dos estornados e o saldo de cada linha. */
 export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageView {
-	if (!s) return { CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "" };
+	if (!s) {
+		return {
+			CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0,
+		};
+	}
 
 	const numbers = new Map(s.Deliveries.map(d => [d.DeliveryItemKey, d.TaxDocumentNumber || d.InvoiceNumber]));
 	const links = s.Links.map(l => ({ ...l, DeliveryNumber: numbers.get(l.DeliveryItemKey) ?? "" }));
 	const lines = s.LineBalances.map(l => {
+		// Documento de ajuste: o "a ratear" é do servidor (teto do rateio menos os vínculos vigentes, em módulo); a conta
+		// da NF normal (linha − vinculado) não vale, porque o teto em kg vem do fator do produto e a linha pode ser só de
+		// valor. O "Vincular saldo" da NF normal não se aplica: o rateio tem o seu diálogo.
+		if (s.IsAdjustment) return { ...l, CanLink: false };
+
 		const remainingQuantity = round(l.LineQuantity - l.LinkedQuantity, 3);
 		const remainingAmount = round(l.LineAmount - l.LinkedAmount, 2);
 		return {
@@ -580,6 +611,30 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 		Lines: lines,
 		HasPendingLink: links.some(l => l.Status === "Pending"),
 		UnitWarning: s.UnitWarning,
+		IsAdjustment: s.IsAdjustment,
+		AdjustmentKind: s.IsAdjustment ? s.AdjustmentKind : "",
+		AdjustmentText: s.IsAdjustment ? adjustmentKindText(s.AdjustmentKind) : "",
+		AllocatableLines: s.IsAdjustment
+			? lines.filter(l => l.RemainingQuantity > QUANTITY_TOLERANCE || l.RemainingAmount > 0).length
+			: 0,
+	};
+}
+
+/** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo). */
+function adjustmentKindText(kind: string): string {
+	return linkKindText(kind);
+}
+
+/**
+ * Abertura do "Ratear" do documento de ajuste (T13, `openAllocate`): o que ainda há a ratear, somado nas linhas, e se o
+ * documento é só de valor (todas as linhas). Sem resumo, nada a ratear.
+ */
+export function adjustmentAllocateSeed(s: FiscalCoverageSummary): { remainingQuantity: number; remainingAmount: number; valueOnly: boolean } {
+	const lines = s?.LineBalances ?? [];
+	return {
+		remainingQuantity: round(lines.reduce((sum, l) => sum + l.RemainingQuantity, 0), 3),
+		remainingAmount: round(lines.reduce((sum, l) => sum + l.RemainingAmount, 0), 2),
+		valueOnly: lines.length > 0 && lines.every(l => l.ValueOnly),
 	};
 }
 

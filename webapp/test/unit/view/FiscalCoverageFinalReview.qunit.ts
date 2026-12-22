@@ -73,6 +73,7 @@ xmlTest("F-M4 e F-M5: carga com vínculos vigentes, aviso de entregas anteriores
 ["siagrob1/view/salesContracts/Detail.view.xml", "siagrob1/view/salesInvoices/Detail.view.xml"].forEach(path => {
 	xmlTest(`F-M5: título "Cobertura fiscal" (${path})`, path, (assert, xml) => {
 		assert.notOk(xml.includes("Cobertura Fiscal"), "sem F maiúsculo");
-		assert.ok(xml.includes('title="Cobertura fiscal"'));
+		// No documento de saída o título é uma expressão (vira "Rateio do ajuste fiscal" no complemento / devolução fiscal).
+		assert.ok(xml.includes('title="Cobertura fiscal"') || xml.includes(": 'Cobertura fiscal' }"));
 	});
 });

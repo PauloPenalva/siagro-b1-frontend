@@ -21,6 +21,7 @@ import { bindSimpleFormGroupVisible } from "siagrob1/helpers/SimpleFormGroupHelp
 import SimpleForm from "sap/ui/layout/form/SimpleForm";
 import Title from "sap/ui/core/Title";
 import { SalesInvoiceListRow, isLegacyRow, rowTotal } from "siagrob1/helpers/SalesInvoiceListRowHelpers";
+import { isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 
 export abstract class BaseController extends CommonController {
 
@@ -46,7 +47,8 @@ export abstract class BaseController extends CommonController {
     private documentTotalAttached = false;
 
     /**
-     * O grupo Transporte do formulário some inteiro no complemento de ICMS (sem mercadoria nem transporte). O Title do
+     * O grupo Transporte do formulário some inteiro no complemento de ICMS e no complemento / devolução fiscal do GAC-1226
+     * (documentos só fiscais: sem mercadoria nem transporte). O Title do
      * SimpleForm não tem visible, então o visible vai no grupo que ele cria — sem isso a coluna ficava vazia no meio.
      * Chamado no onInit das telas que mostram documento gravado (Detail e Edit); a Add só cria Normal.
      */
@@ -57,7 +59,7 @@ export abstract class BaseController extends CommonController {
         bindSimpleFormGroupVisible(form, title, {
             path: "InvoiceType",
             targetType: "any",
-            formatter: (type: unknown) => type !== "IcmsComplement",
+            formatter: (type: string) => type !== "IcmsComplement" && !isFiscalOnlyInvoice(type),
         });
     }
 

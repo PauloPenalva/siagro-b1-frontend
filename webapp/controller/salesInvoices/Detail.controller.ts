@@ -46,10 +46,12 @@ import NfeEmailHelper from "siagrob1/controller/common/NfeEmailHelper";
 import { showCteFreights, suspendCteFreights } from "siagrob1/helpers/CteFreightsBinding";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
-  CoverageLinkDelivery, CoverageLinkLimits, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
+  CoverageLinkDelivery, CoverageLinkLimits, FiscalCoverageSummary, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
   formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
-  suggestLink, validateLink, linkLimitText, proportionalLinkAmount,
+  suggestLink, validateLink, linkLimitText, proportionalLinkAmount, adjustmentAllocateSeed,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
+import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
+import { AdjustmentType, citedInvoiceFrom, citedInvoiceReadUrl, isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import formatter from "siagrob1/model/formatter";
 import Fragment from "sap/ui/core/Fragment";
 
@@ -69,6 +71,8 @@ export default class Detail extends BaseController {
   private _coverageLimits: CoverageLinkLimits;
   private _coverageReverseKey: string;
   private _coverageInFlight = false;
+  /** Rateio do documento de ajuste (T13): um diálogo por view, reaberto a cada "Ratear". */
+  private _adjustment: FiscalAdjustmentDialog;
 
 	onInit(): void  {	
 		this.nfeEmail = new NfeEmailHelper(this.getView(), 1, ServerRoutes.salesInvoicesSendNfeEmail);
@@ -76,6 +80,12 @@ export default class Detail extends BaseController {
 			"Não foi possível ler a cobertura fiscal do documento");
 		this.getView().setModel(new JSONModel({}), "coverageLink");
 		this.getView().setModel(new JSONModel({}), "coverageReverse");
+		// Rateio gravado: o resumo é relido, como depois de vincular ou estornar (a seção mostra o "a ratear" novo).
+		this._adjustment = new FiscalAdjustmentDialog({
+			controller: this,
+			view: this.getView(),
+			onAllocated: () => void this._coverage.refresh(),
+		});
 		this.bindTransportGroupVisibility();
 		this.getRouter().getRoute("salesInvoicesDetail").attachPatternMatched((ev) => this.detailRouteMatched(ev));
 	}
@@ -96,6 +106,8 @@ export default class Detail extends BaseController {
       // O quadro "Tributos" do documento anterior não pode aparecer enquanto as linhas deste não chegam.
       uiModel.setProperty("/taxTotals", { visible: false, rows: [] });
       uiModel.setProperty("/chargeTotals", summarizeInvoiceCharges([]));
+      // A view sobrevive à troca de documento: a NF citada do anterior não pode ficar à vista.
+      uiModel.setProperty("/citedInvoice", null);
 
 			const sPath = `/SalesInvoices(${id})`;
 			// A grade de itens não mostra tributo; sem o $select explícito o autoExpandSelect não os busca e o
@@ -111,6 +123,7 @@ export default class Detail extends BaseController {
 			void this.refreshNfeReturnFromContext();
 			void this.refreshIcmsComplementFromContext();
 			void this._coverage.open(id);
+			void this.refreshCitedInvoice(id);
 
 			return;
 		}
@@ -177,10 +190,10 @@ export default class Detail extends BaseController {
 
   /** Documento da view como os campos que os formatters da nota da devolução recebem (todos targetType any). */
   private static returnFields(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
-    issuedByThirdParty: boolean): SalesReturnTaxDocumentFields {
+    issuedByThirdParty: boolean, invoiceType?: string): SalesReturnTaxDocumentFields {
     return {
       IsNfeReturn: isNfeReturn, InvoiceStatus: invoiceStatus, NfeStatus: nfeStatus,
-      TaxDocumentIssuedByThirdParty: issuedByThirdParty,
+      TaxDocumentIssuedByThirdParty: issuedByThirdParty, InvoiceType: invoiceType,
     };
   }
 
@@ -193,35 +206,40 @@ export default class Detail extends BaseController {
     return salesReturnTaxDocumentLabel(Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty)) !== "";
   }
 
-  /** "Estornar" visível: regra em `isSalesInvoiceReverseVisible` (teste no navegador N2). */
-  isReverseVisible(isNfeReturn: boolean, shipmentLoadRefusalKey: string, shipmentLoadKey: string): boolean {
+  /**
+   * "Estornar" visível: regra em `isSalesInvoiceReverseVisible` (teste no navegador N2). O tipo entra porque o
+   * complemento e a devolução fiscal (GAC-1226) não desfazem a confirmação.
+   */
+  isReverseVisible(invoiceType: string, isNfeReturn: boolean, shipmentLoadRefusalKey: string, shipmentLoadKey: string): boolean {
     return isSalesInvoiceReverseVisible({
-      IsNfeReturn: isNfeReturn, ShipmentLoadRefusalKey: shipmentLoadRefusalKey, ShipmentLoadKey: shipmentLoadKey,
+      InvoiceType: invoiceType, IsNfeReturn: isNfeReturn, ShipmentLoadRefusalKey: shipmentLoadRefusalKey,
+      ShipmentLoadKey: shipmentLoadKey,
     });
   }
 
   /** "Transmitir NF-e" da devolução confirmada com nota pendente: regra em `canTransmitSalesReturnNfe`. */
-  isSalesReturnTransmitVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
-    sapDraftEntry: number, sapDocEntry: number, sapMode?: boolean): boolean {
+  isSalesReturnTransmitVisible(invoiceType: string, isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean, sapDraftEntry: number, sapDocEntry: number, sapMode?: boolean): boolean {
     return canTransmitSalesReturnNfe({
-      ...Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty),
+      ...Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty, invoiceType),
       SapDraftEntry: sapDraftEntry, SapDocEntry: sapDocEntry,
     }, sapMode);
   }
 
   /** "Informar Nota Fiscal" da devolução: regra em `canInformSalesReturnTaxDocument`. */
-  isSalesReturnInformVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
-    sapMode?: boolean): boolean {
+  isSalesReturnInformVisible(invoiceType: string, isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean, sapMode?: boolean): boolean {
     return canInformSalesReturnTaxDocument(
-      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty), sapMode);
+      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty, invoiceType), sapMode);
   }
 
   /** "Remover nota informada": regra em `canRemoveSalesReturnTaxDocument` (só STANDALONE). */
-  isSalesReturnRemoveVisible(isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string, issuedByThirdParty: boolean,
-    sapMode?: boolean): boolean {
+  isSalesReturnRemoveVisible(invoiceType: string, isNfeReturn: boolean, invoiceStatus: string, nfeStatus: string,
+    issuedByThirdParty: boolean, sapMode?: boolean): boolean {
     return canRemoveSalesReturnTaxDocument(
-      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty), sapMode);
+      Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty, invoiceType), sapMode);
   }
+
 
   /** "Concluir confirmação": regra em `canCompleteNfeConfirmation`. */
   isCompleteNfeConfirmationVisible(invoiceStatus: string, nfeStatus: string, isNfeReturn: boolean,
@@ -1078,6 +1096,58 @@ export default class Detail extends BaseController {
   onCoverageLinkClose(): void {
     this._coverageLine = null;
     this._coverageLinkDialog?.close();
+  }
+
+  /**
+   * NF citada do complemento / devolução fiscal, para o link do cabeçalho. Uma leitura explícita (`$select` + `$expand`):
+   * a navegação no binding do documento e a propriedade tardia dão 404 nesta API, e o resumo da cobertura não traz o
+   * número da NF citada. Só para ajuste (o tipo vem da própria entidade já carregada). Falha ou resposta de outro
+   * documento: sem link, sem mensagem (o documento continua utilizável).
+   */
+  private async refreshCitedInvoice(id: string): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    const currentKey = (): string => this.getView().getBindingContext()?.getProperty("Key") as string;
+    try {
+      const type = await (this.getView().getBindingContext() as Context)?.requestProperty("InvoiceType") as string;
+      if (!isFiscalOnlyInvoice(type) || currentKey() !== id) return;
+
+      const result = await sendJson("GET", citedInvoiceReadUrl(ServerRoutes.salesInvoicesEntitySet, id));
+      if (!result.ok || currentKey() !== id) return;
+
+      uiModel.setProperty("/citedInvoice", citedInvoiceFrom(result.data));
+    } catch {
+      // sem link: a NF citada não é essencial para operar o documento
+    }
+  }
+
+  /** Abre o detalhe da NF citada. */
+  onOpenCitedInvoice(): void {
+    const key = (this.getModel("ui") as JSONModel).getProperty("/citedInvoice/Key") as string;
+    if (key) this.navTo("salesInvoicesDetail", { id: key });
+  }
+
+  /**
+   * "Ratear" do documento de ajuste (T13: `openAllocate`). O que falta ratear e a marca de só valor vêm do resumo já
+   * lido (`LineBalances`), não de conta do cliente. Gravado, o resumo é relido (`onAllocated`, no construtor).
+   */
+  async onCoverageAllocate(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    const coverage = this.getView().getModel("coverage") as JSONModel;
+    const summary = coverage.getProperty("/Summary") as FiscalCoverageSummary;
+    const type = summary?.AdjustmentKind as AdjustmentType;
+    if (!ctx || !summary?.IsAdjustment || !isFiscalOnlyInvoice(type)) return;
+
+    await this.runCoverageAction(async () => {
+      const number = (ctx.getProperty("TaxDocumentNumber") as string) || (ctx.getProperty("InvoiceNumber") as string) || "";
+      await this._adjustment.openAllocate({
+        key: ctx.getProperty("Key") as string,
+        type,
+        documentText: number,
+        cardCode: ctx.getProperty("CardCode") as string,
+        cardName: ctx.getProperty("CardName") as string,
+        ...adjustmentAllocateSeed(summary),
+      });
+    });
   }
 
   /** "Estornar vínculo": pede o motivo, obrigatório. */

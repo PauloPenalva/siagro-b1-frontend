@@ -4,6 +4,7 @@ import {
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
 	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
+	adjustmentAllocateSeed,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -306,7 +307,8 @@ QUnit.test("contractCoverageView: Real, Fiscal e Saldo; sem apuração; aviso de
 QUnit.test("contractCoverageView e invoiceCoverageView vazios: nada de zeros", function (assert) {
 	assert.deepEqual(contractCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] });
 	assert.deepEqual(invoiceCoverageView(null),
-		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "" });
+		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0 });
 });
 
 QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da linha, número da entrega", function (assert) {
@@ -575,4 +577,95 @@ QUnit.test("linha do documento de ajuste traz o que falta ratear e se é só de 
 	assert.strictEqual(s.LineBalances[0].RemainingAmount, 30);
 	assert.strictEqual(s.LineBalances[0].ValueOnly, true);
 	assert.strictEqual(normalizeCoverage({ lineBalances: [{}] }).LineBalances[0].ValueOnly, false);
+});
+
+QUnit.module("FiscalCoverageHelpers - documento de ajuste (GAC-1226, T15)");
+
+/** Complemento de 1.000 kg / R$ 200: 400 kg e R$ 80 já rateados, o resto a ratear (valores do servidor). */
+function adjustmentSummary(kind = "Complement", extra: Record<string, unknown> = {}): FiscalCoverageSummary {
+	return normalizeCoverage({
+		Enabled: true, IsAdjustment: true, AdjustmentKind: kind, AdjustmentQuantity: 400, AdjustmentAmount: 80,
+		Links: [
+			{ Key: "a", DeliveryItemKey: "d1", Kind: kind, IsAdjustment: true, Status: "Active", Quantity: 400, Amount: 80 },
+			{ Key: "b", DeliveryItemKey: "d1", Kind: kind, IsAdjustment: true, Status: "Reversed", Quantity: 100, Amount: 20 },
+		],
+		Deliveries: [{ DeliveryItemKey: "d1", InvoiceNumber: "000100" }],
+		LineBalances: [{
+			SalesInvoiceItemKey: "i1", ItemCode: "SOJA", LineQuantity: 1000, LineAmount: 200, LinkedQuantity: 400,
+			LinkedAmount: 80, RemainingQuantity: 600, RemainingAmount: 120, ValueOnly: false,
+		}],
+		...extra,
+	});
+}
+
+QUnit.test("normalizeCoverage lê o tipo do ajuste e as flags do vínculo, em Pascal ou camel", function (assert) {
+	const s = adjustmentSummary("FiscalReturn");
+	assert.strictEqual(s.IsAdjustment, true);
+	assert.strictEqual(s.AdjustmentKind, "FiscalReturn");
+	assert.strictEqual(s.AdjustmentQuantity, 400);
+	assert.strictEqual(s.AdjustmentAmount, 80);
+	assert.strictEqual(s.Links[0].IsAdjustment, true);
+
+	const camel = normalizeCoverage({ enabled: true, isAdjustment: true, adjustmentKind: "Complement", links: [{ isAdjustment: true }] });
+	assert.strictEqual(camel.IsAdjustment, true);
+	assert.strictEqual(camel.AdjustmentKind, "Complement");
+	assert.strictEqual(camel.Links[0].IsAdjustment, true);
+
+	const normal = normalizeCoverage({ Enabled: true });
+	assert.strictEqual(normal.IsAdjustment, false, "documento normal");
+	assert.strictEqual(normal.AdjustmentKind, "", "sem tipo");
+});
+
+QUnit.test("invoiceCoverageView de ajuste: 'a ratear' é o do servidor e a linha não vincula", function (assert) {
+	const view = invoiceCoverageView(adjustmentSummary());
+	assert.strictEqual(view.IsAdjustment, true);
+	assert.strictEqual(view.AdjustmentKind, "Complement");
+	assert.strictEqual(view.AdjustmentText, "Complemento");
+	assert.strictEqual(view.Lines[0].RemainingQuantity, 600, "kg a ratear vem do servidor");
+	assert.strictEqual(view.Lines[0].RemainingAmount, 120, "R$ a ratear vem do servidor");
+	assert.strictEqual(view.Lines[0].CanLink, false, "ajuste não usa o 'Vincular saldo' da NF normal");
+	assert.strictEqual(view.AllocatableLines, 1);
+	assert.deepEqual(view.ReversedLinks.map(l => l.Key), ["b"]);
+});
+
+QUnit.test("invoiceCoverageView de ajuste: devolução fiscal rotulada; nada a ratear não conta como rateável", function (assert) {
+	const done = adjustmentSummary("FiscalReturn", {
+		LineBalances: [{ SalesInvoiceItemKey: "i1", LineQuantity: -1000, LineAmount: -200, LinkedQuantity: -1000,
+			LinkedAmount: -200, RemainingQuantity: 0, RemainingAmount: 0, ValueOnly: false }],
+	});
+	const view = invoiceCoverageView(done);
+	assert.strictEqual(view.AdjustmentText, "Devolução fiscal");
+	assert.strictEqual(view.AllocatableLines, 0, "tudo rateado");
+	assert.strictEqual(view.Lines[0].CanLink, false);
+});
+
+QUnit.test("invoiceCoverageView de documento normal: continua como no projeto 1", function (assert) {
+	const view = invoiceCoverageView(normalizeCoverage({
+		Enabled: true,
+		LineBalances: [{ SalesInvoiceItemKey: "i1", LineQuantity: 40000, LineAmount: 80000, LinkedQuantity: 35000,
+			LinkedAmount: 70000, RemainingQuantity: 123, RemainingAmount: 456 }],
+	}));
+	assert.strictEqual(view.IsAdjustment, false);
+	assert.strictEqual(view.AdjustmentText, "");
+	assert.strictEqual(view.Lines[0].RemainingQuantity, 5000, "conta do cliente, ignora o campo do servidor");
+	assert.strictEqual(view.Lines[0].CanLink, true);
+	assert.strictEqual(view.AllocatableLines, 0);
+});
+
+QUnit.test("adjustmentAllocateSeed: soma a ratear das linhas e carrega a marca de só valor", function (assert) {
+	const s = adjustmentSummary("Complement", {
+		LineBalances: [
+			{ SalesInvoiceItemKey: "i1", RemainingQuantity: 600, RemainingAmount: 120, ValueOnly: false },
+			{ SalesInvoiceItemKey: "i2", RemainingQuantity: 0.4, RemainingAmount: 0.3, ValueOnly: false },
+		],
+	});
+	assert.deepEqual(adjustmentAllocateSeed(s), { remainingQuantity: 600.4, remainingAmount: 120.3, valueOnly: false });
+
+	const valueOnly = adjustmentSummary("Complement", {
+		LineBalances: [{ SalesInvoiceItemKey: "i1", RemainingQuantity: 0, RemainingAmount: 50, ValueOnly: true }],
+	});
+	assert.deepEqual(adjustmentAllocateSeed(valueOnly), { remainingQuantity: 0, remainingAmount: 50, valueOnly: true });
+
+	assert.deepEqual(adjustmentAllocateSeed(null), { remainingQuantity: 0, remainingAmount: 0, valueOnly: false },
+		"sem resumo: nada a ratear");
 });

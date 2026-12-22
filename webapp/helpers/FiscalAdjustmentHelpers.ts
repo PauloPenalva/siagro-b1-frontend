@@ -327,3 +327,20 @@ export function fiscalOnlyReturnMessage(type: string): string {
 	if (type === "FiscalReturn") return "A devolução fiscal não pode ser retornada.";
 	return "";
 }
+
+/**
+ * Leitura explícita da NF citada do documento de ajuste: uma requisição só, com `$select` e `$expand` declarados. A
+ * navegação (`SalesInvoiceOrigin`) e a propriedade tardia por rota dão 404 nesta API; o `$expand` com `$select` não.
+ */
+export function citedInvoiceReadUrl(salesInvoicesPath: string, key: string): string {
+	return `${salesInvoicesPath}(${key})?$select=Key&$expand=SalesInvoiceOrigin($select=Key,InvoiceNumber,TaxDocumentNumber)`;
+}
+
+/** A NF citada para o link do cabeçalho: número fiscal quando há, senão o do documento. Sem origem, nada. */
+export function citedInvoiceFrom(raw: unknown): { Key: string; Text: string } {
+	const origin = (raw as { SalesInvoiceOrigin?: { Key?: string; InvoiceNumber?: string; TaxDocumentNumber?: string } })?.SalesInvoiceOrigin;
+	if (!origin?.Key) return null;
+
+	const number = origin.TaxDocumentNumber?.trim() || origin.InvoiceNumber?.trim();
+	return { Key: origin.Key, Text: number ? `NF ${number}` : "NF citada" };
+}

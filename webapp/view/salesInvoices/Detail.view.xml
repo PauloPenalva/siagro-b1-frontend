@@ -27,7 +27,9 @@
            <Title text="Documento de Saída"/>
          </uxap:snappedHeading>
         <uxap:actions>
-          <Button text="Editar" enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" type="Emphasized" press=".onEdit"/>
+          <!-- Complemento e devolução fiscal (GAC-1226) não se editam: o servidor trava o documento; cancelar e emitir de novo. -->
+          <Button text="Editar" enabled="{= ${path: 'InvoiceStatus', targetType: 'any'}==='Pending' ? true : false }" type="Emphasized" press=".onEdit"
+            visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }"/>
           <!-- Na filial com a regra ativa (ui>/taxLocked), o documento Normal confirma e depois transmite a NF-e (spec
                2026-10-06 D1). A devolução própria também confirma primeiro e recebe a nota depois (GAC-1226); emitir
                a partir de Pendente continua aceito. O complemento de ICMS nunca confirma à mão: o servidor só aceita
@@ -56,6 +58,7 @@
                Regras em NfeHelpers. -->
           <Button text="Transmitir NF-e" type="Success" icon="sap-icon://paper-plane" press=".onIssueNfe"
             visible="{ parts: [
+              { path: 'InvoiceType', targetType: 'any' },
               { path: 'IsNfeReturn', targetType: 'any' },
               { path: 'InvoiceStatus', targetType: 'any' },
               { path: 'NfeStatus', targetType: 'any' },
@@ -66,6 +69,7 @@
             ], formatter: '.isSalesReturnTransmitVisible' }" />
           <Button text="Informar Nota Fiscal" icon="sap-icon://write-new-document" press=".onInformReturnTaxDocument"
             visible="{ parts: [
+              { path: 'InvoiceType', targetType: 'any' },
               { path: 'IsNfeReturn', targetType: 'any' },
               { path: 'InvoiceStatus', targetType: 'any' },
               { path: 'NfeStatus', targetType: 'any' },
@@ -74,6 +78,7 @@
             ], formatter: '.isSalesReturnInformVisible' }" />
           <Button text="Remover nota informada" icon="sap-icon://delete" press=".onRemoveReturnTaxDocument"
             visible="{ parts: [
+              { path: 'InvoiceType', targetType: 'any' },
               { path: 'IsNfeReturn', targetType: 'any' },
               { path: 'InvoiceStatus', targetType: 'any' },
               { path: 'NfeStatus', targetType: 'any' },
@@ -141,6 +146,7 @@
             ], formatter: '.isIcmsComplementAvailable' }" />
           <Button text="Estornar"
                   visible="{ parts: [
+                    { path: 'InvoiceType', targetType: 'any' },
                     { path: 'IsNfeReturn', targetType: 'any' },
                     { path: 'ShipmentLoadRefusalKey', targetType: 'any' },
                     { path: 'ShipmentLoadKey', targetType: 'any' }
@@ -204,6 +210,19 @@
             { path: 'NfeStatus', targetType: 'any' },
             { path: 'TaxDocumentIssuedByThirdParty', targetType: 'any' }
           ], formatter: '.isSalesReturnTaxDocumentTracked' }"/>
+        <!-- Complemento / devolução fiscal (GAC-1226): documento só fiscal. O tipo e a NF que ele cita ficam à vista; a NF
+             citada vem de uma leitura explícita do controller (ui>/citedInvoice), nunca de navegação do binding. -->
+        <ObjectStatus
+          class="sapUiSmallMarginBegin"
+          state="Information"
+          inverted="true"
+          text="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.formatSalesInvoiceType' }"
+          visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isAdjustmentInvoice' }"/>
+        <HBox class="sapUiSmallMarginBegin" alignItems="Center"
+          visible="{= !!${ui>/citedInvoice} }">
+          <Text text="NF citada:" class="sapUiTinyMarginEnd"/>
+          <Link text="{ui>/citedInvoice/Text}" press=".onOpenCitedInvoice"/>
+        </HBox>
         <!-- Remessa para depósito (spec backend 2026-10-10 §5.2): volta para a liberação de origem. -->
         <Link class="sapUiSmallMarginBegin" text="Liberação da remessa para depósito"
               visible="{= !!${path: 'ShipmentReleaseKey', targetType: 'any'} }" press=".onOpenShipmentRelease" />
@@ -269,7 +288,10 @@
         </uxap:subSections>
       </uxap:ObjectPageSection>
       <!-- Cobertura fiscal (GAC-1226 §5.4 e §9): só com a cobertura ligada (SAPB1); desligada, a tela é a de hoje. -->
-      <uxap:ObjectPageSection titleUppercase="false" title="Cobertura fiscal" visible="{= ${coverage>/Enabled} === true }">
+      <!-- No complemento e na devolução fiscal a mesma seção mostra o rateio (kg e R$ por entrega) e o que falta ratear. -->
+      <uxap:ObjectPageSection titleUppercase="false"
+        title="{= ${coverage>/IsAdjustment} === true ? 'Rateio do ajuste fiscal' : 'Cobertura fiscal' }"
+        visible="{= ${coverage>/Enabled} === true }">
 				<uxap:subSections>
 					<uxap:ObjectPageSubSection title=" " titleUppercase="false">
 						<core:Fragment fragmentName="siagrob1.view.salesInvoices.fragments.SalesInvoiceFiscalCoverage" type="XML" />

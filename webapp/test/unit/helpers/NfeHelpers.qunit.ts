@@ -756,3 +756,36 @@ QUnit.test("N5: Nota / Série vazia quando não há nota", function (assert) {
 	assert.strictEqual(taxDocumentNumberSeriesText("000000059", "9"), "000000059 / 9");
 	assert.strictEqual(taxDocumentNumberSeriesText("000000059", null), "000000059");
 });
+
+QUnit.module("NfeHelpers - ajustes fiscais no detalhe (GAC-1226, T15)");
+
+QUnit.test("Transmitir NF-e: complemento e devolução fiscal transmitem (com esboço em SAPB1)", function (assert) {
+	const complement = { InvoiceType: "Complement", IsNfeReturn: false, TaxDocumentKind: "Nfe", SapDraftEntry: 10 };
+	const fiscalReturn = { InvoiceType: "FiscalReturn", IsNfeReturn: true, TaxDocumentKind: "Nfe", SapDraftEntry: 11 };
+	assert.strictEqual(isTransmitNfeVisible(complement, true, true), true, "complemento");
+	assert.strictEqual(isTransmitNfeVisible(fiscalReturn, true, true), true, "devolução fiscal é IsNfeReturn, mas transmite");
+	assert.strictEqual(isTransmitNfeVisible({ ...complement, SapDraftEntry: null }, true, true), false, "sem esboço");
+	assert.strictEqual(isTransmitNfeVisible(complement, false, true), false, "filial desligada");
+	assert.strictEqual(isTransmitNfeVisible({ ...complement, TaxDocumentKind: "Other" }, true, true), false);
+});
+
+QUnit.test("Confirmar não existe para o documento só fiscal (nasce confirmado)", function (assert) {
+	assert.strictEqual(isConfirmButtonVisible("Complement"), false);
+	assert.strictEqual(isConfirmButtonVisible("FiscalReturn"), false);
+	assert.strictEqual(isConfirmButtonVisible("Normal"), true, "o que já era");
+});
+
+QUnit.test("os botões da nota da devolução do cliente não valem para a devolução fiscal", function (assert) {
+	const fiscalReturn = { ...RETURN_DOC, InvoiceType: "FiscalReturn", SapDraftEntry: 7 };
+	assert.strictEqual(canTransmitSalesReturnNfe(fiscalReturn, true), false, "o 'Transmitir NF-e' é o geral");
+	assert.strictEqual(canInformSalesReturnTaxDocument(fiscalReturn, true), false, "a nota sai do SAP, não do cliente");
+	assert.strictEqual(canInformSalesReturnTaxDocument(fiscalReturn, false), false);
+	assert.strictEqual(canRemoveSalesReturnTaxDocument({ ...fiscalReturn, TaxDocumentIssuedByThirdParty: true }, false), false);
+	assert.strictEqual(canInformSalesReturnTaxDocument({ ...RETURN_DOC, InvoiceType: "Return" }, true), true, "devolução comum igual");
+});
+
+QUnit.test("Estornar a confirmação some no documento só fiscal, com ou sem carga", function (assert) {
+	assert.strictEqual(isSalesInvoiceReverseVisible({ InvoiceType: "Complement" }), false);
+	assert.strictEqual(isSalesInvoiceReverseVisible({ InvoiceType: "FiscalReturn", IsNfeReturn: true }), false, "sem carga também");
+	assert.strictEqual(isSalesInvoiceReverseVisible({ InvoiceType: "Normal", IsNfeReturn: false }), true);
+});
