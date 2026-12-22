@@ -16,7 +16,7 @@ import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocateValueOnly,
 	allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
-import { AdjustmentType, adjustmentTypeText, overBalanceWarning } from "siagrob1/helpers/FiscalAdjustmentHelpers";
+import { AdjustmentType, ProposalCap, adjustmentTypeText, overBalanceWarning, proposalCap } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, normalizeCoverage, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
@@ -82,7 +82,7 @@ export type FiscalAdjustmentAllocateSeed = {
 	valueOnly?: boolean;
 };
 
-type OriginLine = { Key: string; Text: string; UnitOfMeasureCode: string; ItemText: string };
+type OriginLine = { Key: string; Text: string; UnitOfMeasureCode: string; ItemText: string; UnitPrice: number };
 
 type SearchState = {
 	SalesContractKey: string;
@@ -109,6 +109,11 @@ type DialogState = AdjustmentFormState & {
 	/** kg sugerido pelo seed e o texto que ele pôs na quantidade (para saber se o usuário mexeu). */
 	SeedQuantity: number;
 	SeedQuantityText: string;
+	/** A proposta de rateio ainda é a do seed (ninguém mexeu nas linhas): muda junto com o documento. */
+	Proposing: boolean;
+	/** Saldo da carga (kg e R$ em módulo) que a proposta não ultrapassa; null = sem saldo a limitar. */
+	SeedBalanceQuantity: number;
+	SeedBalanceAmount: number;
 	/** Nota ao lado da quantidade (seed em kg com linha em outra unidade). */
 	QuantityNote: string;
 	Lines: OriginLine[];
@@ -188,8 +193,12 @@ export default class FiscalAdjustmentDialog {
 			SeedQuantity: seed.quantity > 0 ? seed.quantity : null,
 			SeedQuantityText: numberText(seed.quantity, 3),
 			AmountText: type === "Complement" ? numberText(seed.amount, 2) : "",
-			Rows: seed.propose ? fillFromBalance(rows, valueOnly) : rows,
+			Rows: rows,
+			Proposing: seed.propose === true,
+			SeedBalanceQuantity: seed.propose && typeof seed.quantity === "number" ? seed.quantity : null,
+			SeedBalanceAmount: seed.propose && typeof seed.amount === "number" ? seed.amount : null,
 		});
+		this.refreshProposal();
 		await this.ensureDialog();
 		this.refreshFooter();
 		this._dialog.open();
@@ -263,6 +272,7 @@ export default class FiscalAdjustmentDialog {
 		} else {
 			this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(type, ""));
 		}
+		this.refreshProposal();
 		this.refreshFooter();
 	}
 
@@ -363,6 +373,7 @@ export default class FiscalAdjustmentDialog {
 			if (value) body[name] = value;
 		}
 
+		this.model().setProperty("/Proposing", false);
 		const requestId = this.beginRequest();
 		this.model().setProperty("/SearchError", "");
 		const result = await sendJson("POST", ServerRoutes.fiscalAdjustmentsSearchDeliveries, body);
@@ -382,11 +393,12 @@ export default class FiscalAdjustmentDialog {
 
 	onFillFromBalance(): void {
 		const s = this.state();
-		this.model().setProperty("/Rows", fillFromBalance(s.Rows, !kgEditable(s.Type, s.ValueOnly)));
+		this.model().setProperty("/Rows", fillFromBalance(s.Rows, !kgEditable(s.Type, s.ValueOnly), this.proposalCapNow()));
 		this.refreshFooter();
 	}
 
 	onClearRows(): void {
+		this.model().setProperty("/Proposing", false);
 		this.model().setProperty("/Rows", (this.state().Rows ?? []).map(r => ({ ...r, Quantity: "", Amount: "" })));
 		this.refreshFooter();
 	}
@@ -394,6 +406,7 @@ export default class FiscalAdjustmentDialog {
 	onRemoveRow(ev: Button$PressEvent): void {
 		const row = ev.getSource().getBindingContext(MODEL)?.getObject() as AdjustmentEditorRow;
 		if (!row) return;
+		this.model().setProperty("/Proposing", false);
 		this.model().setProperty("/Rows", (this.state().Rows ?? []).filter(r => r !== row));
 		this.refreshFooter();
 	}
@@ -406,11 +419,46 @@ export default class FiscalAdjustmentDialog {
 			this.model().setProperty("/QuantityText", "");
 			this.model().setProperty("/Rows", (s.Rows ?? []).map(r => ({ ...r, Quantity: "" })));
 		}
+		this.refreshProposal();
 		this.refreshFooter();
 	}
 
+	/** Edição de uma linha do rateio: a proposta deixa de ser do sistema e não se refaz mais. */
 	onRowsChange(): void {
+		this.model().setProperty("/Proposing", false);
 		this.refreshFooter();
+	}
+
+	/** Quantidade ou valor do documento mudou: a proposta (se ainda for a do sistema) se refaz dentro do novo teto. */
+	onDocumentChange(): void {
+		this.refreshProposal();
+		this.refreshFooter();
+	}
+
+	/** Teto da proposta agora: o menor entre o saldo da carga e o documento que o formulário descreve. */
+	private proposalCapNow(): ProposalCap {
+		const s = this.state();
+		const line = (s.Lines ?? []).find(l => l.Key === s.OriginItemKey);
+		const quantity = parseBrNumber(s.QuantityText);
+		const amount = parseBrNumber(s.AmountText);
+		return proposalCap({
+			type: s.Type,
+			valueOnly: !kgEditable(s.Type, s.ValueOnly),
+			quantity: Number.isFinite(quantity) ? quantity : 0,
+			unitIsKg: (s.UnitOfMeasureCode ?? "").trim().toUpperCase() === "KG",
+			unitPrice: line?.UnitPrice,
+			amount: Number.isFinite(amount) ? amount : 0,
+			balanceQuantity: s.SeedBalanceQuantity ?? undefined,
+			balanceAmount: s.SeedBalanceAmount ?? undefined,
+		});
+	}
+
+	/** Refaz a proposta do seed pelo documento atual (tipo, linha citada, quantidade, valor, unidade). */
+	private refreshProposal(): void {
+		const s = this.state();
+		if (s.Mode !== "create" || s.Proposing !== true) return;
+		const cleared = (s.Rows ?? []).map(r => ({ ...r, Quantity: "", Amount: "" }));
+		this.model().setProperty("/Rows", fillFromBalance(cleared, !kgEditable(s.Type, s.ValueOnly), this.proposalCapNow()));
 	}
 
 	private async create(): Promise<void> {
@@ -468,16 +516,17 @@ export default class FiscalAdjustmentDialog {
 		// Binding só de leitura: destruído depois de ler, para não ficar preso ao modelo a cada NF escolhida.
 		const binding = (this.host.view.getModel() as ODataModel)
 			.bindList(`/SalesInvoices(${invoiceKey})/Items`, undefined, undefined, undefined, {
-				$select: "Key,ItemCode,ItemName,Quantity,UnitOfMeasureCode",
+				$select: "Key,ItemCode,ItemName,Quantity,UnitOfMeasureCode,UnitPrice",
 			});
 		try {
 			const contexts = await binding.requestContexts(0, 100);
 			lines = contexts.map(ctx => {
-				const o = ctx.getObject() as { Key: string; ItemCode: string; ItemName: string; Quantity: number | string; UnitOfMeasureCode: string };
+				const o = ctx.getObject() as { Key: string; ItemCode: string; ItemName: string; Quantity: number | string; UnitOfMeasureCode: string; UnitPrice: number | string };
 				const itemText = `${o.ItemCode} - ${o.ItemName ?? ""}`;
 				return {
 					Key: o.Key,
 					UnitOfMeasureCode: o.UnitOfMeasureCode,
+					UnitPrice: Number(o.UnitPrice),
 					ItemText: itemText,
 					Text: `${itemText} (${formatKg(Number(o.Quantity))} ${o.UnitOfMeasureCode})`,
 				};
@@ -502,12 +551,14 @@ export default class FiscalAdjustmentDialog {
 		const line = (s.Lines ?? []).find(l => l.Key === s.OriginItemKey);
 		this.model().setProperty("/UnitOfMeasureCode", line?.UnitOfMeasureCode ?? "");
 		this.model().setProperty("/LineText", line?.Text ?? "");
+		this.model().setProperty("/UnitPrice", line && Number.isFinite(line.UnitPrice) ? line.UnitPrice : null);
 		if (s.Mode === "create") {
 			// O seed vem em kg: só fica na quantidade se a linha for KG (veja seededQuantity).
 			const seeded = seededQuantity(s.SeedQuantity, s.SeedQuantityText, line?.UnitOfMeasureCode ?? "", s.QuantityText);
 			this.model().setProperty("/QuantityText", seeded.quantityText);
 			this.model().setProperty("/QuantityNote", seeded.note);
 		}
+		this.refreshProposal();
 		this.refreshFooter();
 	}
 
@@ -521,6 +572,7 @@ export default class FiscalAdjustmentDialog {
 		this.model().setProperty("/LineText", "");
 		this.model().setProperty("/QuantityNote", "");
 		this.model().setProperty("/UnitOfMeasureCode", "");
+		this.model().setProperty("/UnitPrice", null);
 		this.model().setProperty("/CommentsPlaceholder", this.commentsPlaceholder(this.state().Type, ""));
 	}
 
@@ -564,6 +616,7 @@ export default class FiscalAdjustmentDialog {
 			CardCode: "", CardName: "", OriginInvoiceKey: "", OriginText: "", OriginLocked: false, OriginFilter: "",
 			OriginIssuedBySiagro: null, KgEditable: type !== "Complement",
 			SeedQuantity: null, SeedQuantityText: "", QuantityNote: "",
+			Proposing: false, SeedBalanceQuantity: null, SeedBalanceAmount: null, UnitPrice: null,
 			OriginItemKey: "", Lines: [], LineCount: 0, LineText: "", UnitOfMeasureCode: "",
 			UsageCode: "", UsageName: "", ValueOnly: type === "Complement", QuantityText: "", AmountText: "",
 			PaymentConditionCode: "", PaymentConditionName: "", TaxPayerComments: "",

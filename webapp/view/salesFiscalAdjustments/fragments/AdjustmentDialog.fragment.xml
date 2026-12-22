@@ -112,7 +112,7 @@
 											textAlign="End"
 											placeholder="0,000"
 											valueLiveUpdate="true"
-											liveChange=".onRowsChange"/>
+											liveChange=".onDocumentChange"/>
 										<Text
 											text="{adjustment>/QuantityNote}"
 											visible="{= !!${adjustment>/QuantityNote} }"/>
@@ -126,7 +126,7 @@
 											textAlign="End"
 											placeholder="0,00"
 											valueLiveUpdate="true"
-											liveChange=".onRowsChange"/>
+											liveChange=".onDocumentChange"/>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Valor" visible="{= ${adjustment>/Type} === 'FiscalReturn' }">

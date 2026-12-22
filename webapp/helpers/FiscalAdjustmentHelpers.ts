@@ -79,25 +79,83 @@ export function suggestAdjustmentType(balanceKg: number, balanceAmount: number):
 	return sign > 0 ? "Complement" : sign < 0 ? "FiscalReturn" : null;
 }
 
-/** Entregas com saldo do sinal do tipo viram linhas do rateio, com o saldo em módulo como valor proposto. */
-export function proposeAllocations(deliveries: FiscalCoverageDelivery[], type: AdjustmentType): AdjustmentAllocationRow[] {
+/** Teto da proposta de rateio (o documento a emitir): kg e R$; ausente = sem teto naquela unidade. */
+export interface ProposalCap {
+	quantity?: number;
+	amount?: number;
+}
+
+/** R$ de uma devolução fiscal: quantidade (na unidade da linha citada) × preço unitário da linha, meio para cima em 2 casas. */
+export function returnDocumentAmount(quantity: number, unitPrice: number): number {
+	if (!(Number(quantity) > 0) || !(Number(unitPrice) > 0)) return 0;
+	return round(Number(quantity) * Number(unitPrice), 2);
+}
+
+export interface ProposalCapInput {
+	type: AdjustmentType;
+	valueOnly: boolean;
+	/** Quantidade do documento na unidade da linha citada; ausente ou ilegível = 0. */
+	quantity: number;
+	/** A linha citada é em KG: só então a quantidade do documento é kg (outra unidade: quem converte é o servidor). */
+	unitIsKg: boolean;
+	/** Preço unitário da linha citada (devolução fiscal). */
+	unitPrice?: number;
+	/** R$ digitado (complemento). */
+	amount?: number;
+	/** Saldo da carga em módulo; ausente = sem saldo a limitar. */
+	balanceQuantity?: number;
+	balanceAmount?: number;
+}
+
+/**
+ * O que a proposta de rateio pode somar: o menor entre o saldo da carga e o documento. Devolução fiscal vale
+ * quantidade × preço da linha citada (sem preço, nada se propõe em R$); complemento vale o valor digitado. O kg do
+ * documento só é conhecido quando a linha é em KG: em outra unidade (ou só valor) não se propõe kg.
+ */
+export function proposalCap(input: ProposalCapInput): ProposalCap {
+	const quantity = Number(input.quantity) > 0 ? Number(input.quantity) : 0;
+	const documentQuantity = input.valueOnly || !input.unitIsKg ? 0 : round(quantity, 3);
+	const documentAmount = input.type === "FiscalReturn"
+		? returnDocumentAmount(quantity, input.unitPrice)
+		: round(Number(input.amount) > 0 ? Number(input.amount) : 0, 2);
+	return {
+		quantity: typeof input.balanceQuantity === "number" ? Math.min(round(input.balanceQuantity, 3), documentQuantity) : documentQuantity,
+		amount: typeof input.balanceAmount === "number" ? Math.min(round(input.balanceAmount, 2), documentAmount) : documentAmount,
+	};
+}
+
+/**
+ * Reparte o teto pelos valores, na ordem: cada um leva o que cabe do que sobrou. Teto ausente devolve os valores como
+ * estão; o resto é sempre em inteiros escalados, então a soma é exata (nenhum centavo se perde nem se inventa).
+ */
+export function capValues(values: number[], cap: number, decimals: number, alreadyUsed = 0): number[] {
+	if (typeof cap !== "number") return values.slice();
+	let left = Math.max(0, round(cap - alreadyUsed, decimals));
+	return values.map(v => {
+		const take = Math.min(round(v, decimals), left);
+		left = round(left - take, decimals);
+		return take;
+	});
+}
+
+/** Entregas com saldo do sinal do tipo viram linhas do rateio, com o saldo em módulo como valor proposto (até o teto). */
+export function proposeAllocations(deliveries: FiscalCoverageDelivery[], type: AdjustmentType, cap?: ProposalCap): AdjustmentAllocationRow[] {
 	const wanted = type === "Complement" ? 1 : -1;
-	return (deliveries ?? [])
-		.filter(d => balanceSign(d.BalanceQuantity, d.BalanceAmount) === wanted)
-		.map(d => {
-			// Só a parte do saldo que tem o sinal do tipo: a outra (se vier com sinal oposto) não se propõe.
-			const quantity = typeof d.BalanceQuantity === "number" ? Math.max(0, wanted * d.BalanceQuantity) : 0;
-			const amount = typeof d.BalanceAmount === "number" ? Math.max(0, wanted * d.BalanceAmount) : 0;
-			return {
-				DeliveryItemKey: d.DeliveryItemKey,
-				SalesContractKey: d.SalesContractKey,
-				Label: [d.InvoiceNumber && `NF ${d.InvoiceNumber}`, d.ContractCode].filter(Boolean).join(" / ") || d.DeliveryItemKey,
-				BalanceQuantity: typeof d.BalanceQuantity === "number" ? Math.abs(d.BalanceQuantity) : null,
-				BalanceAmount: typeof d.BalanceAmount === "number" ? Math.abs(d.BalanceAmount) : null,
-				Quantity: quantity > 0 ? formatKg(quantity) : "",
-				Amount: amount > 0 ? formatAmount(amount) : "",
-			};
-		});
+	const kept = (deliveries ?? []).filter(d => balanceSign(d.BalanceQuantity, d.BalanceAmount) === wanted);
+	// Só a parte do saldo que tem o sinal do tipo: a outra (se vier com sinal oposto) não se propõe.
+	const quantities = capValues(
+		kept.map(d => typeof d.BalanceQuantity === "number" ? Math.max(0, wanted * d.BalanceQuantity) : 0), cap?.quantity, 3);
+	const amounts = capValues(
+		kept.map(d => typeof d.BalanceAmount === "number" ? Math.max(0, wanted * d.BalanceAmount) : 0), cap?.amount, 2);
+	return kept.map((d, i) => ({
+		DeliveryItemKey: d.DeliveryItemKey,
+		SalesContractKey: d.SalesContractKey,
+		Label: [d.InvoiceNumber && `NF ${d.InvoiceNumber}`, d.ContractCode].filter(Boolean).join(" / ") || d.DeliveryItemKey,
+		BalanceQuantity: typeof d.BalanceQuantity === "number" ? Math.abs(d.BalanceQuantity) : null,
+		BalanceAmount: typeof d.BalanceAmount === "number" ? Math.abs(d.BalanceAmount) : null,
+		Quantity: quantities[i] > 0 ? formatKg(quantities[i]) : "",
+		Amount: amounts[i] > 0 ? formatAmount(amounts[i]) : "",
+	}));
 }
 
 /** Soma do rateio: kg com 3 casas, R$ com 2 (sem o ruído do ponto flutuante). */

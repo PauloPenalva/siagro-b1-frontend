@@ -1,6 +1,6 @@
 import {
 	AdjustmentAllocationRow, AdjustmentType, adjustmentAllocateBody, adjustmentCreateBody, adjustmentTypeText,
-	allocationTotals, validateAdjustment,
+	ProposalCap, allocationTotals, capValues, returnDocumentAmount, validateAdjustment,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -41,6 +41,8 @@ export interface AdjustmentFormState {
 	PaymentConditionCode: string;
 	TaxPayerComments: string;
 	ShipmentLoadKey: string;
+	/** Preço unitário da linha citada: a devolução fiscal vale quantidade × preço (teto do rateio em R$). */
+	UnitPrice?: number;
 	Rows: AdjustmentAllocationRow[];
 }
 
@@ -106,7 +108,7 @@ export function adjustmentCreateRequest(state: AdjustmentFormState): AdjustmentR
 		amount,
 		valueOnly,
 		documentQuantity: valueOnly ? 0 : isKg(state.UnitOfMeasureCode) ? quantity : undefined,
-		documentAmount: complement ? amount : undefined,
+		documentAmount: complement ? amount : state.UnitPrice > 0 ? returnDocumentAmount(quantity, state.UnitPrice) : undefined,
 		rows,
 	});
 	if (message) return refuse(message);
@@ -202,12 +204,27 @@ function amountText(value: number): string {
 	return Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** "Preencher pelo saldo": linhas ainda vazias recebem o saldo do tipo (só valor: só o R$). Não muta a entrada. */
-export function fillFromBalance<T extends AdjustmentAllocationRow>(rows: T[], valueOnly: boolean): T[] {
-	return (rows ?? []).map(r => {
+/**
+ * "Preencher pelo saldo": linhas ainda vazias recebem o saldo do tipo (só valor: só o R$), na ordem, até o teto (o
+ * documento; o que as linhas já digitadas somam também conta). Sem teto, o saldo inteiro. Não muta a entrada.
+ */
+export function fillFromBalance<T extends AdjustmentAllocationRow>(rows: T[], valueOnly: boolean, cap?: ProposalCap): T[] {
+	const list = rows ?? [];
+	const used = { quantity: 0, amount: 0 };
+	for (const r of list) {
+		if (!hasTyped(r)) continue;
+		used.quantity += parseBrNumber(r.Quantity) || 0;
+		used.amount += parseBrNumber(r.Amount) || 0;
+	}
+	const empty = list.filter(r => !hasTyped(r));
+	const quantities = capValues(empty.map(r => !valueOnly && r.BalanceQuantity > 0 ? r.BalanceQuantity : 0), cap?.quantity, 3, used.quantity);
+	const amounts = capValues(empty.map(r => r.BalanceAmount > 0 ? r.BalanceAmount : 0), cap?.amount, 2, used.amount);
+	let i = 0;
+	return list.map(r => {
 		if (hasTyped(r)) return r;
-		const quantity = !valueOnly && r.BalanceQuantity > 0 ? formatKg(r.BalanceQuantity) : "";
-		const amount = r.BalanceAmount > 0 ? amountText(r.BalanceAmount) : "";
+		const quantity = quantities[i] > 0 ? formatKg(quantities[i]) : "";
+		const amount = amounts[i] > 0 ? amountText(amounts[i]) : "";
+		i++;
 		return { ...r, Quantity: quantity, Amount: amount };
 	});
 }

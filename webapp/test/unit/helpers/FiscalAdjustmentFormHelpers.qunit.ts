@@ -234,3 +234,26 @@ QUnit.test("normalizeAdjustmentRow: ValueOnly da lista vence a dedução; ausent
 	assert.strictEqual(absent.ValueOnly, undefined, "backend antigo: sem flag");
 	assert.strictEqual(allocateValueOnly("Complement", absent.ValueOnly, absent.RemainingQuantity), true, "deduz como antes");
 });
+
+/* ---- D-A: proposta limitada pelo documento ---- */
+
+QUnit.test("fillFromBalance com teto: preenche só até o documento, na ordem das linhas", function (assert) {
+	const rows = [editorRow("a", "", "", { BalanceQuantity: 1000, BalanceAmount: 3000.01 }),
+		editorRow("b", "", "", { BalanceQuantity: 1100, BalanceAmount: 4989.99 })];
+	const filled = fillFromBalance(rows, false, { quantity: 2100, amount: 4200 });
+	assert.deepEqual(filled.map(r => [r.Quantity, r.Amount]), [["1.000", "3.000,01"], ["1.100", "1.199,99"]]);
+	assert.deepEqual(fillFromBalance(rows, true, { quantity: 2100, amount: 4200 }).map(r => r.Quantity), ["", ""], "só valor: sem kg");
+	assert.deepEqual(fillFromBalance(rows, false).map(r => r.Amount), ["3.000,01", "4.989,99"], "sem teto, como antes");
+	const mixed = [editorRow("a", "500", "1.000,00"), ...rows];
+	assert.deepEqual(fillFromBalance(mixed, false, { quantity: 2100, amount: 4200 }).map(r => [r.Quantity, r.Amount]),
+		[["500", "1.000,00"], ["1.000", "3.000,01"], ["600", "199,99"]], "o já digitado também conta no teto");
+});
+
+QUnit.test("adjustmentCreateRequest: devolução fiscal confere o rateio em R$ contra quantidade × preço antes de enviar", function (assert) {
+	const base = state({ Type: "FiscalReturn", ValueOnly: false, QuantityText: "2.100", UnitPrice: 2, UsageCode: "" });
+	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "7.990,00")] }).message,
+		"O rateio em R$ passa do total do documento (4.200,00).");
+	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "4.200,00")] }).message, null);
+	assert.strictEqual(adjustmentCreateRequest({ ...base, UnitPrice: undefined, Rows: [editorRow("a", "2.100", "7.990,00")] }).message, null,
+		"preço desconhecido: quem confere é o servidor");
+});
