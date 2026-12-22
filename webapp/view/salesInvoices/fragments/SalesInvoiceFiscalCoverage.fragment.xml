@@ -128,7 +128,7 @@
 							text="Estornar vínculo"
 							type="Reject"
 							press=".onCoverageReverseOpen"
-							visible="{= ${coverage>/IsAdjustment} === true ? ${coverage>/CanManageAdjustments} === true : ${coverage>/CanManage} === true }"/>
+							visible="{ parts: [ 'coverage>IsAdjustment', 'coverage>/CanManage', 'coverage>/CanManageAdjustments' ], formatter: '.canReverseLink' }"/>
 					</cells>
 				</ColumnListItem>
 			</items>

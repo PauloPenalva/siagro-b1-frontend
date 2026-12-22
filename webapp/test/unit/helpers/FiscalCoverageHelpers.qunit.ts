@@ -4,7 +4,7 @@ import {
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
 	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
-	adjustmentAllocateSeed,
+	adjustmentAllocateSeed, canReverseCoverageLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -668,4 +668,14 @@ QUnit.test("adjustmentAllocateSeed: soma a ratear das linhas e carrega a marca d
 
 	assert.deepEqual(adjustmentAllocateSeed(null), { remainingQuantity: 0, remainingAmount: 0, valueOnly: false },
 		"sem resumo: nada a ratear");
+});
+
+QUnit.test("canReverseCoverageLink: por vínculo, a permissão de ajustes só vale para o vínculo de ajuste", function (assert) {
+	const onlyCoverage = { CanManage: true, CanManageAdjustments: false };
+	const onlyAdjustments = { CanManage: false, CanManageAdjustments: true };
+	assert.strictEqual(canReverseCoverageLink(true, onlyCoverage), false, "ajuste sem a permissão de ajustes");
+	assert.strictEqual(canReverseCoverageLink(true, onlyAdjustments), true);
+	assert.strictEqual(canReverseCoverageLink(false, onlyCoverage), true, "vínculo da NF normal: regra do projeto 1");
+	assert.strictEqual(canReverseCoverageLink(false, onlyAdjustments), false, "permissão de ajustes não estorna vínculo normal");
+	assert.strictEqual(canReverseCoverageLink(undefined, onlyCoverage), true, "sem a marca = vínculo normal");
 });

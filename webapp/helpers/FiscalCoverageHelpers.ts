@@ -620,6 +620,15 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 	};
 }
 
+/**
+ * "Estornar vínculo" por VÍNCULO: o de ajuste exige a permissão de ajustes (`FISCAL_ADJUSTMENT_MANAGE`), o da NF normal a
+ * da cobertura (`FISCAL_COVERAGE_MANAGE`), como o servidor.
+ */
+export function canReverseCoverageLink(
+	isAdjustmentLink: boolean, options: { CanManage: boolean; CanManageAdjustments: boolean }): boolean {
+	return isAdjustmentLink === true ? options?.CanManageAdjustments === true : options?.CanManage === true;
+}
+
 /** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo). */
 function adjustmentKindText(kind: string): string {
 	return linkKindText(kind);

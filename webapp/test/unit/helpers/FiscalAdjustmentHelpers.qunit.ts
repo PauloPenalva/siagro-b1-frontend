@@ -2,7 +2,7 @@ import {
 	suggestAdjustmentType, proposeAllocations, allocationTotals, validateAdjustment, allocationPayload,
 	overBalanceWarning, adjustmentTypeText, AdjustmentAllocationRow, adjustmentCreateBody, adjustmentAllocateBody,
 	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
-	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedInvoiceReadUrl,
+	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedOriginKeyFrom, citedOriginKeyUrl, citedInvoiceUrl, sameKey,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -216,20 +216,31 @@ QUnit.test("fiscalOnlyReturnMessage: complemento e devolução fiscal não se re
 
 QUnit.module("FiscalAdjustmentHelpers - NF citada no detalhe (T15)");
 
-QUnit.test("citedInvoiceFrom: número fiscal quando há; senão o do documento; sem origem, nada", function (assert) {
-	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "5521" } }),
-		{ Key: "k1", Text: "NF 5521" });
-	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "" } }),
-		{ Key: "k1", Text: "NF 000100" }, "sem número fiscal ainda");
-	assert.deepEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { Key: "k1" } }), { Key: "k1", Text: "NF citada" },
-		"origem sem número: o link continua útil");
-	assert.strictEqual(citedInvoiceFrom({ SalesInvoiceOrigin: null }), null);
-	assert.strictEqual(citedInvoiceFrom({}), null);
-	assert.strictEqual(citedInvoiceFrom(null), null);
-	assert.strictEqual(citedInvoiceFrom({ SalesInvoiceOrigin: { InvoiceNumber: "1" } }), null, "sem chave não há para onde ir");
+QUnit.test("duas leituras de escalares, sem $expand (o GET por chave não carrega a navegação)", function (assert) {
+	assert.strictEqual(citedOriginKeyUrl("/odata/SalesInvoices", "abc"), "/odata/SalesInvoices(abc)?$select=Key,SalesInvoiceOriginKey");
+	assert.strictEqual(citedInvoiceUrl("/odata/SalesInvoices", "def"),
+		"/odata/SalesInvoices(def)?$select=Key,InvoiceNumber,TaxDocumentNumber");
+	assert.notOk(citedOriginKeyUrl("/x", "a").includes("$expand"));
 });
 
-QUnit.test("citedInvoiceReadUrl: uma leitura explícita, com $select/$expand (sem propriedade tardia)", function (assert) {
-	assert.strictEqual(citedInvoiceReadUrl("/odata/SalesInvoices", "abc"),
-		"/odata/SalesInvoices(abc)?$select=Key&$expand=SalesInvoiceOrigin($select=Key,InvoiceNumber,TaxDocumentNumber)");
+QUnit.test("citedOriginKeyFrom: a chave da NF citada, ou nada", function (assert) {
+	assert.strictEqual(citedOriginKeyFrom({ Key: "a", SalesInvoiceOriginKey: "o1" }), "o1");
+	assert.strictEqual(citedOriginKeyFrom({ Key: "a", SalesInvoiceOriginKey: null }), null);
+	assert.strictEqual(citedOriginKeyFrom({ Key: "a" }), null);
+	assert.strictEqual(citedOriginKeyFrom(null), null);
+});
+
+QUnit.test("citedInvoiceFrom: número fiscal quando há; senão o do documento; sem chave, nada", function (assert) {
+	assert.deepEqual(citedInvoiceFrom({ Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "5521" }), { Key: "k1", Text: "NF 5521" });
+	assert.deepEqual(citedInvoiceFrom({ Key: "k1", InvoiceNumber: "000100", TaxDocumentNumber: "" }), { Key: "k1", Text: "NF 000100" });
+	assert.deepEqual(citedInvoiceFrom({ Key: "k1" }), { Key: "k1", Text: "NF citada" });
+	assert.strictEqual(citedInvoiceFrom({ InvoiceNumber: "1" }), null);
+	assert.strictEqual(citedInvoiceFrom(null), null);
+});
+
+QUnit.test("sameKey: Guid sem diferenciar maiúscula (a rota e o OData podem divergir)", function (assert) {
+	assert.strictEqual(sameKey("AB-12", "ab-12"), true);
+	assert.strictEqual(sameKey("ab-12", "ab-13"), false);
+	assert.strictEqual(sameKey(undefined, "ab"), false);
+	assert.strictEqual(sameKey(undefined, undefined), false);
 });

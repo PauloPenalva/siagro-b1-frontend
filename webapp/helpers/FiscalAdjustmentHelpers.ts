@@ -329,18 +329,35 @@ export function fiscalOnlyReturnMessage(type: string): string {
 }
 
 /**
- * Leitura explícita da NF citada do documento de ajuste: uma requisição só, com `$select` e `$expand` declarados. A
- * navegação (`SalesInvoiceOrigin`) e a propriedade tardia por rota dão 404 nesta API; o `$expand` com `$select` não.
+ * NF citada do documento de ajuste: DUAS leituras de escalares por chave, sem `$expand`. O GET por chave devolve a
+ * entidade já carregada pelo serviço, que não inclui `SalesInvoiceOrigin`: o `$expand` voltaria 200 com origem nula. A
+ * navegação e a propriedade tardia por rota também dão 404 nesta API.
+ * (1) a chave da NF citada, no cabeçalho do documento; (2) o número dessa NF.
  */
-export function citedInvoiceReadUrl(salesInvoicesPath: string, key: string): string {
-	return `${salesInvoicesPath}(${key})?$select=Key&$expand=SalesInvoiceOrigin($select=Key,InvoiceNumber,TaxDocumentNumber)`;
+export function citedOriginKeyUrl(salesInvoicesPath: string, key: string): string {
+	return `${salesInvoicesPath}(${key})?$select=Key,SalesInvoiceOriginKey`;
 }
 
-/** A NF citada para o link do cabeçalho: número fiscal quando há, senão o do documento. Sem origem, nada. */
-export function citedInvoiceFrom(raw: unknown): { Key: string; Text: string } {
-	const origin = (raw as { SalesInvoiceOrigin?: { Key?: string; InvoiceNumber?: string; TaxDocumentNumber?: string } })?.SalesInvoiceOrigin;
-	if (!origin?.Key) return null;
+export function citedInvoiceUrl(salesInvoicesPath: string, originKey: string): string {
+	return `${salesInvoicesPath}(${originKey})?$select=Key,InvoiceNumber,TaxDocumentNumber`;
+}
 
-	const number = origin.TaxDocumentNumber?.trim() || origin.InvoiceNumber?.trim();
-	return { Key: origin.Key, Text: number ? `NF ${number}` : "NF citada" };
+/** Chave da NF citada lida do cabeçalho; nula quando não há (o complemento pode citar só pela linha). */
+export function citedOriginKeyFrom(raw: unknown): string {
+	const key = (raw as { SalesInvoiceOriginKey?: string })?.SalesInvoiceOriginKey;
+	return key ? key : null;
+}
+
+/** A NF citada para o link do cabeçalho: número fiscal quando há, senão o do documento. Sem chave, nada. */
+export function citedInvoiceFrom(raw: unknown): { Key: string; Text: string } {
+	const o = raw as { Key?: string; InvoiceNumber?: string; TaxDocumentNumber?: string };
+	if (!o?.Key) return null;
+
+	const number = o.TaxDocumentNumber?.trim() || o.InvoiceNumber?.trim();
+	return { Key: o.Key, Text: number ? `NF ${number}` : "NF citada" };
+}
+
+/** Guid igual sem diferenciar maiúscula (a chave da rota e a do OData podem divergir na caixa). */
+export function sameKey(a: string, b: string): boolean {
+	return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 }

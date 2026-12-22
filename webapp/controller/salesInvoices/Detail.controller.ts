@@ -48,12 +48,13 @@ import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
   CoverageLinkDelivery, CoverageLinkLimits, FiscalCoverageSummary, InvoiceCoverageLine, InvoiceCoverageLink, InvoiceCoverageView,
   formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
-  suggestLink, validateLink, linkLimitText, proportionalLinkAmount, adjustmentAllocateSeed,
+  suggestLink, validateLink, linkLimitText, proportionalLinkAmount, adjustmentAllocateSeed, canReverseCoverageLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
-import { AdjustmentType, citedInvoiceFrom, citedInvoiceReadUrl, isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
+import { AdjustmentType, citedInvoiceFrom, citedInvoiceUrl, citedOriginKeyFrom, citedOriginKeyUrl, isFiscalOnlyInvoice, sameKey } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import formatter from "siagrob1/model/formatter";
 import Fragment from "sap/ui/core/Fragment";
+import Log from "sap/base/Log";
 
 /**
  * @namespace siagrob1.controller.salesInvoices
@@ -239,7 +240,6 @@ export default class Detail extends BaseController {
     return canRemoveSalesReturnTaxDocument(
       Detail.returnFields(isNfeReturn, invoiceStatus, nfeStatus, issuedByThirdParty, invoiceType), sapMode);
   }
-
 
   /** "Concluir confirmação": regra em `canCompleteNfeConfirmation`. */
   isCompleteNfeConfirmationVisible(invoiceStatus: string, nfeStatus: string, isNfeReturn: boolean,
@@ -1099,25 +1099,37 @@ export default class Detail extends BaseController {
   }
 
   /**
-   * NF citada do complemento / devolução fiscal, para o link do cabeçalho. Uma leitura explícita (`$select` + `$expand`):
-   * a navegação no binding do documento e a propriedade tardia dão 404 nesta API, e o resumo da cobertura não traz o
-   * número da NF citada. Só para ajuste (o tipo vem da própria entidade já carregada). Falha ou resposta de outro
-   * documento: sem link, sem mensagem (o documento continua utilizável).
+   * NF citada do complemento / devolução fiscal, para o link do cabeçalho. Duas leituras explícitas de escalares, sem
+   * `$expand` (o GET por chave não carrega a navegação, e a navegação / propriedade tardia dão 404): (1) a chave da NF
+   * citada no cabeçalho; (2) o número dessa NF. O resumo da cobertura não traz a NF citada, então, se o cabeçalho não
+   * tem a chave (complemento que cita só pela linha), não há link. Só para ajuste. Resposta de outro documento (depois de
+   * qualquer das duas esperas) é descartada; falha vai ao console, sem mensagem (o documento continua utilizável).
    */
   private async refreshCitedInvoice(id: string): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
-    const currentKey = (): string => this.getView().getBindingContext()?.getProperty("Key") as string;
+    const stale = (): boolean => !sameKey(this.getView().getBindingContext()?.getProperty("Key") as string, id);
     try {
       const type = await (this.getView().getBindingContext() as Context)?.requestProperty("InvoiceType") as string;
-      if (!isFiscalOnlyInvoice(type) || currentKey() !== id) return;
+      if (!isFiscalOnlyInvoice(type) || stale()) return;
 
-      const result = await sendJson("GET", citedInvoiceReadUrl(ServerRoutes.salesInvoicesEntitySet, id));
-      if (!result.ok || currentKey() !== id) return;
+      const header = await sendJson("GET", citedOriginKeyUrl(ServerRoutes.salesInvoicesEntitySet, id));
+      if (!header.ok || stale()) return;
 
-      uiModel.setProperty("/citedInvoice", citedInvoiceFrom(result.data));
-    } catch {
-      // sem link: a NF citada não é essencial para operar o documento
+      const originKey = citedOriginKeyFrom(header.data);
+      if (!originKey) return;
+
+      const origin = await sendJson("GET", citedInvoiceUrl(ServerRoutes.salesInvoicesEntitySet, originKey));
+      if (!origin.ok || stale()) return;
+
+      uiModel.setProperty("/citedInvoice", citedInvoiceFrom(origin.data));
+    } catch (e) {
+      Log.warning(`NF citada do documento ${id} não lida: ${(e as Error)?.message ?? ""}`, undefined, "salesInvoices.Detail");
     }
+  }
+
+  /** "Estornar vínculo" visível por vínculo (regra em `canReverseCoverageLink`). */
+  canReverseLink(isAdjustmentLink: boolean, canManage: boolean, canManageAdjustments: boolean): boolean {
+    return canReverseCoverageLink(isAdjustmentLink, { CanManage: canManage, CanManageAdjustments: canManageAdjustments });
   }
 
   /** Abre o detalhe da NF citada. */

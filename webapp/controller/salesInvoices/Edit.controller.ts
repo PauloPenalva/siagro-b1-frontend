@@ -5,6 +5,7 @@ import MessageToast from "sap/m/MessageToast";
 import Context from "sap/ui/model/odata/v4/Context";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import { BaseController } from "./BaseController";
+import { isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 
 /**
  * @namespace siagrob1.controller.salesInvoices
@@ -43,9 +44,26 @@ export default class Edit extends BaseController {
 			void this.refreshNfeHeaderFromContext();
 			void this.refreshNfeReturnFromContext();
 			void this.refreshIcmsComplementFromContext();
+			void this.refuseFiscalOnlyEdit(id);
 			return;
 		}
 
+	}
+
+	/**
+	 * Complemento e devolução fiscal (GAC-1226) não se editam (o servidor trava): quem chega pela URL direta volta ao
+	 * detalhe, com o aviso.
+	 */
+	private async refuseFiscalOnlyEdit(id: string): Promise<void> {
+		try {
+			const type = await (this.getView().getBindingContext() as Context)?.requestProperty("InvoiceType") as string;
+			if (!isFiscalOnlyInvoice(type)) return;
+
+			MessageToast.show("Documento de ajuste fiscal não pode ser alterado.");
+			this.navTo("salesInvoicesDetail", { id });
+		} catch {
+			// sem o tipo, vale o que o servidor decidir ao gravar
+		}
 	}
 
 	async onSave() {
