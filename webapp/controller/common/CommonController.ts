@@ -843,8 +843,7 @@ export default abstract class CommonController extends BaseController {
     const uiModel = this.getModel("ui") as JSONModel;
     uiModel.setProperty("/paymentConditionName", "");
 
-    // -1 é o marcador "sem condição própria" (a da NF citada, no complemento): não existe no SAP, não se pergunta.
-    if (code == null || code === "" || Number(code) < 0) {
+    if (code == null || code === "") {
       return;
     }
 
