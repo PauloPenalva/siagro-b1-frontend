@@ -140,3 +140,11 @@ QUnit.test("adjustmentListPayload: só o preenchido; datas locais como yyyy-MM-d
 	assert.strictEqual(localDateText(new Date(2026, 0, 2, 0, 5)), "2026-01-02");
 	assert.strictEqual(adjustmentListPayload({ onlyUnallocated: false }).OnlyUnallocated, undefined);
 });
+
+QUnit.test("localDateText: vazio para texto em branco e Date inválida; nunca NaN", function (assert) {
+	assert.strictEqual(localDateText("   "), "");
+	assert.strictEqual(localDateText(""), "");
+	assert.strictEqual(localDateText(new Date("lixo")), "");
+	assert.strictEqual(localDateText(" 2026-12-22T00:00:00"), "2026-12-22");
+	assert.deepEqual(adjustmentListPayload({ dateFrom: new Date("lixo"), dateTo: "  " }), {}, "data inválida não vai no corpo");
+});

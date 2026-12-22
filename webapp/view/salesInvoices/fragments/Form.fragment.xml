@@ -73,7 +73,7 @@
             </Select>
             <Label text="Tipo"/>
             <Select 
-              editable="{= ${ui>/editable} === true &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' }"
+              editable="{= ${ui>/editable} === true &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'Complement' &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'FiscalReturn' }"
               forceSelection="false"
               required="true"
               selectedKey="{

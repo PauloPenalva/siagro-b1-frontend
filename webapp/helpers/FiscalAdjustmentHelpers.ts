@@ -227,7 +227,8 @@ export interface AdjustmentListFilter {
 
 /** "yyyy-MM-dd" do dia local (nunca toISOString, que é UTC e desloca o dia à noite). */
 export function localDateText(value: Date | string): string {
-	if (typeof value === "string") return value.slice(0, 10);
+	if (typeof value === "string") return value.trim().slice(0, 10);
+	if (!(value instanceof Date) || Number.isNaN(value.getTime())) return "";
 	const pad = (n: number) => String(n).padStart(2, "0");
 	return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
 }
@@ -241,8 +242,10 @@ export function adjustmentListPayload(filter: AdjustmentListFilter): Record<stri
 	if (text(filter?.customerContractNumber)) body.CustomerContractNumber = text(filter.customerContractNumber);
 	if (text(filter?.status)) body.Status = text(filter.status);
 	if (filter?.onlyUnallocated === true) body.OnlyUnallocated = true;
-	if (filter?.dateFrom) body.DateFrom = localDateText(filter.dateFrom);
-	if (filter?.dateTo) body.DateTo = localDateText(filter.dateTo);
+	const from = filter?.dateFrom ? localDateText(filter.dateFrom) : "";
+	const to = filter?.dateTo ? localDateText(filter.dateTo) : "";
+	if (from) body.DateFrom = from;
+	if (to) body.DateTo = to;
 	return body;
 }
 
