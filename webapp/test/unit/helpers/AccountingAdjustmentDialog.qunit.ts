@@ -89,3 +89,15 @@ QUnit.test("accountingAdjustmentSearchBody: cliente, só definitivas com saldo e
 		InvoiceNumber: "D1",
 	}, "o código do contrato é só da tela; texto aparado; vazio não vai");
 });
+
+QUnit.test("F-2: accountingAdjustmentStateFor guarda o saldo numérico do par (null = desconhecido)", function (assert) {
+	const state = accountingAdjustmentStateFor(delivery(), null);
+	assert.strictEqual(state.BalanceQuantity, -500);
+	assert.strictEqual(state.BalanceAmount, -450);
+	const unknown = accountingAdjustmentStateFor(delivery({ balanceQuantity: null, balanceAmount: 12.5 }), null);
+	assert.strictEqual(unknown.BalanceQuantity, null, "desconhecido não vira zero");
+	assert.strictEqual(unknown.BalanceAmount, 12.5);
+	const none = accountingAdjustmentStateFor(null, null);
+	assert.strictEqual(none.BalanceQuantity, null, "sem par");
+	assert.strictEqual(none.BalanceAmount, null);
+});

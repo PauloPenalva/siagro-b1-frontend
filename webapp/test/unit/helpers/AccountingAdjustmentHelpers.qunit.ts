@@ -1,6 +1,6 @@
 import {
 	AccountingAdjustmentState, canAdjustAccounting, accountingAdjustmentSeed, validateAccountingAdjustment,
-	accountingAdjustmentBody,
+	accountingAdjustmentBody, accountingAdjustmentWarnings,
 } from "siagrob1/helpers/AccountingAdjustmentHelpers";
 import {
 	FiscalCoverageDelivery, FiscalCoverageOptions, normalizeCoverageOptions, normalizeCoverage,
@@ -65,4 +65,41 @@ QUnit.test("accountingAdjustmentBody: nomes do servidor, números com o sinal do
 	const only = accountingAdjustmentBody(state({ Quantity: "", Amount: "10,005" }));
 	assert.strictEqual(only.Quantity, 0);
 	assert.strictEqual(only.Amount, 10, "meio para o par em 2 casas");
+});
+
+/* Revisão final da parte B (F-2): o servidor não confere sinal nem tamanho; o diálogo avisa e pede confirmação. */
+
+QUnit.module("AccountingAdjustmentHelpers - avisos de saldo (F-2)");
+
+const BALANCE = { BalanceQuantity: -500, BalanceAmount: -450 };
+
+QUnit.test("accountingAdjustmentWarnings: igual ao saldo, vazio e zero não avisam", function (assert) {
+	assert.deepEqual(accountingAdjustmentWarnings(state(), BALANCE), [], "o saldo, com o sinal");
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "-499,999", Amount: "-449,99" }), BALANCE), [], "dentro do saldo");
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "", Amount: "0" }), BALANCE), [], "vazio e zero");
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "-500,0004", Amount: "-450,004" }), BALANCE), [],
+		"abaixo da tolerância (0,001 kg e 0,005 R$)");
+});
+
+QUnit.test("accountingAdjustmentWarnings: 1 g acima do saldo avisa só o kg", function (assert) {
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "-500,001" }), BALANCE),
+		["kg: -500,001 kg passa do saldo de -500 kg."]);
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Amount: "-450,01" }), BALANCE),
+		["R$: R$ -450,01 passa do saldo de R$ -450,00."], "1 centavo acima");
+});
+
+QUnit.test("accountingAdjustmentWarnings: sinal trocado só no R$", function (assert) {
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Amount: "450,00" }), BALANCE),
+		["R$: R$ 450,00 tem o sinal oposto ao do saldo (R$ -450,00)."]);
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "500", Amount: "450" }), BALANCE).length, 2, "os dois");
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "10", Amount: "" }), { BalanceQuantity: 0, BalanceAmount: -450 }),
+		["kg: 10 kg passa do saldo de 0 kg."], "saldo zero em kg: qualquer kg passa");
+});
+
+QUnit.test("accountingAdjustmentWarnings: saldo desconhecido não avisa", function (assert) {
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "99.999", Amount: "1" }), { BalanceQuantity: null, BalanceAmount: null }), []);
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "99.999", Amount: "1" }), null), []);
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "99.999", Amount: "-450" }), { BalanceQuantity: null, BalanceAmount: -450 }),
+		[], "só o R$ conhecido e dentro");
+	assert.deepEqual(accountingAdjustmentWarnings(state({ Quantity: "x" }), BALANCE), [], "ilegível: a validação recusa antes");
 });

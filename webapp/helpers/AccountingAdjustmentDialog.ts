@@ -11,9 +11,10 @@ import FilterOperator from "sap/ui/model/FilterOperator";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import {
-	AccountingAdjustmentState, accountingAdjustmentBody, accountingAdjustmentSeed, canAdjustAccounting,
-	validateAccountingAdjustment,
+	AccountingAdjustmentState, accountingAdjustmentBody, accountingAdjustmentSeed, accountingAdjustmentWarnings,
+	canAdjustAccounting, validateAccountingAdjustment,
 } from "siagrob1/helpers/AccountingAdjustmentHelpers";
+import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { adjustmentContractValueHelp } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import {
@@ -49,6 +50,9 @@ export type AccountingAdjustmentPairState = AccountingAdjustmentState & {
 	PairText: string;
 	/** "Saldo: -500 kg · R$ -450,00"; "Saldo: desconhecido" sem saldo apurado. */
 	BalanceText: string;
+	/** Saldo numérico do par, com sinal (os avisos de `accountingAdjustmentWarnings`); null = desconhecido ou sem par. */
+	BalanceQuantity: number;
+	BalanceAmount: number;
 };
 
 /** Opções "tudo ligado": o filtro de par da busca olha só a entrega (a tela já conferiu chave e permissão). */
@@ -102,6 +106,8 @@ export function accountingAdjustmentStateFor(
 		AccountingReference: typed?.AccountingReference ?? "",
 		PairText: pairText(pair),
 		BalanceText: balanceText(pair),
+		BalanceQuantity: typeof pair?.BalanceQuantity === "number" ? pair.BalanceQuantity : null,
+		BalanceAmount: typeof pair?.BalanceAmount === "number" ? pair.BalanceAmount : null,
 	};
 }
 
@@ -217,6 +223,17 @@ export default class AccountingAdjustmentDialog {
 
 	async onSave(): Promise<void> {
 		if (this._inFlight) return;
+		// Antes da confirmação: um duplo clique não abre duas (o mesmo molde do CustomerReturnDialog.onSave).
+		this._inFlight = true;
+		try {
+			await this.save();
+		} finally {
+			this.model().setProperty("/Busy", false);
+			this._inFlight = false;
+		}
+	}
+
+	private async save(): Promise<void> {
 		const s = this.state();
 		if (!s.DeliveryItemKey || !s.SalesContractKey) {
 			MessageBox.warning("Escolha a entrega.");
@@ -227,21 +244,19 @@ export default class AccountingAdjustmentDialog {
 			MessageBox.warning(message);
 			return;
 		}
-		this._inFlight = true;
+		// O servidor não confere sinal nem tamanho contra o saldo (por desenho): o diálogo avisa e pede confirmação.
+		const warnings = accountingAdjustmentWarnings(s, s);
+		if (warnings.length > 0 && !await confirmDialog(`${warnings.join("\n")}\n\nGravar mesmo assim?`, "Ajuste contábil")) return;
+
 		this.model().setProperty("/Busy", true);
-		try {
-			const result = await sendJson("POST", ServerRoutes.fiscalAccountingAdjustmentsCreate, accountingAdjustmentBody(s));
-			if (!result.ok) {
-				MessageBox.error(result.message);
-				return;
-			}
-			this._dialog.close();
-			MessageToast.show("Ajuste contábil gravado.");
-			this.host.onCreated?.();
-		} finally {
-			this.model().setProperty("/Busy", false);
-			this._inFlight = false;
+		const result = await sendJson("POST", ServerRoutes.fiscalAccountingAdjustmentsCreate, accountingAdjustmentBody(s));
+		if (!result.ok) {
+			MessageBox.error(result.message);
+			return;
 		}
+		this._dialog.close();
+		MessageToast.show("Ajuste contábil gravado.");
+		this.host.onCreated?.();
 	}
 
 	onCancel(): void {
@@ -254,8 +269,10 @@ export default class AccountingAdjustmentDialog {
 	}
 
 	async onCustomerValueHelp(): Promise<void> {
+		// Com os inativos (includeInactive): o ajuste contábil fecha entregas antigas, de clientes que já podem estar
+		// inativos no SAP. Só neste diálogo; o da devolução do cliente segue só com os ativos.
 		const ctx = await DialogHelper.openTableSelectDialog(this.host.controller, "CostumersSelectDialog",
-			["CardCode", "CardName", "CardFName"], [new Filter("CardType", FilterOperator.EQ, "C")]);
+			["CardCode", "CardName", "CardFName"], [new Filter("CardType", FilterOperator.EQ, "C")], undefined, undefined, true);
 		if (!ctx) return;
 		const cardCode = ctx.getProperty("CardCode") as string;
 		if (cardCode === this.state().CardCode) return;
@@ -275,9 +292,10 @@ export default class AccountingAdjustmentDialog {
 		this.model().setProperty("/Search/ItemName", ctx.getProperty("ItemName") as string);
 	}
 
-	/** Limpar o produto (ícone do Input) limpa também o nome. */
-	onItemChange(): void {
-		if (!this.state().Search?.ItemCode) this.model().setProperty("/Search/ItemName", "");
+	/** Botão "Limpar produto" (não o ícone do Input, que com valueHelpOnly também abre o value help): código e nome. */
+	onItemClear(): void {
+		this.model().setProperty("/Search/ItemCode", "");
+		this.model().setProperty("/Search/ItemName", "");
 	}
 
 	async onContractValueHelp(): Promise<void> {
@@ -289,8 +307,10 @@ export default class AccountingAdjustmentDialog {
 		this.model().setProperty("/Search/SalesContractCode", ctx.getProperty("Code") as string);
 	}
 
-	onContractChange(): void {
-		if (!this.state().Search?.SalesContractCode) this.model().setProperty("/Search/SalesContractKey", "");
+	/** Botão "Limpar contrato": chave e código juntos (a busca não filtra por um contrato que não aparece). */
+	onContractClear(): void {
+		this.model().setProperty("/Search/SalesContractKey", "");
+		this.model().setProperty("/Search/SalesContractCode", "");
 	}
 
 	/** "Buscar entregas": as definitivas com saldo do cliente, pelos filtros. A recusa do servidor fica na faixa. */
