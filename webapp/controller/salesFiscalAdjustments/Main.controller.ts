@@ -7,7 +7,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
 import {
-	AdjustmentListRow, adjustmentContractValueHelp, canAllocateAdjustment, normalizeAdjustmentRow,
+	AdjustmentListRow, adjustmentContractValueHelp, adjustmentListBlockMessage, canAllocateAdjustment, normalizeAdjustmentRow,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, adjustmentListPayload } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import {
@@ -29,8 +29,6 @@ type AdjustmentFilter = {
 	OnlyUnallocated: boolean;
 };
 
-const NO_PERMISSION = "Você não tem permissão para ajustes fiscais.";
-const OPTIONS_FAILED = "Não foi possível ler as opções dos ajustes fiscais. Atualize a página para tentar de novo.";
 
 /**
  * Ajustes fiscais de venda (GAC-1226 parte A, §9.2): lista Complementos e Devoluções fiscais com o saldo a ratear, emite
@@ -96,13 +94,11 @@ export default class Main extends CommonController {
 
 	async onSearch(): Promise<void> {
 		const options = this.options();
-		if (this._optionsFailed) {
-			this.listModel().setData({ ...Main.emptyList(), Error: OPTIONS_FAILED });
-			return;
-		}
-		if (options.CanManageAdjustments !== true) {
-			// O servidor recusaria com 403: a faixa diz o porquê sem ir até ele.
-			this.listModel().setData({ ...Main.emptyList(), Error: NO_PERMISSION });
+		// Falha de leitura, ajustes não ligados (STANDALONE ou cobertura desligada) ou sem permissão: a faixa diz qual,
+		// sem ir ao servidor (que recusaria com 403).
+		const block = adjustmentListBlockMessage(options, this._optionsFailed);
+		if (block) {
+			this.listModel().setData({ ...Main.emptyList(), Error: block });
 			return;
 		}
 		const f = this.filter();

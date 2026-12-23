@@ -2,7 +2,7 @@ import Filter from "sap/ui/model/Filter";
 import FilterOperator from "sap/ui/model/FilterOperator";
 import {
 	AdjustmentAllocationRow, AdjustmentType, adjustmentAllocateBody, adjustmentCreateBody, adjustmentTypeText,
-	ProposalCap, allocationTotals, capValues, documentTotals, validateAdjustment,
+	ProposalCap, allocationTotals, capValues, documentTotals, roundAmount, roundQuantity, validateAdjustment,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
 import { SapOption } from "siagrob1/helpers/SapOptions";
@@ -23,8 +23,8 @@ export interface AdjustmentEditorRow extends AdjustmentAllocationRow {
 	ContractCode: string;
 	LoadCode: string;
 	/** Saldo da entrega com sinal (Real − Fiscal: positivo = falta de NF, negativo = sobra); null = desconhecido. */
-	SaldoQuantity: number;
-	SaldoAmount: number;
+	SignedBalanceQuantity: number;
+	SignedBalanceAmount: number;
 }
 
 /** Formulário de emissão (modelo do diálogo). Números chegam como o texto digitado em pt-BR. */
@@ -104,7 +104,8 @@ export function adjustmentCreateRequest(state: AdjustmentFormState): AdjustmentR
 		if (usageCode === null || Number.isNaN(usageCode)) return refuse("Informe a utilização do complemento.");
 		const parsedAmount = parseBrNumber(state.AmountText);
 		if (Number.isNaN(parsedAmount)) return refuse("Valor do complemento inválido.");
-		amount = parsedAmount ?? 0;
+		// 2 casas antes de teto e corpo: o servidor recusa mais que isso.
+		amount = roundAmount(parsedAmount ?? 0);
 		paymentConditionCode = code(state.PaymentConditionCode);
 		if (Number.isNaN(paymentConditionCode)) return refuse("Condição de pagamento inválida.");
 	}
@@ -113,7 +114,8 @@ export function adjustmentCreateRequest(state: AdjustmentFormState): AdjustmentR
 	if (!valueOnly) {
 		const parsedQuantity = parseBrNumber(state.QuantityText);
 		if (Number.isNaN(parsedQuantity)) return refuse("Quantidade inválida.");
-		quantity = parsedQuantity ?? 0;
+		// 3 casas antes do kg do documento (quantidade × fator) e do corpo: o servidor recusa mais que isso.
+		quantity = roundQuantity(parsedQuantity ?? 0);
 		if (complement && !(quantity > 0)) return refuse("Informe a quantidade do complemento ou marque \"Só valor\".");
 	}
 
@@ -214,8 +216,8 @@ export function editorRows(
 			DocumentText: documentText,
 			ContractCode: d.ContractCode ?? "",
 			LoadCode: d.LoadCode ?? "",
-			SaldoQuantity: typeof d.BalanceQuantity === "number" ? d.BalanceQuantity : null,
-			SaldoAmount: typeof d.BalanceAmount === "number" ? d.BalanceAmount : null,
+			SignedBalanceQuantity: typeof d.BalanceQuantity === "number" ? d.BalanceQuantity : null,
+			SignedBalanceAmount: typeof d.BalanceAmount === "number" ? d.BalanceAmount : null,
 		});
 	}
 	return [...kept, ...added];
@@ -234,8 +236,8 @@ export function fillFromBalance<T extends AdjustmentAllocationRow>(rows: T[], va
 	const used = { quantity: 0, amount: 0 };
 	for (const r of list) {
 		if (!hasTyped(r)) continue;
-		used.quantity += parseBrNumber(r.Quantity) || 0;
-		used.amount += parseBrNumber(r.Amount) || 0;
+		used.quantity += roundQuantity(parseBrNumber(r.Quantity) || 0);
+		used.amount += roundAmount(parseBrNumber(r.Amount) || 0);
 	}
 	const empty = list.filter(r => !hasTyped(r));
 	const quantities = capValues(empty.map(r => !valueOnly && r.BalanceQuantity > 0 ? r.BalanceQuantity : 0), cap?.quantity, 3, used.quantity);
@@ -371,9 +373,52 @@ export function originInvoiceFilter(type: AdjustmentType, cardCode: string, extr
 	].filter(Boolean).join(" and ");
 }
 
-/** A NF já escolhida ainda serve depois de trocar o tipo? `issuedBySiagro` null = desconhecido (seed): fica. */
-export function originStillQualifies(type: AdjustmentType, issuedBySiagro: boolean): boolean {
-	return type !== "FiscalReturn" || issuedBySiagro !== false;
+/**
+ * Quantidade e valor digitados no cabeçalho do diálogo, como números já em 3 e 2 casas (meio para o par, como o
+ * servidor); ilegível ou vazio = undefined (desconhecido). Mesma leitura do teto, do rodapé e do pedido.
+ */
+export function typedDocument(quantityText: string, amountText: string): { quantity: number; amount: number } {
+	const quantity = parseBrNumber(quantityText);
+	const amount = parseBrNumber(amountText);
+	return {
+		quantity: Number.isFinite(quantity) ? roundQuantity(quantity) : undefined,
+		amount: Number.isFinite(amount) ? roundAmount(amount) : undefined,
+	};
+}
+
+/**
+ * Textos do "emitir sem ratear". Só a tela avulsa é a tela onde se rateia depois ("nesta tela"); da carga o documento
+ * fica com saldo a ratear em "Ajustes fiscais de venda", e quem não tem a permissão não é mandado para uma tela que não
+ * abre.
+ */
+export function allocateLaterTexts(fromLoad: boolean, canManageAdjustments: boolean): { note: string; confirm: string } {
+	if (!fromLoad) {
+		return {
+			note: "Opcional: sem rateio o documento é emitido e fica com saldo a ratear nesta tela.",
+			confirm: " Sem rateio: rateie depois nesta tela.",
+		};
+	}
+	return {
+		note: "Opcional: sem rateio o documento é emitido e fica com saldo a ratear.",
+		confirm: canManageAdjustments === true
+			? " Sem rateio: rateie depois em \"Ajustes fiscais de venda\"."
+			: " Sem rateio: peça a quem tem acesso a \"Ajustes fiscais de venda\" para ratear.",
+	};
+}
+
+/**
+ * Faixa que barra a lista "Ajustes fiscais de venda"; null = a lista abre. As opções vêm todas desligadas (Enabled
+ * false) em STANDALONE e com a cobertura fiscal desligada, também para ADMIN: isso não é falta de permissão. As duas
+ * causas chegam iguais (o servidor não diz qual), por isso uma frase só. A chave "Ajustes fiscais" desligada só barra
+ * criar: a lista e o ratear seguem.
+ */
+export function adjustmentListBlockMessage(
+	options: { Enabled: boolean; CanManageAdjustments: boolean }, optionsFailed: boolean,
+): string {
+	if (optionsFailed) return "Não foi possível ler as opções dos ajustes fiscais. Atualize a página para tentar de novo.";
+	if (options?.Enabled !== true) return "Os ajustes fiscais não estão ligados nesta empresa.";
+	if (options.CanManageAdjustments !== true) return "Você não tem permissão para ajustes fiscais.";
+	return null;
 }
 
 /**

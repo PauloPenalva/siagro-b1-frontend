@@ -1779,8 +1779,14 @@ export default class Detail extends BaseController {
     const binding = (this.getModel() as ODataModel).bindList(
       `/ShipmentLoads(${loadKey})/Invoices`, undefined, undefined, undefined,
       { $select: "Key,InvoiceNumber,TaxDocumentNumber,InvoiceType,InvoiceStatus,SapDocEntry,SapDraftEntry,CardCode,CardName" });
-    const contexts = await binding.requestContexts(0, Infinity);
-    return contexts.map(ctx => ctx.getObject() as LoadInvoiceRow);
+    // Binding por clique: destruído depois de ler, para não ficar preso ao modelo a cada "Ajuste fiscal".
+    try {
+      const contexts = await binding.requestContexts(0, Infinity);
+      // Cópias: o cache do binding vai embora com ele.
+      return contexts.map(ctx => ({ ...(ctx.getObject() as LoadInvoiceRow) }));
+    } finally {
+      binding.destroy();
+    }
   }
 
   /**

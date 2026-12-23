@@ -23,6 +23,18 @@ export interface AdjustmentAllocationRow {
 const QUANTITY_TOLERANCE = 0.001;
 const AMOUNT_TOLERANCE = 0.005;
 
+/**
+ * Meio para o par sobre inteiro escalado, como o `decimal.Round(…, ToEven)` do servidor. O toPrecision tira o ruído
+ * binário antes de decidir se é meio (2,5 × 2,01 = 5,0249999… no ponto flutuante).
+ */
+function roundHalfEven(value: number, decimals: number): number {
+	const scaled = Number((Math.abs(value) * 10 ** decimals).toPrecision(15));
+	const floor = Math.floor(scaled);
+	const diff = scaled - floor;
+	const result = Math.abs(diff - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+	return Math.sign(value) * result / 10 ** decimals || 0;
+}
+
 /** Meio para cima sobre inteiro escalado (1,005 → 1,01); o toPrecision tira o ruído binário de 1,005 × 100. */
 function round(value: number, decimals: number): number {
 	const factor = 10 ** decimals;
@@ -34,6 +46,26 @@ function round(value: number, decimals: number): number {
 function typed(text: string): number {
 	const n = parseBrNumber(text);
 	return n === null || Number.isNaN(n) ? 0 : n;
+}
+
+/**
+ * kg digitado em 3 casas e R$ em 2, meio para o par, como o servidor: ele RECUSA mais casas que isso, então o cliente
+ * arredonda antes de calcular teto/totais e antes de montar o corpo (nem mais estrito nem mais frouxo que ele).
+ */
+export function roundQuantity(value: number): number {
+	return roundHalfEven(value, 3);
+}
+
+export function roundAmount(value: number): number {
+	return roundHalfEven(value, 2);
+}
+
+function typedQuantity(text: string): number {
+	return roundQuantity(typed(text));
+}
+
+function typedAmount(text: string): number {
+	return roundAmount(typed(text));
 }
 
 function isUnreadable(text: string): boolean {
@@ -85,22 +117,10 @@ export interface ProposalCap {
 	amount?: number;
 }
 
-/**
- * Meio para o par sobre inteiro escalado, como o `decimal.Round(…, ToEven)` do servidor. O toPrecision tira o ruído
- * binário antes de decidir se é meio (2,5 × 2,01 = 5,0249999… no ponto flutuante).
- */
-function roundHalfEven(value: number, decimals: number): number {
-	const scaled = Number((Math.abs(value) * 10 ** decimals).toPrecision(15));
-	const floor = Math.floor(scaled);
-	const diff = scaled - floor;
-	const result = Math.abs(diff - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
-	return Math.sign(value) * result / 10 ** decimals || 0;
-}
-
-/** R$ de uma devolução fiscal: quantidade × preço da linha citada, 2 casas, meio para o par (o teto do servidor). */
+/** R$ de uma devolução fiscal: quantidade (3 casas) × preço da linha citada, 2 casas, meio para o par (o teto do servidor). */
 export function returnDocumentAmount(quantity: number, unitPrice: number): number {
 	if (!(Number(quantity) > 0) || !(Number(unitPrice) > 0)) return 0;
-	return roundHalfEven(Number(quantity) * Number(unitPrice), 2);
+	return roundAmount(roundQuantity(Number(quantity)) * Number(unitPrice));
 }
 
 /** Complemento do produto: o que decide o kg de uma unidade comercial. */
@@ -120,9 +140,20 @@ export function kgFactor(lineUnit: string, complement?: KgComplement): number {
 	return complement && Number(complement.CommercialFactor) > 0 && unit === commercial ? Number(complement.CommercialFactor) : undefined;
 }
 
-/** kg do documento = quantidade na unidade da linha × fator, 3 casas; fator desconhecido = desconhecido. */
+/**
+ * Fator de kg da linha citada; sem linha (nenhuma NF ou linha escolhida ainda) é desconhecido, não 1: o kgFactor trata
+ * unidade vazia como kg, o que só vale para uma linha que existe.
+ */
+export function lineKgFactor(line: { UnitOfMeasureCode?: string }, complement?: KgComplement): number {
+	return line ? kgFactor(line.UnitOfMeasureCode, complement) : undefined;
+}
+
+/**
+ * kg do documento = quantidade na unidade da linha (já em 3 casas) × fator, 3 casas, meio para o par como o servidor;
+ * fator desconhecido = desconhecido.
+ */
 export function documentKg(quantity: number, factor: number): number {
-	return Number(factor) > 0 && Number(quantity) >= 0 ? round(Number(quantity) * Number(factor), 3) : undefined;
+	return Number(factor) > 0 && Number(quantity) >= 0 ? roundQuantity(roundQuantity(Number(quantity)) * Number(factor)) : undefined;
 }
 
 export interface DocumentTotalsInput {
@@ -148,7 +179,7 @@ export function documentTotals(input: DocumentTotalsInput): ProposalCap {
 	if (input.type === "FiscalReturn") {
 		amount = quantity !== undefined && Number(input.unitPrice) > 0 ? returnDocumentAmount(quantity, input.unitPrice) : undefined;
 	} else {
-		amount = Number(input.amount) > 0 ? round(Number(input.amount), 2) : undefined;
+		amount = Number(input.amount) > 0 ? roundAmount(Number(input.amount)) : undefined;
 	}
 	return { quantity: kg, amount };
 }
@@ -213,8 +244,8 @@ export function allocationTotals(rows: AdjustmentAllocationRow[]): { quantity: n
 	let quantity = 0;
 	let amount = 0;
 	for (const r of rows ?? []) {
-		quantity += round(typed(r.Quantity), 3);
-		amount += round(typed(r.Amount), 2);
+		quantity += typedQuantity(r.Quantity);
+		amount += typedAmount(r.Amount);
 	}
 	return { quantity: round(quantity, 3), amount: round(amount, 2) };
 }
@@ -247,7 +278,7 @@ export function validateAdjustment(input: AdjustmentInput): string {
 	const rows = input.rows ?? [];
 	const unreadable = unreadableRowMessage(rows);
 	if (unreadable) return unreadable;
-	if (input.valueOnly && rows.some(r => typed(r.Quantity) > 0)) {
+	if (input.valueOnly && rows.some(r => typedQuantity(r.Quantity) > 0)) {
 		return "Documento só de valor não ratea em kg.";
 	}
 
@@ -273,8 +304,8 @@ export function allocationPayload(rows: AdjustmentAllocationRow[]): {
 	if (unreadable) throw new Error(unreadable);
 	const payload = { DeliveryItemKeys: [] as string[], SalesContractKeys: [] as string[], Quantities: [] as number[], Amounts: [] as number[] };
 	for (const r of rows ?? []) {
-		const quantity = round(typed(r.Quantity), 3);
-		const amount = round(typed(r.Amount), 2);
+		const quantity = typedQuantity(r.Quantity);
+		const amount = typedAmount(r.Amount);
 		if (!(quantity > 0) && !(amount > 0)) continue;
 		payload.DeliveryItemKeys.push(r.DeliveryItemKey);
 		payload.SalesContractKeys.push(r.SalesContractKey);
@@ -305,8 +336,8 @@ export function adjustmentCreateBody(input: AdjustmentCreateInput): Record<strin
 	const body: Record<string, unknown> = { Type: input.type, OriginInvoiceKey: input.originInvoiceKey };
 	if (input.originItemKey) body.OriginItemKey = input.originItemKey;
 	if (typeof input.usageCode === "number") body.UsageCode = input.usageCode;
-	if (Number(input.quantity) > 0) body.Quantity = Number(input.quantity);
-	if (Number(input.amount) > 0) body.Amount = Number(input.amount);
+	if (Number(input.quantity) > 0) body.Quantity = roundQuantity(Number(input.quantity));
+	if (Number(input.amount) > 0) body.Amount = roundAmount(Number(input.amount));
 	if (typeof input.paymentConditionCode === "number") body.PaymentConditionCode = input.paymentConditionCode;
 	if (input.taxPayerComments?.trim()) body.TaxPayerComments = input.taxPayerComments.trim();
 	if (input.shipmentLoadKey) body.ShipmentLoadKey = input.shipmentLoadKey;
@@ -361,8 +392,8 @@ export function adjustmentListPayload(filter: AdjustmentListFilter): Record<stri
 /** Aviso (não bloqueia) quando o rateio passa do saldo da entrega: o saldo troca de sinal. Saldo desconhecido não avisa. */
 export function overBalanceWarning(rows: AdjustmentAllocationRow[]): string {
 	const over = (rows ?? []).filter(r =>
-		(typeof r.BalanceQuantity === "number" && round(typed(r.Quantity), 3) > round(r.BalanceQuantity, 3) + 1e-9)
-		|| (typeof r.BalanceAmount === "number" && round(typed(r.Amount), 2) > round(r.BalanceAmount, 2) + 1e-9));
+		(typeof r.BalanceQuantity === "number" && typedQuantity(r.Quantity) > round(r.BalanceQuantity, 3) + 1e-9)
+		|| (typeof r.BalanceAmount === "number" && typedAmount(r.Amount) > round(r.BalanceAmount, 2) + 1e-9));
 	if (over.length === 0) return null;
 	return over.length === 1
 		? `O saldo da entrega ${over[0].Label} vai inverter.`

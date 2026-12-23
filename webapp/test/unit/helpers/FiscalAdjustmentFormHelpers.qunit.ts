@@ -1,9 +1,10 @@
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentCreateRequest, adjustmentAllocateRequest, allocationSummary,
 	allocateValueOnly, canAllocateAdjustment, editorRows, fillFromBalance, kgEditable, normalizeAdjustmentRow,
-	adjustmentContractValueHelp, originInvoiceFilter, originStillQualifies, paymentConditionChoices, seededQuantity,
+	adjustmentContractValueHelp, adjustmentListBlockMessage, allocateLaterTexts, originInvoiceFilter, paymentConditionChoices,
+	seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
-import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { FiscalCoverageDelivery, FiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 QUnit.module("FiscalAdjustmentFormHelpers");
 
@@ -28,7 +29,7 @@ function editorRow(key: string, quantity: string, amount: string, extra: Partial
 	return {
 		DeliveryItemKey: key, SalesContractKey: "c-" + key, Label: key, BalanceQuantity: null, BalanceAmount: null,
 		Quantity: quantity, Amount: amount, DocumentText: "100", ContractCode: "VC-1", LoadCode: "CG1",
-		SaldoQuantity: null, SaldoAmount: null, ...extra,
+		SignedBalanceQuantity: null, SignedBalanceAmount: null, ...extra,
 	};
 }
 
@@ -134,10 +135,10 @@ QUnit.test("adjustmentAllocateRequest: teto = o que falta ratear; corpo com chav
 QUnit.test("editorRows: todas as entregas, saldo com sinal para ver e em módulo só quando é do sinal do tipo", function (assert) {
 	const rows = editorRows([], [delivery("a", 1500, 3000), delivery("b", -200, -400, { TaxDocumentNumber: "", InvoiceNumber: "77" })], "Complement");
 	assert.deepEqual(rows.map(r => r.DeliveryItemKey), ["a", "b"]);
-	assert.strictEqual(rows[0].SaldoQuantity, 1500);
+	assert.strictEqual(rows[0].SignedBalanceQuantity, 1500);
 	assert.strictEqual(rows[0].BalanceQuantity, 1500);
 	assert.strictEqual(rows[0].Label, "NF 100 / VC-1");
-	assert.strictEqual(rows[1].SaldoQuantity, -200);
+	assert.strictEqual(rows[1].SignedBalanceQuantity, -200);
 	assert.strictEqual(rows[1].BalanceQuantity, null, "sobra num complemento: sem teto de aviso");
 	assert.strictEqual(rows[1].DocumentText, "77", "sem número fiscal, o do documento");
 	assert.strictEqual(rows[0].Quantity, "");
@@ -233,12 +234,6 @@ QUnit.test("originInvoiceFilter: confirmada, com nota no SAP, do cliente; devolu
 		+ " and SapDraftEntry ne null and TaxDocumentIssuedByThirdParty eq false and (ShipmentLoadKey eq 123)");
 });
 
-QUnit.test("originStillQualifies: trocar para devolução fiscal larga NF não emitida pelo Siagro", function (assert) {
-	assert.strictEqual(originStillQualifies("Complement", false), true);
-	assert.strictEqual(originStillQualifies("FiscalReturn", true), true);
-	assert.strictEqual(originStillQualifies("FiscalReturn", false), false);
-	assert.strictEqual(originStillQualifies("FiscalReturn", null), true, "desconhecido (veio do seed): o servidor decide");
-});
 
 QUnit.test("seededQuantity: o kg do seed só fica em linha KG; outra unidade limpa e explica", function (assert) {
 	assert.deepEqual(seededQuantity(12000, "12.000", "KG", "12.000"), { quantityText: "12.000", note: "" }, "linha KG mantém");
@@ -325,6 +320,72 @@ QUnit.test("adjustmentCreateRequest: kg do documento = quantidade × fator da li
 	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "")] }).message, null);
 	assert.strictEqual(adjustmentCreateRequest({ ...base, KgFactor: undefined, Rows: [editorRow("a", "99.999", "")] }).message, null,
 		"fator desconhecido: o servidor julga");
+});
+
+function decimals(n: number): number {
+	const text = String(n);
+	return text.includes(".") ? text.split(".")[1].length : 0;
+}
+
+QUnit.test("adjustmentCreateRequest: 34,9996 SC × 60 vira 35 SC = 2.100 kg; o rateio de 2.100 kg cabe", function (assert) {
+	const result = adjustmentCreateRequest(state({
+		Type: "FiscalReturn", UsageCode: "", ValueOnly: false, QuantityText: "34,9996", UnitOfMeasureCode: "SC", KgFactor: 60,
+		UnitPrice: 10, Rows: [editorRow("a", "2.100", "350,00")],
+	}));
+	assert.strictEqual(result.message, null, "sem o arredondamento o teto seria 2.099,976 kg e o rateio seria recusado");
+	assert.strictEqual(result.body.Quantity, 35);
+	assert.deepEqual(result.body.Quantities, [2100]);
+});
+
+QUnit.test("adjustmentCreateRequest: quantidade e valor do documento vão com no máximo 3 e 2 casas, meio para o par", function (assert) {
+	const body = adjustmentCreateRequest(state({
+		ValueOnly: false, QuantityText: "10,0005", AmountText: "1.000,005",
+		Rows: [editorRow("a", "1,0015", "0,135"), editorRow("b", "2,12345", "3,14159")],
+	})).body;
+	assert.strictEqual(body.Quantity, 10, "10,0005 → 10,000");
+	assert.strictEqual(body.Amount, 1000, "1.000,005 → 1.000,00");
+	assert.deepEqual(body.Quantities, [1.002, 2.123]);
+	assert.deepEqual(body.Amounts, [0.14, 3.14]);
+	const all = [body.Quantity as number, ...(body.Quantities as number[])];
+	assert.ok(all.every(n => decimals(n) <= 3), "kg com até 3 casas");
+	assert.ok([body.Amount as number, ...(body.Amounts as number[])].every(n => decimals(n) <= 2), "R$ com até 2 casas");
+	assert.strictEqual(adjustmentCreateRequest(state({ AmountText: "1.000,015" })).body.Amount, 1000.02, "1.000,015 → 1.000,02");
+});
+
+QUnit.test("adjustmentAllocateRequest: corpo com no máximo 3 e 2 casas", function (assert) {
+	const body = adjustmentAllocateRequest("k", "FiscalReturn", 10, 100, [editorRow("a", "1,0005", "0,125")]).body;
+	assert.deepEqual(body, { Key: "k", DeliveryItemKeys: ["a"], SalesContractKeys: ["c-a"], Quantities: [1], Amounts: [0.12] });
+});
+
+QUnit.test("allocateLaterTexts: só a tela avulsa diz \"nesta tela\"; da carga sem permissão não aponta tela fechada", function (assert) {
+	const standalone = allocateLaterTexts(false, true);
+	assert.strictEqual(standalone.note, "Opcional: sem rateio o documento é emitido e fica com saldo a ratear nesta tela.");
+	assert.strictEqual(standalone.confirm, " Sem rateio: rateie depois nesta tela.");
+
+	const loadManager = allocateLaterTexts(true, true);
+	assert.strictEqual(loadManager.note, "Opcional: sem rateio o documento é emitido e fica com saldo a ratear.");
+	assert.strictEqual(loadManager.confirm, " Sem rateio: rateie depois em \"Ajustes fiscais de venda\".");
+
+	const loadUser = allocateLaterTexts(true, false);
+	assert.strictEqual(loadUser.note, "Opcional: sem rateio o documento é emitido e fica com saldo a ratear.");
+	assert.strictEqual(loadUser.confirm, " Sem rateio: peça a quem tem acesso a \"Ajustes fiscais de venda\" para ratear.");
+	assert.notOk(/nesta tela/.test(loadUser.note + loadUser.confirm));
+});
+
+QUnit.test("adjustmentListBlockMessage: falha, cobertura desligada/STANDALONE e falta de permissão são frases diferentes", function (assert) {
+	const options = (o: Partial<FiscalCoverageOptions>): FiscalCoverageOptions => ({
+		Enabled: true, AdvanceBillingEnabled: false, StartDate: null as string, CanManage: false, AdjustmentsEnabled: true,
+		CanManageAdjustments: true, ...o,
+	});
+	assert.strictEqual(adjustmentListBlockMessage(options({}), true),
+		"Não foi possível ler as opções dos ajustes fiscais. Atualize a página para tentar de novo.");
+	assert.strictEqual(adjustmentListBlockMessage(options({ Enabled: false, CanManageAdjustments: false }), false),
+		"Os ajustes fiscais não estão ligados nesta empresa.", "também para ADMIN: o servidor manda tudo desligado");
+	assert.strictEqual(adjustmentListBlockMessage(options({ CanManageAdjustments: false }), false),
+		"Você não tem permissão para ajustes fiscais.");
+	assert.strictEqual(adjustmentListBlockMessage(options({ AdjustmentsEnabled: false }), false), null,
+		"chave \"Ajustes fiscais\" desligada só barra criar: a lista e o ratear seguem");
+	assert.strictEqual(adjustmentListBlockMessage(options({}), false), null);
 });
 
 QUnit.test("adjustmentContractValueHelp: aprovado OU encerrado (o ajuste vem depois da entrega)", function (assert) {

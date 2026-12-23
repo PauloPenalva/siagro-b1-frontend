@@ -4,7 +4,7 @@ import {
 	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
 	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedOriginKeyFrom, citedOriginKeyUrl, citedInvoiceUrl, sameKey,
 	proposalPlan, returnDocumentAmount, kgFactor, documentKg, documentTotals, ProposalPlanInput,
-	salesInvoiceTypeFilterOptions, salesInvoiceReportTypeOptions,
+	salesInvoiceTypeFilterOptions, salesInvoiceReportTypeOptions, lineKgFactor,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -81,10 +81,34 @@ QUnit.test("rótulos: Complemento e Devolução fiscal", function (assert) {
 	assert.strictEqual(formatter.formatSalesInvoiceType("FiscalReturn"), "Devolução fiscal");
 });
 
-QUnit.test("arredondamento meio para cima: 1,005 vira 1,01 (centavo) e 1,0005 vira 1,001 (kg)", function (assert) {
-	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).amount, 1.01);
-	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).quantity, 1.001);
+QUnit.test("arredondamento do digitado meio para o par, como o servidor: 1,005 vira 1,00 e 1,0005 vira 1,000", function (assert) {
+	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).amount, 1);
+	assert.strictEqual(allocationTotals([row("a", "1,0005", "1,005")]).quantity, 1);
+	assert.strictEqual(allocationTotals([row("a", "1,0015", "1,015")]).quantity, 1.002, "1,0015 → 1,002 (2 é par)");
+	assert.strictEqual(allocationTotals([row("a", "1,0015", "1,015")]).amount, 1.02, "1,015 → 1,02 (2 é par)");
 	assert.strictEqual(allocationTotals([row("a", "0", "2,675")]).amount, 2.68);
+});
+
+QUnit.test("allocationPayload: kg com no máximo 3 casas e R$ com 2, meio para o par (o servidor recusa mais)", function (assert) {
+	const payload = allocationPayload([row("a", "1,0005", "0,125"), row("b", "1,0015", "0,135"), row("c", "2,12345", "3,14159")]);
+	assert.deepEqual(payload.Quantities, [1, 1.002, 2.123]);
+	assert.deepEqual(payload.Amounts, [0.12, 0.14, 3.14]);
+});
+
+QUnit.test("documentKg/documentTotals: a quantidade digitada é arredondada a 3 casas antes do fator (34,9996 SC × 60 = 2.100 kg)", function (assert) {
+	assert.strictEqual(documentKg(34.9996, 60), 2100);
+	assert.strictEqual(documentTotals({ type: "FiscalReturn", valueOnly: false, quantity: 34.9996, kgFactor: 60, unitPrice: 10 }).quantity, 2100);
+	assert.strictEqual(documentTotals({ type: "FiscalReturn", valueOnly: false, quantity: 34.9996, kgFactor: 60, unitPrice: 10 }).amount, 350,
+		"R$ da devolução = quantidade já arredondada × preço");
+	assert.strictEqual(documentTotals({ type: "Complement", valueOnly: true, amount: 1000.005 }).amount, 1000, "R$ meio para o par");
+});
+
+QUnit.test("lineKgFactor: sem linha citada o fator é desconhecido, não 1", function (assert) {
+	assert.strictEqual(lineKgFactor(undefined, undefined), undefined);
+	assert.strictEqual(lineKgFactor(null, undefined), undefined);
+	assert.strictEqual(lineKgFactor({ UnitOfMeasureCode: "KG" }, undefined), 1);
+	assert.strictEqual(lineKgFactor({ UnitOfMeasureCode: "" }, undefined), 1, "linha sem unidade = kg, como o servidor");
+	assert.strictEqual(lineKgFactor({ UnitOfMeasureCode: "SC" }, { CommercialUnitOfMeasureCode: "SC", CommercialFactor: 60 }), 60);
 });
 
 QUnit.test("número ilegível nunca é descartado em silêncio: totais e corpo lançam", function (assert) {

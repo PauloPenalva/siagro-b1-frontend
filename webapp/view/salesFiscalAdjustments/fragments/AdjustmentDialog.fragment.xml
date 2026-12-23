@@ -170,7 +170,7 @@
 				<Text
 					class="sapUiTinyMarginBottom"
 					visible="{= ${adjustment>/Mode} === 'create' }"
-					text="Opcional: sem rateio o documento é emitido e fica com saldo a ratear nesta tela."/>
+					text="{adjustment>/AllocateLaterNote}"/>
 				<f:Form editable="true">
 					<f:layout>
 						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="4"/>
@@ -260,11 +260,11 @@
 								<Text text="{adjustment>LoadCode}"/>
 								<!-- Saldo = Real − Fiscal: positivo é falta de NF (complemento), negativo é sobra (devolução). -->
 								<ObjectNumber
-									number="{ path: 'adjustment>SaldoQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
-									state="{= ${adjustment>SaldoQuantity} === null ? 'None' : ${adjustment>SaldoQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
+									number="{ path: 'adjustment>SignedBalanceQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									state="{= ${adjustment>SignedBalanceQuantity} === null ? 'None' : ${adjustment>SignedBalanceQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
 								<ObjectNumber
-									number="{ path: 'adjustment>SaldoAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
-									state="{= ${adjustment>SaldoAmount} === null ? 'None' : ${adjustment>SaldoAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
+									number="{ path: 'adjustment>SignedBalanceAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
+									state="{= ${adjustment>SignedBalanceAmount} === null ? 'None' : ${adjustment>SignedBalanceAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
 								<Input
 									value="{adjustment>Quantity}"
 									textAlign="End"
