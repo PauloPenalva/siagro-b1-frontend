@@ -394,6 +394,8 @@ export function formatBrl(value: number): string {
 /**
  * Explicação do Saldo (§6): a parte da NF acima do expedido (resolvida cancelando) e o resto, que é quebra. No
  * exemplo do desenho, Saldo −2.100 com 2.000 acima do expedido: "NF acima do expedido: 2.000 kg. Quebra: 100 kg."
+ * Com ajuste contábil (parte B) a conta é sobre o Saldo de ANTES do ajuste (o servidor já o desconta: Saldo = Real −
+ * Fiscal − ajustes, e o ajuste tem o sinal do Saldo); a linha "Ajustes contábeis" do quadro explica o fechamento.
  */
 export function balanceExplanation(s: FiscalCoverageSummary): string {
 	const parts: string[] = [];
@@ -404,7 +406,8 @@ export function balanceExplanation(s: FiscalCoverageSummary): string {
 	}
 
 	if (s?.BalanceQuantity !== null && s?.BalanceQuantity !== undefined) {
-		const loss = Math.round((-Number(s.BalanceQuantity) - Math.max(excess, 0)) * 1000) / 1000;
+		const beforeAdjustment = Number(s.BalanceQuantity) + Number(s.AccountingAdjustmentQuantity ?? 0);
+		const loss = Math.round((-beforeAdjustment - Math.max(excess, 0)) * 1000) / 1000;
 		if (loss > QUANTITY_TOLERANCE) {
 			parts.push(`Quebra: ${formatKg(loss)} kg.`);
 		}
@@ -529,6 +532,8 @@ export type LoadCoverageView = {
 	OlderText: string;
 	/** Vínculos vigentes (Pendente e Ativo); os estornados ficam na tela do documento. */
 	CurrentLinks: FiscalCoverageLink[];
+	/** Há ajuste contábil entre os vigentes: só então aparecem as colunas Motivo e Referência (parte B). */
+	HasAccountingAdjustment: boolean;
 };
 
 export type ContractCoverageView = {
@@ -537,6 +542,11 @@ export type ContractCoverageView = {
 	/** "Entregas anteriores a dd/mm/aaaa não entram.", só quando o contrato tem alguma. */
 	OlderText: string;
 	Deliveries: FiscalCoverageDelivery[];
+	/**
+	 * Ajustes contábeis vigentes (parte B) com o número da entrega ajustada. `SalesInvoiceKey` passa a ser o documento DA
+	 * ENTREGA (o que o `onOpenCoverageInvoice` abre, e onde o ajuste se estorna); "" se a entrega não está no resumo.
+	 */
+	AccountingAdjustments: InvoiceCoverageLink[];
 };
 
 /** Vínculo da NF com o número do documento da entrega coberta (das entregas do próprio resumo). */
@@ -564,6 +574,8 @@ export type InvoiceCoverageView = {
 	AdjustmentText: string;
 	/** Linhas com kg ou R$ ainda a ratear ("Ratear" só faz sentido com alguma). */
 	AllocatableLines: number;
+	/** Há ajuste contábil entre os vigentes: só então aparece a coluna "Lançamento contábil" (parte B). */
+	HasAccountingAdjustment: boolean;
 };
 
 /** Modelo `coverage` de uma seção: opções da sessão, o resumo e as partes da tela, e o estado da leitura. */
@@ -581,13 +593,19 @@ function round(value: number, decimals: number): number {
 }
 
 export function loadCoverageView(s: FiscalCoverageSummary): LoadCoverageView {
-	if (!s) return { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [] };
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [], HasAccountingAdjustment: false };
+	const current = s.Links.filter(l => l.Status !== "Reversed");
 	return {
 		Board: coverageBoard(s, true),
 		UnassessedText: unassessedText(s),
 		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
-		CurrentLinks: s.Links.filter(l => l.Status !== "Reversed"),
+		CurrentLinks: current,
+		HasAccountingAdjustment: current.some(isAccountingAdjustment),
 	};
+}
+
+function isAccountingAdjustment(l: FiscalCoverageLink): boolean {
+	return l.Kind === "AccountingAdjustment";
 }
 
 /** yyyy-MM-dd (ou ISO) → "Entregas anteriores a dd/mm/aaaa não entram."; sem data, vazio. */
@@ -598,23 +616,22 @@ export function startDateNotice(date: string): string {
 
 /** Contrato (§9): só Real, Fiscal, Ajustes contábeis (quando há) e Saldo; o expedido é da carga. */
 export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverageView {
-	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] };
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [], AccountingAdjustments: [] };
+	// A lista "Ajustes contábeis" mostra a entrega ajustada: o número e o documento dela vêm das entregas do resumo.
+	const deliveries = new Map(s.Deliveries.map(d => [d.DeliveryItemKey, d]));
 	return {
 		// "Ajustes contábeis" (parte B) só existe com ajuste: explica o Saldo do servidor, que já o desconta.
 		Board: coverageBoard(s).filter(r => ["Real", "Fiscal", "Ajustes contábeis", "Saldo"].includes(r.Label)),
 		UnassessedText: unassessedText(s),
 		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
 		Deliveries: s.Deliveries,
+		AccountingAdjustments: s.Links
+			.filter(l => isAccountingAdjustment(l) && l.Status !== "Reversed")
+			.map(l => {
+				const d = deliveries.get(l.DeliveryItemKey);
+				return { ...l, DeliveryNumber: d ? d.TaxDocumentNumber || d.InvoiceNumber : "", SalesInvoiceKey: d?.SalesInvoiceKey ?? "" };
+			}),
 	};
-}
-
-/**
- * Lista "Ajustes contábeis" do contrato (parte B): só aparece com ao menos um ajuste contábil vigente nos vínculos do
- * resumo. Não depende da chave nem da permissão (consultar vale com a chave desligada); sem ajuste, a seção fica a da
- * parte A.
- */
-export function hasActiveAccountingAdjustment(links: FiscalCoverageLink[]): boolean {
-	return (links ?? []).some(l => l.Kind === "AccountingAdjustment" && l.Status !== "Reversed");
 }
 
 /** Documento (§5.4): vínculos vigentes apartados dos estornados e o saldo de cada linha. */
@@ -622,7 +639,7 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 	if (!s) {
 		return {
 			CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
-			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0,
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0, HasAccountingAdjustment: false,
 		};
 	}
 
@@ -644,8 +661,9 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 		};
 	});
 
+	const current = links.filter(l => l.Status !== "Reversed");
 	return {
-		CurrentLinks: links.filter(l => l.Status !== "Reversed"),
+		CurrentLinks: current,
 		ReversedLinks: links.filter(l => l.Status === "Reversed"),
 		Lines: lines,
 		HasPendingLink: links.some(l => l.Status === "Pending"),
@@ -656,6 +674,7 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 		AllocatableLines: s.IsAdjustment
 			? lines.filter(l => l.RemainingQuantity > QUANTITY_TOLERANCE || l.RemainingAmount > 0).length
 			: 0,
+		HasAccountingAdjustment: current.some(isAccountingAdjustment),
 	};
 }
 

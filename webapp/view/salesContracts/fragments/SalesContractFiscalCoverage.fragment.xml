@@ -90,7 +90,12 @@
 				<Column width="10rem" hAlign="End"><Text text="Fiscal R$"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
-				<Column width="10rem"><Text text=""/></Column>
+				<!-- Parte B: a coluna do botão "Ajuste contábil" só existe para quem pode usá-lo (chave e permissão). -->
+				<Column
+					width="10rem"
+					visible="{= ${coverage>/AdjustmentsEnabled} === true &amp;&amp; ${coverage>/CanManageAdjustments} === true }">
+					<Text text=""/>
+				</Column>
 			</columns>
 			<items>
 				<ColumnListItem>
@@ -123,22 +128,23 @@
 				</ColumnListItem>
 			</items>
 		</Table>
-		<!-- Ajustes contábeis vigentes do contrato (parte B), só leitura: o resumo traz todos os vínculos
-		     (coverage>/Summary/Links); aqui só os de ajuste contábil não estornados. Sem nenhum, nada aparece e a seção é a da
-		     parte A (fc.hasActiveAccountingAdjustment). Não depende da chave nem da permissão: consultar vale com a chave
-		     desligada. Antes da resposta e depois de uma falha o Summary é o vazio: nada aparece. Estornar fica no documento da entrega. Sem NF, situação e tipo: o ajuste não tem nota e nasce ativo. -->
+		<!-- Ajustes contábeis vigentes do contrato (parte B), só leitura: coverage>/AccountingAdjustments
+		     (contractCoverageView), os vínculos de ajuste contábil não estornados com a entrega ajustada. Sem nenhum, nada
+		     aparece e a seção é a da parte A. Não depende da chave nem da permissão: consultar vale com a chave desligada.
+		     Antes da resposta e depois de uma falha a lista é vazia: nada aparece. A NF abre o documento da entrega, onde o
+		     ajuste se estorna. Sem situação e tipo: o ajuste não tem nota e nasce ativo. -->
 		<Table
 			id="contractCoverageAccountingAdjustmentsTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
-			items="{ path: 'coverage>/Summary/Links', filters: [ { path: 'Kind', operator: 'EQ', value1: 'AccountingAdjustment' }, { path: 'Status', operator: 'NE', value1: 'Reversed' } ] }"
-			visible="{ path: 'coverage>/Summary/Links', formatter: 'fc.hasActiveAccountingAdjustment' }">
+			items="{coverage>/AccountingAdjustments}"
+			visible="{= ${coverage>/AccountingAdjustments}.length &gt; 0 }">
 			<headerToolbar>
 				<OverflowToolbar>
 					<Title text="Ajustes contábeis" level="H3"/>
 				</OverflowToolbar>
 			</headerToolbar>
 			<columns>
-				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="9rem"><Text text="NF"/></Column>
 				<Column width="8rem"><Text text="Carga"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
@@ -148,7 +154,11 @@
 			<items>
 				<ColumnListItem>
 					<cells>
-						<Text text="{coverage>ContractCode}"/>
+						<!-- SalesInvoiceKey é o documento da entrega (contractCoverageView); fora do resumo, sem link. -->
+						<Link
+							text="{coverage>DeliveryNumber}"
+							enabled="{= !!${coverage>SalesInvoiceKey} }"
+							press=".onOpenCoverageInvoice"/>
 						<Text text="{coverage>LoadCode}"/>
 						<ObjectNumber
 							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>

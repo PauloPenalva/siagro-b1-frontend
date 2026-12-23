@@ -145,9 +145,10 @@
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
 				<Column width="7rem"><Text text="Vínculo"/></Column>
-				<!-- Parte B: só o vínculo de ajuste contábil tem motivo e referência do lançamento; os demais ficam vazios. -->
-				<Column><Text text="Motivo"/></Column>
-				<Column width="10rem"><Text text="Referência"/></Column>
+				<!-- Parte B: só o vínculo de ajuste contábil tem motivo e referência do lançamento; as colunas só aparecem com
+				     ajuste contábil vigente na carga (coverage>/HasAccountingAdjustment). Sem ele, a tabela é a da parte A. -->
+				<Column visible="{= ${coverage>/HasAccountingAdjustment} === true }"><Text text="Motivo"/></Column>
+				<Column width="10rem" visible="{= ${coverage>/HasAccountingAdjustment} === true }"><Text text="Referência"/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>

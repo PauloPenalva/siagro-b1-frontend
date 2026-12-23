@@ -4,7 +4,7 @@ import {
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
 	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
-	adjustmentAllocateSeed, canReverseCoverageLink, hasActiveAccountingAdjustment,
+	adjustmentAllocateSeed, canReverseCoverageLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -305,10 +305,11 @@ QUnit.test("contractCoverageView: Real, Fiscal e Saldo; sem apuração; aviso de
 });
 
 QUnit.test("contractCoverageView e invoiceCoverageView vazios: nada de zeros", function (assert) {
-	assert.deepEqual(contractCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] });
+	assert.deepEqual(contractCoverageView(null),
+		{ Board: [], UnassessedText: "", OlderText: "", Deliveries: [], AccountingAdjustments: [] });
 	assert.deepEqual(invoiceCoverageView(null),
 		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
-			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0 });
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0, HasAccountingAdjustment: false });
 });
 
 QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da linha, número da entrega", function (assert) {
@@ -511,7 +512,8 @@ QUnit.test("loadCoverageView: quadro e sem apuração da carga; vazio sem resumo
 	const view = loadCoverageView(summary());
 	assert.strictEqual(view.Board.length, 7);
 	assert.strictEqual(view.UnassessedText, "");
-	assert.deepEqual(loadCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [] });
+	assert.deepEqual(loadCoverageView(null),
+		{ Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [], HasAccountingAdjustment: false });
 });
 
 /* Revisão final (F-I1, F-M4, F-M5, F-M2). */
@@ -736,16 +738,84 @@ QUnit.test("contractCoverageView: linha Ajustes contábeis entre Fiscal e Saldo,
 		["Real", "Fiscal", "Ajustes contábeis", "Saldo"], "só o valor já mostra a linha");
 });
 
-QUnit.test("hasActiveAccountingAdjustment: a lista do contrato só aparece com ajuste contábil vigente", function (assert) {
-	const links = (rows: Record<string, unknown>[]) => normalizeCoverage({ Links: rows }).Links;
-	assert.strictEqual(hasActiveAccountingAdjustment(links([])), false, "sem vínculo");
-	assert.strictEqual(hasActiveAccountingAdjustment(null), false, "sem resumo");
-	assert.strictEqual(hasActiveAccountingAdjustment(links([
+QUnit.test("contractCoverageView.AccountingAdjustments: a lista do contrato só aparece com ajuste contábil vigente", function (assert) {
+	const hasActive = (rows: Record<string, unknown>[]) =>
+		contractCoverageView(normalizeCoverage({ Links: rows })).AccountingAdjustments.length > 0;
+	assert.strictEqual(hasActive([]), false, "sem vínculo");
+	assert.strictEqual(contractCoverageView(null).AccountingAdjustments.length > 0, false, "sem resumo");
+	assert.strictEqual(hasActive([
 		{ Kind: "Invoice", Status: "Active" }, { Kind: "Return", Status: "Pending" }, { Kind: "Complement", Status: "Active" },
-	])), false, "só vínculos de NF e da parte A");
-	assert.strictEqual(hasActiveAccountingAdjustment(links([
+	]), false, "só vínculos de NF e da parte A");
+	assert.strictEqual(hasActive([
 		{ Kind: "Invoice", Status: "Active" }, { Kind: "AccountingAdjustment", Status: "Active" },
-	])), true, "ajuste contábil ativo");
-	assert.strictEqual(hasActiveAccountingAdjustment(links([{ Kind: "AccountingAdjustment", Status: "Reversed" }])), false,
+	]), true, "ajuste contábil ativo");
+	assert.strictEqual(hasActive([{ Kind: "AccountingAdjustment", Status: "Reversed" }]), false,
 		"só um estornado");
+});
+
+/* Revisão final da parte B (F-1, F-4, F-5, F-6). */
+
+QUnit.module("FiscalCoverageHelpers - revisão final da parte B");
+
+QUnit.test("F-1: invoiceCoverageView marca HasAccountingAdjustment só com ajuste contábil vigente", function (assert) {
+	const view = (rows: Record<string, unknown>[]) => invoiceCoverageView(normalizeCoverage({ Enabled: true, Links: rows }));
+	assert.strictEqual(view([]).HasAccountingAdjustment, false, "sem vínculo");
+	assert.strictEqual(view([{ Kind: "Invoice", Status: "Active" }, { Kind: "Return", Status: "Pending" }]).HasAccountingAdjustment,
+		false, "só NF normal: a tabela da parte A");
+	assert.strictEqual(view([{ Kind: "Invoice", Status: "Active" }, { Kind: "AccountingAdjustment", Status: "Active" }])
+		.HasAccountingAdjustment, true, "ajuste contábil vigente");
+	assert.strictEqual(view([{ Kind: "AccountingAdjustment", Status: "Reversed" }]).HasAccountingAdjustment, false,
+		"estornado fica na tabela dos estornados, que não tem a coluna");
+	assert.strictEqual(invoiceCoverageView(null).HasAccountingAdjustment, false, "sem resumo");
+});
+
+QUnit.test("F-4: a carga explica o Saldo de antes do ajuste contábil", function (assert) {
+	// NF 40.000, expedido 38.000, conferido 37.900: −2.100 antes do ajuste.
+	const closed = coverageBoard(summary({ BalanceQuantity: 0, BalanceAmount: 0,
+		AccountingAdjustmentQuantity: -2100, AccountingAdjustmentAmount: -4200 }), true);
+	assert.strictEqual(closed[7].Label, "Saldo");
+	assert.strictEqual(closed[7].Quantity, 0, "o Saldo é o do servidor");
+	assert.strictEqual(closed[7].Note, "NF acima do expedido: 2.000 kg. Quebra: 100 kg.", "ajuste fechou tudo");
+
+	const partial = coverageBoard(summary({ BalanceQuantity: -100, BalanceAmount: -200,
+		AccountingAdjustmentQuantity: -2000, AccountingAdjustmentAmount: -4000 }), true);
+	assert.strictEqual(partial[7].Note, "NF acima do expedido: 2.000 kg. Quebra: 100 kg.",
+		"a quebra de 100 não some atrás do excesso de 2.000");
+
+	assert.strictEqual(coverageBoard(summary({ BalanceQuantity: null, AccountingAdjustmentQuantity: -2000 }), true)[7].Note,
+		"NF acima do expedido: 2.000 kg.", "Saldo desconhecido: só o excesso");
+});
+
+QUnit.test("F-5: contractCoverageView lista os ajustes contábeis vigentes com o número da entrega", function (assert) {
+	const s = normalizeCoverage({
+		Enabled: true,
+		Links: [
+			{ Key: "a", Kind: "Invoice", Status: "Active", DeliveryItemKey: "d1" },
+			{ Key: "b", Kind: "AccountingAdjustment", Status: "Active", DeliveryItemKey: "d1", AdjustmentReason: "quebra" },
+			{ Key: "c", Kind: "AccountingAdjustment", Status: "Reversed", DeliveryItemKey: "d2" },
+			{ Key: "d", Kind: "AccountingAdjustment", Status: "Active", DeliveryItemKey: "d3" },
+			{ Key: "e", Kind: "AccountingAdjustment", Status: "Active", DeliveryItemKey: "dx" },
+		],
+		Deliveries: [
+			{ DeliveryItemKey: "d1", SalesInvoiceKey: "n1", InvoiceNumber: "000100", TaxDocumentNumber: "5161" },
+			{ DeliveryItemKey: "d2", SalesInvoiceKey: "n2", InvoiceNumber: "000101" },
+			{ DeliveryItemKey: "d3", SalesInvoiceKey: "n3", InvoiceNumber: "000102" },
+		],
+	});
+	const list = contractCoverageView(s).AccountingAdjustments;
+	assert.deepEqual(list.map(l => l.Key), ["b", "d", "e"], "só ajuste contábil, sem os estornados");
+	assert.deepEqual(list.map(l => l.DeliveryNumber), ["5161", "000102", ""], "número fiscal antes do documento; fora do resumo, vazio");
+	assert.deepEqual(list.map(l => l.SalesInvoiceKey), ["n1", "n3", ""],
+		"documento da entrega, o que o onOpenCoverageInvoice do contrato abre");
+	assert.strictEqual(list[0].AdjustmentReason, "quebra");
+	assert.deepEqual(contractCoverageView(normalizeCoverage({ Enabled: true })).AccountingAdjustments, [], "sem ajuste: lista vazia");
+});
+
+QUnit.test("F-6: loadCoverageView marca HasAccountingAdjustment só com ajuste contábil vigente", function (assert) {
+	const view = (rows: Record<string, unknown>[]) => loadCoverageView(normalizeCoverage({ Enabled: true, Links: rows }));
+	assert.strictEqual(view([{ Kind: "Invoice", Status: "Active" }]).HasAccountingAdjustment, false, "só NF normal");
+	assert.strictEqual(view([{ Kind: "AccountingAdjustment", Status: "Active" }]).HasAccountingAdjustment, true);
+	assert.strictEqual(view([{ Kind: "AccountingAdjustment", Status: "Reversed" }]).HasAccountingAdjustment, false,
+		"estornado não aparece na lista da carga");
+	assert.strictEqual(loadCoverageView(null).HasAccountingAdjustment, false);
 });
