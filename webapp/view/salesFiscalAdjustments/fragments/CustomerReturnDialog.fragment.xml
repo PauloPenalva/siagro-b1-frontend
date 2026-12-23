@@ -94,15 +94,26 @@
 							<f:formElements>
 								<f:FormElement label="NF citada">
 									<f:fields>
-										<Input
-											value="{customerReturn>/OriginText}"
-											showValueHelp="true"
-											valueHelpOnly="true"
-											showClearIcon="true"
-											placeholder="Opcional"
-											enabled="{= !!${customerReturn>/CardCode} &amp;&amp; !!${customerReturn>/BranchCode} }"
-											valueHelpRequest=".onOriginValueHelp"
-											change=".onOriginChange"/>
+										<!-- Limpar por botão, não pelo ícone do Input: com valueHelpOnly o clique no ícone também abre
+										     o value help, e o ícone dispara liveChange (não change), o que deixava a NF no estado com o
+										     campo vazio. -->
+										<HBox alignItems="Center">
+											<Input
+												value="{customerReturn>/OriginText}"
+												showValueHelp="true"
+												valueHelpOnly="true"
+												placeholder="Opcional"
+												enabled="{= !!${customerReturn>/CardCode} &amp;&amp; !!${customerReturn>/BranchCode} }"
+												valueHelpRequest=".onOriginValueHelp">
+												<layoutData><FlexItemData growFactor="1"/></layoutData>
+											</Input>
+											<Button
+												icon="sap-icon://decline"
+												type="Transparent"
+												tooltip="Não citar NF"
+												visible="{= !!${customerReturn>/OriginInvoiceKey} }"
+												press=".onOriginClear"/>
+										</HBox>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Linha da NF" visible="{= ${customerReturn>/LineCount} > 1 }">
@@ -208,13 +219,21 @@
 							<f:formElements>
 								<f:FormElement label="Contrato">
 									<f:fields>
-										<Input
-											value="{customerReturn>/Search/SalesContractCode}"
-											showValueHelp="true"
-											valueHelpOnly="true"
-											showClearIcon="true"
-											valueHelpRequest=".onContractValueHelp"
-											change=".onContractChange"/>
+										<HBox alignItems="Center">
+											<Input
+												value="{customerReturn>/Search/SalesContractCode}"
+												showValueHelp="true"
+												valueHelpOnly="true"
+												valueHelpRequest=".onContractValueHelp">
+												<layoutData><FlexItemData growFactor="1"/></layoutData>
+											</Input>
+											<Button
+												icon="sap-icon://decline"
+												type="Transparent"
+												tooltip="Limpar contrato"
+												visible="{= !!${customerReturn>/Search/SalesContractKey} }"
+												press=".onContractClear"/>
+										</HBox>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Nº contrato do cliente">

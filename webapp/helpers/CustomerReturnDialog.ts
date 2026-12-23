@@ -113,6 +113,38 @@ export function customerReturnRows(current: CustomerReturnRow[], deliveries: Fis
 	return [...kept, ...added];
 }
 
+/**
+ * A linha da NF do cliente digitada, em kg e R$, para o rodapé e a conferência antes de registrar: sem NF citada
+ * (`cited` falso) a quantidade já é kg; com ela, quantidade (3 casas) × fator de kg da unidade da linha, 3 casas meio
+ * para o par como o servidor (`documentKg`); fator desconhecido = kg `null` (desconhecido, não zero). Ilegível, vazio
+ * ou negativo = 0.
+ */
+export function customerReturnLineKg(
+	quantityText: string, amountText: string, cited: boolean, factor: number,
+): { quantity: number; amount: number } {
+	const typed = typedDocument(quantityText, amountText);
+	const quantity = typed.quantity > 0 ? typed.quantity : 0;
+	const kg = cited ? documentKg(quantity, factor ?? undefined) : quantity;
+	return { quantity: typeof kg === "number" ? kg : null, amount: typed.amount > 0 ? typed.amount : 0 };
+}
+
+/**
+ * Linha para a conferência do rateio antes de registrar: kg desconhecido não limita — o limite em kg passa a ser o
+ * próprio rateio (o servidor confere com o fator dele); R$ continua o digitado.
+ */
+export function customerReturnValidationLine(
+	line: { quantity: number; amount: number }, rows: SignedAllocationRow[],
+): Pair {
+	if (line.quantity !== null) return line as Pair;
+	const added = signedAllocationTotals(rows ?? []);
+	return { quantity: Math.max(0, -added.quantity), amount: line.amount };
+}
+
+/** Texto "A ratear" do rodapé; sem kg conhecido avisa o porquê em vez de mostrar zero. */
+export function customerReturnRemainingText(remaining: Pair, kgKnown: boolean): string {
+	return `A ratear: ${kgKnown ? `${formatKg(remaining.quantity)} kg` : "kg desconhecido (sem fator de kg da unidade)"} · ${formatBrl(remaining.amount)}`;
+}
+
 /** Chave de acesso colada da DANFE (espaços, pontos, traços): só os dígitos. */
 export function accessKeyDigits(value: string): string {
 	return (value ?? "").replace(/\D/g, "");
@@ -330,9 +362,8 @@ export default class CustomerReturnDialog {
 		await this.loadOriginLines(key);
 	}
 
-	/** Limpar a NF citada (ícone do Input): volta a escolher produto e utilização. */
-	onOriginChange(): void {
-		if (this.state().OriginText) return;
+	/** Botão "Não citar NF": a NF, a linha e o que veio dela saem; volta a escolher produto e utilização. */
+	onOriginClear(): void {
 		this._requestId++;
 		this.clearOrigin();
 		this.clearProduct();
@@ -371,8 +402,10 @@ export default class CustomerReturnDialog {
 		this.model().setProperty("/Search/SalesContractCode", ctx.getProperty("Code") as string);
 	}
 
-	onContractChange(): void {
-		if (!this.state().Search?.SalesContractCode) this.model().setProperty("/Search/SalesContractKey", "");
+	/** Botão "Limpar contrato": chave e código juntos (a busca não filtra por um contrato que não aparece). */
+	onContractClear(): void {
+		this.model().setProperty("/Search/SalesContractKey", "");
+		this.model().setProperty("/Search/SalesContractCode", "");
 	}
 
 	/** "Buscar entregas": pelo documento (ratear depois), pela linha da NF citada, ou pelo cliente (+ produto). */
@@ -534,18 +567,12 @@ export default class CustomerReturnDialog {
 	 */
 	private typedLine(): { quantity: number; amount: number } {
 		const s = this.state();
-		const typed = typedDocument(s.Quantity, s.Amount);
-		const quantity = typed.quantity > 0 ? typed.quantity : 0;
-		const kg = s.OriginInvoiceKey ? documentKg(quantity, s.KgFactor ?? undefined) : quantity;
-		return { quantity: typeof kg === "number" ? kg : null, amount: typed.amount > 0 ? typed.amount : 0 };
+		return customerReturnLineKg(s.Quantity, s.Amount, !!s.OriginInvoiceKey, s.KgFactor);
 	}
 
 	/** Linha para a conferência antes de registrar: kg desconhecido não limita (o servidor confere). */
 	private lineForValidation(): Pair {
-		const line = this.typedLine();
-		if (line.quantity !== null) return line as Pair;
-		const added = signedAllocationTotals(this.state().Rows ?? []);
-		return { quantity: Math.max(0, -added.quantity), amount: line.amount };
+		return customerReturnValidationLine(this.typedLine(), this.state().Rows ?? []);
 	}
 
 	private seedLine(): Pair {
@@ -584,8 +611,7 @@ export default class CustomerReturnDialog {
 		}
 		const remaining = customerReturnRemaining(line, linked, rows);
 		const kgKnown = s.Mode === "allocate" || this.typedLine().quantity !== null;
-		this.model().setProperty("/RemainingText",
-			`A ratear: ${kgKnown ? `${formatKg(remaining.quantity)} kg` : "kg desconhecido (sem fator de kg da unidade)"} · ${formatBrl(remaining.amount)}`);
+		this.model().setProperty("/RemainingText", customerReturnRemainingText(remaining, kgKnown));
 		this.model().setProperty("/FooterError", unreadable);
 	}
 
