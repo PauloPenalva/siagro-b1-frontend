@@ -1,7 +1,7 @@
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentCreateRequest, adjustmentAllocateRequest, allocationSummary,
 	allocateValueOnly, canAllocateAdjustment, editorRows, fillFromBalance, kgEditable, normalizeAdjustmentRow,
-	originInvoiceFilter, originStillQualifies, seededQuantity,
+	originInvoiceFilter, originStillQualifies, paymentConditionChoices, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -75,6 +75,34 @@ QUnit.test("adjustmentCreateRequest: recusas do cabeçalho em pt-BR, sem corpo",
 	assert.strictEqual(refuse({ ValueOnly: false, QuantityText: "x" }), "Quantidade inválida.");
 	assert.strictEqual(refuse({ Type: "FiscalReturn", QuantityText: "" }), "Informe a quantidade da devolução fiscal.");
 	assert.strictEqual(refuse({ PaymentConditionCode: "abc" }), "Condição de pagamento inválida.");
+});
+
+QUnit.test("adjustmentCreateRequest: condição de pagamento do SAP aceita inteiro com sinal (-1 = À Vista, 0, 12)", function (assert) {
+	for (const [key, code] of [["-1", -1], ["0", 0], ["12", 12]] as const) {
+		const result = adjustmentCreateRequest(state({ PaymentConditionCode: key }));
+		assert.strictEqual(result.message, null, `"${key}" aceito`);
+		assert.strictEqual(result.body.PaymentConditionCode, code, `"${key}" vai como o número ${code}`);
+	}
+});
+
+QUnit.test("adjustmentCreateRequest: condição ilegível é recusada; vazia (a da NF citada) não vai no corpo", function (assert) {
+	for (const key of ["abc", "1,5", "--1", "1-", "- 1", "+"]) {
+		const result = adjustmentCreateRequest(state({ PaymentConditionCode: key }));
+		assert.strictEqual(result.message, "Condição de pagamento inválida.", `"${key}" recusado`);
+	}
+	const empty = adjustmentCreateRequest(state({ PaymentConditionCode: "" }));
+	assert.strictEqual(empty.message, null);
+	assert.notOk("PaymentConditionCode" in empty.body, "sem condição escolhida: o servidor usa a da NF citada");
+});
+
+QUnit.test("paymentConditionChoices: item vazio \"A da NF citada\" primeiro; lista do SAP depois; falha = só o vazio", function (assert) {
+	assert.deepEqual(paymentConditionChoices([
+		{ Key: "-1", Code: "-1", Name: "À Vista" }, { Key: "12", Code: "12", Name: "30 dias" },
+	]), [
+		{ Key: "", Name: "A da NF citada" }, { Key: "-1", Name: "À Vista" }, { Key: "12", Name: "30 dias" },
+	]);
+	assert.deepEqual(paymentConditionChoices(null), [{ Key: "", Name: "A da NF citada" }], "leitura falhou");
+	assert.deepEqual(paymentConditionChoices([]), [{ Key: "", Name: "A da NF citada" }], "SAP sem condição");
 });
 
 QUnit.test("adjustmentCreateRequest: confere o rateio antes de enviar e nunca deixa escapar exceção", function (assert) {

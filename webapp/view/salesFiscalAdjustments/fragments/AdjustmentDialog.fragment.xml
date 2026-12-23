@@ -140,15 +140,14 @@
 							<f:formElements>
 								<f:FormElement label="Condição de pagamento" visible="{= ${adjustment>/Type} === 'Complement' }">
 									<f:fields>
-										<Input
-											value="{adjustment>/PaymentConditionCode}"
-											description="{adjustment>/PaymentConditionName}"
-											placeholder="A da NF citada"
-											showValueHelp="true"
-											valueHelpOnly="true"
-											showClearIcon="true"
-											valueHelpRequest=".onPaymentConditionValueHelp"
-											change=".onPaymentConditionChange"/>
+										<!-- Lista do SAP (PaymentConditionOptions), lida antes de abrir; o item vazio é a da NF citada. -->
+										<Select
+											width="100%"
+											forceSelection="false"
+											items="{adjustment>/PaymentConditionOptions}"
+											selectedKey="{adjustment>/PaymentConditionCode}">
+											<core:Item key="{adjustment>Key}" text="{adjustment>Name}"/>
+										</Select>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Texto da nota">

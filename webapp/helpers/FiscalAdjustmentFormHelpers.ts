@@ -3,6 +3,7 @@ import {
 	ProposalCap, allocationTotals, capValues, documentTotals, validateAdjustment,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { SapOption } from "siagrob1/helpers/SapOptions";
 
 /**
  * Estado do diálogo e da lista de "Ajustes fiscais de venda" (GAC-1226 parte A, §9.2) transformado em pedido ao
@@ -58,11 +59,26 @@ function text(value: unknown): string {
 	return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 }
 
-/** Código inteiro digitado ("12"); vazio → null; outra coisa → NaN. */
+/**
+ * Código inteiro ("12"), com sinal: a condição de pagamento do SAP pode ser 0 ou negativa (-1 = "À Vista"), e o servidor
+ * aceita qualquer Int32. Vazio → null; outra coisa → NaN.
+ */
 function code(value: string): number {
 	const raw = text(value);
 	if (!raw) return null;
-	return /^\d+$/.test(raw) ? Number(raw) : NaN;
+	return /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+}
+
+/** Item do Select da condição de pagamento do complemento. */
+export type PaymentConditionChoice = { Key: string; Name: string };
+
+/**
+ * Itens do Select "Condição de pagamento" (SAPB1: a lista vem do SAP, como no complemento fiscal do contrato). O item
+ * vazio vem primeiro e quer dizer "a da NF citada" (o pedido não leva condição). Leitura que falhou (`null`) deixa só ele:
+ * emitir nunca fica bloqueado por isso.
+ */
+export function paymentConditionChoices(options: SapOption[]): PaymentConditionChoice[] {
+	return [{ Key: "", Name: "A da NF citada" }, ...(options ?? []).map(o => ({ Key: o.Key, Name: o.Name }))];
 }
 
 /**

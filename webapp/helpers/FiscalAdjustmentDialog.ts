@@ -1,3 +1,4 @@
+import Log from "sap/base/Log";
 import { Button$PressEvent } from "sap/m/Button";
 import Dialog from "sap/m/Dialog";
 import MessageBox from "sap/m/MessageBox";
@@ -14,10 +15,12 @@ import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataCollection, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocateValueOnly,
-	allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies, seededQuantity,
+	PaymentConditionChoice, allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies,
+	paymentConditionChoices, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, KgComplement, ProposalCap, adjustmentTypeText, documentTotals, kgFactor, overBalanceWarning, proposalPlan } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { FiscalCoverageDelivery, formatBrl, formatKg, normalizeCoverage, parseBrNumber } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { loadPaymentConditionOptions } from "siagrob1/helpers/SapOptions";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
 /** Quem hospeda o diálogo: a tela avulsa, a carga (Tarefa 14) ou o detalhe do documento (Tarefa 15). */
@@ -122,7 +125,8 @@ type DialogState = AdjustmentFormState & {
 	Lines: OriginLine[];
 	LineText: string;
 	UsageName: string;
-	PaymentConditionName: string;
+	/** Itens do Select da condição (SAP), o vazio primeiro ("a da NF citada"). Carregados antes de abrir. */
+	PaymentConditionOptions: PaymentConditionChoice[];
 	CommentsPlaceholder: string;
 	DocumentKey: string;
 	DocumentText: string;
@@ -173,8 +177,10 @@ export default class FiscalAdjustmentDialog {
 
 	/** Emitir: complemento ou devolução fiscal citando uma NF. */
 	async open(seed: FiscalAdjustmentSeed): Promise<void> {
-		this.resetRequests();
 		const type = seed.type;
+		// Itens do Select antes da chave: a lista entra no mesmo setData, já pronta (senão o Select renderiza vazio).
+		const paymentConditions = type === "Complement" ? await this.paymentConditionItems() : paymentConditionChoices(null);
+		this.resetRequests();
 		const valueOnly = type === "Complement" && (seed.valueOnly ?? !(seed.quantity > 0));
 		const rows = editorRows([], seed.deliveries ?? [], type);
 		this.setState({
@@ -196,6 +202,7 @@ export default class FiscalAdjustmentDialog {
 			SeedQuantity: seed.quantity > 0 ? seed.quantity : null,
 			SeedQuantityText: numberText(seed.quantity, 3),
 			AmountText: type === "Complement" ? numberText(seed.amount, 2) : "",
+			PaymentConditionOptions: paymentConditions,
 			Rows: rows,
 			Proposing: seed.propose === true,
 			SeedBalanceQuantity: seed.propose && typeof seed.quantity === "number" ? seed.quantity : null,
@@ -340,16 +347,22 @@ export default class FiscalAdjustmentDialog {
 		this.model().setProperty("/UsageName", ctx.getProperty("Name") as string);
 	}
 
-	async onPaymentConditionValueHelp(): Promise<void> {
-		const ctx = await DialogHelper.openTableSelectDialog(this.host.controller, "PaymentConditionsSelectDialog", ["Name"], []);
-		if (!ctx) return;
-		this.model().setProperty("/PaymentConditionCode", String(ctx.getProperty("Code")));
-		this.model().setProperty("/PaymentConditionName", ctx.getProperty("Name") as string);
-	}
+	/** Condições já lidas do SAP nesta instância; falha não fica guardada (a próxima abertura tenta de novo). */
+	private _paymentConditions: PaymentConditionChoice[] = null;
 
-	/** Limpar (ícone do Input) volta à condição da NF citada. */
-	onPaymentConditionChange(): void {
-		if (!this.state().PaymentConditionCode) this.model().setProperty("/PaymentConditionName", "");
+	/**
+	 * Condições de pagamento do SAP (o diálogo só existe em SAPB1, onde `/PaymentConditions` responde 400): a mesma
+	 * function do complemento fiscal do contrato. Falhou: só "a da NF citada" e um aviso no log; emitir não fica preso.
+	 */
+	private async paymentConditionItems(): Promise<PaymentConditionChoice[]> {
+		if (this._paymentConditions) return this._paymentConditions;
+		const loaded = await loadPaymentConditionOptions();
+		if (!loaded.ok) {
+			Log.warning(`Condições de pagamento do SAP não lidas: ${loaded.message}`, undefined, "siagrob1.helpers.FiscalAdjustmentDialog");
+			return paymentConditionChoices(null);
+		}
+		this._paymentConditions = paymentConditionChoices(loaded.options);
+		return this._paymentConditions;
 	}
 
 	async onContractValueHelp(): Promise<void> {
@@ -675,7 +688,7 @@ export default class FiscalAdjustmentDialog {
 			Proposing: false, SeedBalanceQuantity: null, SeedBalanceAmount: null, SeedDeliveries: [], SeedRestore: false, UnitPrice: null, KgFactor: null,
 			OriginItemKey: "", Lines: [], LineCount: 0, LineText: "", UnitOfMeasureCode: "",
 			UsageCode: "", UsageName: "", ValueOnly: type === "Complement", QuantityText: "", AmountText: "",
-			PaymentConditionCode: "", PaymentConditionName: "", TaxPayerComments: "",
+			PaymentConditionCode: "", PaymentConditionOptions: [], TaxPayerComments: "",
 			CommentsPlaceholder: this.commentsPlaceholder(type, ""), ShipmentLoadKey: "",
 			DocumentKey: "", DocumentText: "", RemainingQuantity: 0, RemainingAmount: 0, RemainingText: "",
 			Search: emptySearch(), SearchError: "", Rows: [], Summary: "", Warning: "", Busy: false,
