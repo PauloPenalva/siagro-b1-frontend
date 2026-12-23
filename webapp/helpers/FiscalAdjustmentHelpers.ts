@@ -430,6 +430,34 @@ export function canAdjustLoad(state: {
 		&& hasLiveSapInvoice(state.invoices);
 }
 
+/** Item de Select de tipo de documento de saída (filtro da lista, relatórios). */
+export type InvoiceTypeOption = { Key: string; Text: string };
+
+/**
+ * "Tipo" do filtro da lista de documentos de saída (chave = nome do enum). Complemento e Devolução fiscal só existem em
+ * SAPB1: em STANDALONE (ou com o modo ainda não lido) a lista é a de antes.
+ */
+export function salesInvoiceTypeFilterOptions(sapMode: boolean): InvoiceTypeOption[] {
+	const options = [
+		{ Key: "", Text: "Todos" }, { Key: "Normal", Text: "Normal" }, { Key: "Return", Text: "Retorno" },
+		{ Key: "IcmsComplement", Text: "Complemento de ICMS" },
+	];
+	return sapMode === true
+		? [...options, { Key: "Complement", Text: "Complemento" }, { Key: "FiscalReturn", Text: "Devolução fiscal" }]
+		: options;
+}
+
+/** "Tipo" dos relatórios de documentos de saída (chave = número do enum, como o relatório espera). 3 e 4 só em SAPB1. */
+export function salesInvoiceReportTypeOptions(sapMode: boolean): InvoiceTypeOption[] {
+	const options = [
+		{ Key: "", Text: "Todos" }, { Key: "0", Text: "Normal" }, { Key: "1", Text: "Devolução" },
+		{ Key: "2", Text: "Complemento de ICMS" },
+	];
+	return sapMode === true
+		? [...options, { Key: "3", Text: "Complemento" }, { Key: "4", Text: "Devolução fiscal" }]
+		: options;
+}
+
 /** Recusa de "Retornar" para documento só fiscal (não há mercadoria a retornar); "" para os demais. */
 export function fiscalOnlyReturnMessage(type: string): string {
 	if (type === "Complement") return "O complemento fiscal não pode ser retornado.";

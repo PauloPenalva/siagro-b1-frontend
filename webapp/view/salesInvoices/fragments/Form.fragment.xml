@@ -73,6 +73,7 @@
             </Select>
             <Label text="Tipo"/>
             <Select 
+              visible="{= ${path: 'InvoiceType', targetType: 'any'} !== 'Complement' &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'FiscalReturn' }"
               editable="{= ${ui>/editable} === true &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'IcmsComplement' &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'Complement' &amp;&amp; ${path: 'InvoiceType', targetType: 'any'} !== 'FiscalReturn' }"
               forceSelection="false"
               required="true"
@@ -85,8 +86,20 @@
               <core:ListItem key="Return" text="Retorno" />
               <!-- Só nasce pelo "Complementar ICMS" da venda autorizada: aparece, mas não se escolhe. -->
               <core:ListItem key="IcmsComplement" text="Complemento de ICMS" enabled="false" />
-              <core:ListItem key="Complement" text="Complemento" enabled="false" />
-              <core:ListItem key="FiscalReturn" text="Devolução fiscal" enabled="false" />
+            </Select>
+            <!-- Ajuste fiscal (SAPB1): os dois tipos só aparecem no documento que é um deles, num Select próprio, nunca
+                 editável. Itens fixos nos dois Selects: a chave nunca chega antes dos itens. -->
+            <Select
+              visible="{= ${path: 'InvoiceType', targetType: 'any'} === 'Complement' || ${path: 'InvoiceType', targetType: 'any'} === 'FiscalReturn' }"
+              editable="false"
+              forceSelection="false"
+              selectedKey="{
+                path: 'InvoiceType',
+                targetType: 'any'
+              }"
+              >
+              <core:ListItem key="Complement" text="Complemento" />
+              <core:ListItem key="FiscalReturn" text="Devolução fiscal" />
             </Select>
             <!-- Na filial que emite NF-e pelo Siagro (ui>/taxLocked), o documento Normal é NF-e (transmitida depois de
                  confirmado) ou Outro (papel/talão, termina no Confirmar). Fora dela o campo some. -->

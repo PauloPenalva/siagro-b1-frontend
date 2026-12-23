@@ -4,6 +4,7 @@ import {
 	adjustmentListPayload, localDateText, isFiscalOnlyInvoice, citableLoadInvoices, hasLiveSapInvoice, canAdjustLoad,
 	LoadInvoiceRow, fiscalOnlyReturnMessage, citedInvoiceFrom, citedOriginKeyFrom, citedOriginKeyUrl, citedInvoiceUrl, sameKey,
 	proposalPlan, returnDocumentAmount, kgFactor, documentKg, documentTotals, ProposalPlanInput,
+	salesInvoiceTypeFilterOptions, salesInvoiceReportTypeOptions,
 } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -311,4 +312,26 @@ QUnit.test("validateAdjustment: rateio acima do que falta ratear diz o que o nú
 	assert.strictEqual(validateAdjustment({ ...input, rows: [row("a", "", "100,01")] }), "O rateio em R$ passa do que falta ratear (100,00)." );
 	assert.strictEqual(validateAdjustment({ ...input, ceiling: undefined, rows: [row("a", "", "100,01")] }),
 		"O rateio em R$ passa do total do documento (100,00).");
+});
+
+QUnit.module("FiscalAdjustmentHelpers - tipos só em SAPB1");
+
+QUnit.test("salesInvoiceTypeFilterOptions: STANDALONE sem os tipos novos; SAPB1 com Complemento e Devolução fiscal", function (assert) {
+	const keys = (sapMode: boolean) => salesInvoiceTypeFilterOptions(sapMode).map(o => o.Key);
+	assert.deepEqual(keys(false), ["", "Normal", "Return", "IcmsComplement"], "STANDALONE: como antes");
+	assert.deepEqual(keys(undefined), ["", "Normal", "Return", "IcmsComplement"], "modo ainda não lido: sem os novos");
+	assert.deepEqual(keys(true), ["", "Normal", "Return", "IcmsComplement", "Complement", "FiscalReturn"]);
+	assert.deepEqual(salesInvoiceTypeFilterOptions(true).map(o => o.Text),
+		["Todos", "Normal", "Retorno", "Complemento de ICMS", "Complemento", "Devolução fiscal"]);
+});
+
+QUnit.test("salesInvoiceReportTypeOptions: chaves numéricas do enum; 3 e 4 só em SAPB1", function (assert) {
+	assert.deepEqual(salesInvoiceReportTypeOptions(false), [
+		{ Key: "", Text: "Todos" }, { Key: "0", Text: "Normal" }, { Key: "1", Text: "Devolução" },
+		{ Key: "2", Text: "Complemento de ICMS" },
+	]);
+	assert.deepEqual(salesInvoiceReportTypeOptions(true).slice(4), [
+		{ Key: "3", Text: "Complemento" }, { Key: "4", Text: "Devolução fiscal" },
+	]);
+	assert.strictEqual(salesInvoiceReportTypeOptions(null).length, 4, "modo desconhecido: sem os novos");
 });

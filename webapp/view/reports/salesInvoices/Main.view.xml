@@ -41,11 +41,9 @@
 					<layoutData><l:GridData span="XL5 L5 M5 S12"/></layoutData>
 				</Input>
 				<Label text="Tipo"/>
-				<Select selectedKey="{params>/InvoiceType}">
-					<core:Item key="" text="Todos"/>
-					<core:Item key="0" text="Normal"/>
-					<core:Item key="1" text="Devolução"/>
-					<core:Item key="2" text="Complemento de ICMS"/>
+				<!-- Itens de invoiceTypes (salesInvoiceReportTypeOptions): Complemento (3) e Devolução fiscal (4) só em SAPB1. -->
+				<Select selectedKey="{params>/InvoiceType}" items="{invoiceTypes>/}">
+					<core:Item key="{invoiceTypes>Key}" text="{invoiceTypes>Text}"/>
 				</Select>
 			</f:content>
 		</f:SimpleForm>
