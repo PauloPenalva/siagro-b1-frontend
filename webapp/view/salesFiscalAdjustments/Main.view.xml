@@ -132,6 +132,12 @@
 								text="Nova devolução fiscal"
 								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
 								press=".onNewFiscalReturn"/>
+							<!-- Parte B: a NF de devolução emitida pelo cliente, registrada pelos dados dela (CustomerReturnDialog). -->
+							<Button
+								icon="sap-icon://customer"
+								text="Registrar devolução do cliente"
+								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
+								press=".onRegisterCustomerReturn"/>
 							<Button type="Transparent" icon="sap-icon://refresh" tooltip="Atualizar" press=".onSearch"/>
 						</OverflowToolbar>
 					</t:extension>

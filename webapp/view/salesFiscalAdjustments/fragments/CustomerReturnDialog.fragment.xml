@@ -1,0 +1,342 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	core:require="{
+		Float: 'sap/ui/model/type/Float'
+	}">
+	<!-- Devolução do cliente (GAC-1226 parte B): registra a NF de devolução emitida pelo CLIENTE e rateia COM SINAL
+	     (negativo reduz o Fiscal da entrega, positivo devolve; a soma fica entre a NF negativa e zero). Tudo no JSONModel
+	     "customerReturn"; o controlador do fragmento é o CustomerReturnDialog (helpers/CustomerReturnDialog.ts). Mode
+	     "create" registra (cabeçalho + rateio opcional); Mode "allocate" só rateia um documento já registrado. kg e R$ são
+	     texto pt-BR (parseBrNumber), sem tipo Float, para aceitar o sinal de menos. -->
+	<Dialog
+		id="customerReturnDialog"
+		title="{customerReturn>/Title}"
+		contentWidth="72rem"
+		resizable="true"
+		draggable="true"
+		afterClose=".onAfterClose">
+		<content>
+			<VBox class="sapUiSmallMargin" busy="{customerReturn>/Busy}" busyIndicatorDelay="0">
+				<!-- Documento já registrado (ratear depois). -->
+				<ObjectHeader
+					visible="{= ${customerReturn>/Mode} === 'allocate' }"
+					title="{customerReturn>/DocumentText}"
+					number="{customerReturn>/LineText}"
+					numberUnit="na NF do cliente">
+					<attributes>
+						<ObjectAttribute title="Tipo" text="Devolução do cliente"/>
+						<ObjectAttribute title="Cliente" text="{customerReturn>/CardName}"/>
+					</attributes>
+				</ObjectHeader>
+
+				<f:Form editable="true" visible="{= ${customerReturn>/Mode} === 'create' }">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="3"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer title="NF do cliente">
+							<f:formElements>
+								<f:FormElement label="Cliente">
+									<f:fields>
+										<Input
+											value="{customerReturn>/CardCode}"
+											description="{customerReturn>/CardName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onCustomerValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Filial">
+									<f:fields>
+										<Input
+											value="{customerReturn>/BranchCode}"
+											description="{customerReturn>/BranchName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onBranchValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Chave de acesso">
+									<f:fields>
+										<Input
+											value="{customerReturn>/AccessKey}"
+											required="true"
+											placeholder="44 dígitos (pode colar da DANFE)"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Número">
+									<f:fields>
+										<Input value="{customerReturn>/Number}" required="true"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Série">
+									<f:fields>
+										<Input value="{customerReturn>/Series}" required="true"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Data de emissão">
+									<f:fields>
+										<DatePicker
+											value="{customerReturn>/IssueDate}"
+											valueFormat="yyyy-MM-dd"
+											displayFormat="dd/MM/yyyy"
+											maxDate="{customerReturn>/MaxIssueDate}"
+											required="true"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer title="Produto">
+							<f:formElements>
+								<f:FormElement label="NF citada">
+									<f:fields>
+										<Input
+											value="{customerReturn>/OriginText}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											placeholder="Opcional"
+											enabled="{= !!${customerReturn>/CardCode} &amp;&amp; !!${customerReturn>/BranchCode} }"
+											valueHelpRequest=".onOriginValueHelp"
+											change=".onOriginChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Linha da NF" visible="{= ${customerReturn>/LineCount} > 1 }">
+									<f:fields>
+										<Select
+											forceSelection="false"
+											required="true"
+											items="{customerReturn>/Lines}"
+											selectedKey="{customerReturn>/OriginItemKey}"
+											change=".onLineChange">
+											<core:Item key="{customerReturn>Key}" text="{customerReturn>Text}"/>
+										</Select>
+									</f:fields>
+								</f:FormElement>
+								<!-- Com NF citada: produto, unidade e utilização vêm da linha, só leitura. -->
+								<f:FormElement label="Produto" visible="{= !!${customerReturn>/OriginInvoiceKey} }">
+									<f:fields>
+										<Text text="{customerReturn>/ItemName}"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Utilização" visible="{= !!${customerReturn>/OriginInvoiceKey} }">
+									<f:fields>
+										<Text text="{= ${customerReturn>/UsageCode} ? ${customerReturn>/UsageCode} + ' - ' + ${customerReturn>/UsageName} : '' }"/>
+									</f:fields>
+								</f:FormElement>
+								<!-- Sem NF citada: o operador escolhe produto e utilização; a quantidade é em kg. -->
+								<f:FormElement label="Produto" visible="{= !${customerReturn>/OriginInvoiceKey} }">
+									<f:fields>
+										<Input
+											value="{customerReturn>/ItemCode}"
+											description="{customerReturn>/ItemName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onItemValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Utilização" visible="{= !${customerReturn>/OriginInvoiceKey} }">
+									<f:fields>
+										<Input
+											value="{customerReturn>/UsageCode}"
+											description="{customerReturn>/UsageName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onUsageValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer title="Valores">
+							<f:formElements>
+								<f:FormElement label="Quantidade">
+									<f:fields>
+										<Input
+											value="{customerReturn>/Quantity}"
+											description="{= ${customerReturn>/OriginInvoiceKey} ? ${customerReturn>/UnitOfMeasureCode} : 'KG' }"
+											required="true"
+											textAlign="End"
+											placeholder="0,000"
+											valueLiveUpdate="true"
+											liveChange=".onRowsChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Valor (R$)">
+									<f:fields>
+										<Input
+											value="{customerReturn>/Amount}"
+											required="true"
+											textAlign="End"
+											placeholder="0,00"
+											valueLiveUpdate="true"
+											liveChange=".onRowsChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Texto fiscal">
+									<f:fields>
+										<TextArea
+											value="{customerReturn>/TaxPayerComments}"
+											placeholder="Opcional"
+											rows="3"
+											growing="true"
+											width="100%"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+
+				<!-- Rateio com sinal por entrega. Pode gravar sem ratear. -->
+				<Title text="Rateio por entrega" level="H3" class="sapUiSmallMarginTop"/>
+				<Text
+					class="sapUiTinyMarginBottom"
+					visible="{= ${customerReturn>/Mode} === 'create' }"
+					text="Pode gravar sem ratear: o rateio se faz depois nesta tela."/>
+				<f:Form editable="true">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="4"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Contrato">
+									<f:fields>
+										<Input
+											value="{customerReturn>/Search/SalesContractCode}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											valueHelpRequest=".onContractValueHelp"
+											change=".onContractChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Nº contrato do cliente">
+									<f:fields>
+										<Input value="{customerReturn>/Search/CustomerContractNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Nº NF">
+									<f:fields>
+										<Input value="{customerReturn>/Search/TaxDocumentNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Documento">
+									<f:fields>
+										<Input value="{customerReturn>/Search/InvoiceNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Carga">
+									<f:fields>
+										<Input value="{customerReturn>/Search/LoadCode}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{customerReturn>/SearchError}"
+					visible="{= !!${customerReturn>/SearchError} }"
+					class="sapUiTinyMarginTop"/>
+				<Table
+					id="customerReturnRowsTable"
+					class="sapUiSizeCondensed sapUiTinyMarginTop"
+					items="{customerReturn>/Rows}"
+					ariaLabelledBy="customerReturnRowsTitle"
+					noDataText="Busque as entregas para ratear.">
+					<headerToolbar>
+						<OverflowToolbar>
+							<Title id="customerReturnRowsTitle" text="Entregas" level="H4"/>
+							<ToolbarSpacer/>
+							<Button text="Buscar entregas" icon="sap-icon://search" type="Emphasized" press=".onSearch"/>
+							<Button text="Limpar rateio" press=".onClearRows" enabled="{= ${customerReturn>/Rows}.length > 0 }"/>
+						</OverflowToolbar>
+					</headerToolbar>
+					<columns>
+						<Column width="12rem"><Text text="Entrega"/></Column>
+						<Column width="9rem"><Text text="Contrato"/></Column>
+						<Column width="7rem"><Text text="Carga"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Saldo R$"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Ratear kg"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Ratear R$"/></Column>
+						<Column width="3rem" hAlign="Center"><Text text=""/></Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<cells>
+								<Text text="{customerReturn>DocumentText}"/>
+								<Text text="{customerReturn>ContractCode}"/>
+								<Text text="{customerReturn>LoadCode}"/>
+								<!-- Saldo = Real − Fiscal: positivo é falta de NF, negativo é sobra (só exibição; o Float aqui não é entrada). -->
+								<ObjectNumber
+									number="{ path: 'customerReturn>SignedBalanceQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									state="{= ${customerReturn>SignedBalanceQuantity} === null ? 'None' : ${customerReturn>SignedBalanceQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
+								<ObjectNumber
+									number="{ path: 'customerReturn>SignedBalanceAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
+									state="{= ${customerReturn>SignedBalanceAmount} === null ? 'None' : ${customerReturn>SignedBalanceAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
+								<Input
+									value="{customerReturn>Quantity}"
+									textAlign="End"
+									placeholder="-0,000"
+									valueLiveUpdate="true"
+									liveChange=".onRowsChange"/>
+								<Input
+									value="{customerReturn>Amount}"
+									textAlign="End"
+									placeholder="-0,00"
+									valueLiveUpdate="true"
+									liveChange=".onRowsChange"/>
+								<Button icon="sap-icon://decline" type="Transparent" tooltip="Tirar do rateio" press=".onRemoveRow"/>
+							</cells>
+						</ColumnListItem>
+					</items>
+				</Table>
+				<Text
+					class="sapUiTinyMarginTop"
+					text="Negativo reduz o Fiscal da entrega; positivo devolve. A soma fica entre a NF do cliente (negativa) e zero."/>
+				<ObjectStatus
+					class="sapUiSmallMarginTop"
+					text="{customerReturn>/TotalText}"
+					state="Information"/>
+				<ObjectStatus
+					class="sapUiTinyMarginTop"
+					text="{customerReturn>/RemainingText}"
+					state="Information"/>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{customerReturn>/FooterError}"
+					visible="{= !!${customerReturn>/FooterError} }"
+					class="sapUiTinyMarginTop"/>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button
+				text="{= ${customerReturn>/Mode} === 'allocate' ? 'Ratear' : 'Registrar' }"
+				type="Emphasized"
+				enabled="{= ${customerReturn>/Busy} !== true }"
+				press=".onSave"/>
+		</beginButton>
+		<endButton>
+			<Button text="Cancelar" press=".onCancel"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
