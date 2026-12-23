@@ -7,6 +7,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import MessageBox from "sap/m/MessageBox";
 import CustomerReturnDialog, { customerReturnAllocateSeed } from "siagrob1/helpers/CustomerReturnDialog";
+import AccountingAdjustmentDialog from "siagrob1/helpers/AccountingAdjustmentDialog";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
 import {
 	AdjustmentListRow, adjustmentContractValueHelp, adjustmentListBlockMessage, canAllocateAdjustment, normalizeAdjustmentRow,
@@ -44,6 +45,8 @@ export default class Main extends CommonController {
 	private _adjustment: FiscalAdjustmentDialog;
 	/** Devolução do cliente (parte B): registrar e ratear com sinal. */
 	private _customerReturn: CustomerReturnDialog;
+	/** Ajuste contábil (parte B): vínculo sem documento numa entrega definitiva com saldo. */
+	private _accountingAdjustment: AccountingAdjustmentDialog;
 	/** Descarta a resposta de uma busca quando outra (ou outra entrada na rota) já começou. */
 	private _searchId = 0;
 	/** A leitura das opções falhou (diferente de "sem permissão"). */
@@ -64,6 +67,12 @@ export default class Main extends CommonController {
 			view: this.getView(),
 			onCreated: key => this.navTo("salesInvoicesDetail", { id: key }),
 			onAllocated: () => void this.onSearch(),
+		});
+		this._accountingAdjustment = new AccountingAdjustmentDialog({
+			controller: this,
+			view: this.getView(),
+			// A lista é de documentos (o ajuste contábil não tem): relida como depois das outras ações.
+			onCreated: () => void this.onSearch(),
 		});
 		this.getRouter().getRoute("salesFiscalAdjustments").attachPatternMatched(() => void this.onRouteMatched());
 	}
@@ -190,6 +199,11 @@ export default class Main extends CommonController {
 	onRegisterCustomerReturn(): void {
 		const f = this.filter();
 		void this._customerReturn.open({ cardCode: f.CardCode, cardName: f.CardName });
+	}
+
+	onAccountingAdjustment(): void {
+		const f = this.filter();
+		void this._accountingAdjustment.open({ cardCode: f.CardCode, cardName: f.CardName });
 	}
 
 	onAllocate(ev: RowActionItem$PressEvent): void {

@@ -15,6 +15,7 @@ import FilterOperator from "sap/ui/model/FilterOperator";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import SessionService from "siagrob1/services/SessionService";
 import { Link$PressEvent } from "sap/m/Link";
+import { Button$PressEvent } from "sap/m/Button";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
@@ -154,6 +155,12 @@ export default class Detail extends SalesContractsBaseController {
   onOpenCoverageLoad(ev: Link$PressEvent): void {
     const row = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageDelivery;
     if (row?.ShipmentLoadKey) this.navTo("shipmentLoadsDetail", { id: row.ShipmentLoadKey });
+  }
+
+  /** "Ajuste contábil" de uma entrega (GAC-1226 parte B): o diálogo e a releitura são da seção (FiscalCoverageSection). */
+  onCoverageAccountingAdjust(ev: Button$PressEvent): void {
+    const row = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageDelivery;
+    void this._coverage.openAccountingAdjustment(row);
   }
 
   onOpenContractFinancialDocument(ev: Link$PressEvent): void {

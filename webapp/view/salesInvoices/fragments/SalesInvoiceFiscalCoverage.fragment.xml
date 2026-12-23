@@ -108,6 +108,9 @@
 				<Column width="7rem"><Text text="Vínculo"/></Column>
 				<Column width="6rem"><Text text="Origem"/></Column>
 				<Column width="10rem"><Text text="Criado"/></Column>
+				<!-- Parte B: só o vínculo de ajuste contábil tem motivo e referência do lançamento; os demais ficam vazios. -->
+				<Column><Text text="Motivo"/></Column>
+				<Column width="10rem"><Text text="Referência"/></Column>
 				<Column width="9rem"><Text text=""/></Column>
 			</columns>
 			<items>
@@ -124,6 +127,8 @@
 							state="{= ${coverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
 						<Text text="{= ${coverage>Origin} === 'Manual' ? 'Manual' : 'Sistema' }"/>
 						<Text text="{ parts: [ 'coverage>CreatedBy', 'coverage>CreatedAt' ], formatter: '.formatCoverageWhoWhen' }"/>
+						<Text text="{coverage>AdjustmentReason}"/>
+						<Text text="{coverage>AccountingReference}"/>
 						<Button
 							text="Estornar vínculo"
 							type="Reject"

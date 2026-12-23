@@ -1,0 +1,230 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	core:require="{
+		Float: 'sap/ui/model/type/Float'
+	}">
+	<!-- Ajuste contábil (GAC-1226 parte B, §5.3): encerra a divergência DEFINITIVA de uma entrega num contrato por
+	     lançamento contábil, sem documento fiscal. Tudo no JSONModel "accountingAdjustment"; o controlador do fragmento é
+	     o AccountingAdjustmentDialog (helpers/AccountingAdjustmentDialog.ts). Mode "search" (tela avulsa) busca o par pelo
+	     cliente e pelos filtros; Mode "pair" (seção de cobertura) já abre no par, só leitura. kg e R$ são texto pt-BR
+	     (parseBrNumber), sem tipo Float, para aceitar o sinal de menos: vão com o sinal do saldo. -->
+	<Dialog
+		id="accountingAdjustmentDialog"
+		title="Ajuste contábil"
+		contentWidth="60rem"
+		resizable="true"
+		draggable="true"
+		afterClose=".onAfterClose">
+		<content>
+			<VBox class="sapUiSmallMargin" busy="{accountingAdjustment>/Busy}" busyIndicatorDelay="0">
+				<MessageStrip
+					type="Information"
+					showIcon="true"
+					class="sapUiSmallMarginBottom"
+					text="Só para divergência definitiva (entrega encerrada) que nenhum documento vai corrigir. Não emite NF nem gera título: registra o lançamento contábil feito no SAP."/>
+
+				<!-- Busca do par (tela avulsa). -->
+				<f:Form editable="true" visible="{= ${accountingAdjustment>/Mode} === 'search' }">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="3" columnsXL="3"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Cliente">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/CardCode}"
+											description="{accountingAdjustment>/CardName}"
+											required="true"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onCustomerValueHelp"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Produto">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/Search/ItemCode}"
+											description="{accountingAdjustment>/Search/ItemName}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											placeholder="Opcional"
+											valueHelpRequest=".onItemValueHelp"
+											change=".onItemChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Contrato">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/Search/SalesContractCode}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											showClearIcon="true"
+											valueHelpRequest=".onContractValueHelp"
+											change=".onContractChange"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Nº contrato do cliente">
+									<f:fields>
+										<Input value="{accountingAdjustment>/Search/CustomerContractNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Carga">
+									<f:fields>
+										<Input value="{accountingAdjustment>/Search/LoadCode}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Nº NF">
+									<f:fields>
+										<Input value="{accountingAdjustment>/Search/TaxDocumentNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Documento">
+									<f:fields>
+										<Input value="{accountingAdjustment>/Search/InvoiceNumber}" submit=".onSearch"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{accountingAdjustment>/SearchError}"
+					visible="{= ${accountingAdjustment>/Mode} === 'search' &amp;&amp; !!${accountingAdjustment>/SearchError} }"
+					class="sapUiTinyMarginTop"/>
+				<Table
+					id="accountingAdjustmentPairsTable"
+					class="sapUiSizeCondensed sapUiTinyMarginTop"
+					mode="SingleSelectLeft"
+					items="{accountingAdjustment>/Pairs}"
+					visible="{= ${accountingAdjustment>/Mode} === 'search' }"
+					ariaLabelledBy="accountingAdjustmentPairsTitle"
+					noDataText="Busque as entregas definitivas com saldo do cliente."
+					selectionChange=".onPairSelect">
+					<headerToolbar>
+						<OverflowToolbar>
+							<Title id="accountingAdjustmentPairsTitle" text="Entregas definitivas com saldo" level="H4"/>
+							<ToolbarSpacer/>
+							<Button text="Buscar entregas" icon="sap-icon://search" type="Emphasized" press=".onSearch"/>
+						</OverflowToolbar>
+					</headerToolbar>
+					<columns>
+						<Column width="10rem"><Text text="Entrega"/></Column>
+						<Column width="9rem"><Text text="Contrato"/></Column>
+						<Column width="7rem"><Text text="Carga"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+						<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<cells>
+								<Text text="{accountingAdjustment>DocumentText}"/>
+								<Text text="{accountingAdjustment>ContractCode}"/>
+								<Text text="{accountingAdjustment>LoadCode}"/>
+								<!-- Saldo = Real − Fiscal − ajustes: positivo é falta de NF, negativo é sobra (só exibição). -->
+								<ObjectNumber
+									number="{ path: 'accountingAdjustment>BalanceQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									state="{= ${accountingAdjustment>BalanceQuantity} === null ? 'None' : ${accountingAdjustment>BalanceQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
+								<ObjectNumber
+									number="{ path: 'accountingAdjustment>BalanceAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
+									state="{= ${accountingAdjustment>BalanceAmount} === null ? 'None' : ${accountingAdjustment>BalanceAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
+							</cells>
+						</ColumnListItem>
+					</items>
+				</Table>
+
+				<!-- O ajuste: o par (só leitura), kg e R$ com o sinal do saldo, motivo e referência. -->
+				<f:Form editable="true" class="sapUiSmallMarginTop">
+					<f:layout>
+						<f:ColumnLayout columnsM="1" columnsL="2" columnsXL="2"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer title="Ajuste">
+							<f:formElements>
+								<f:FormElement label="Entrega">
+									<f:fields>
+										<Text text="{= ${accountingAdjustment>/PairText} || 'Escolha uma entrega na lista.' }"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Saldo" visible="{= !!${accountingAdjustment>/PairText} }">
+									<f:fields>
+										<Text text="{accountingAdjustment>/BalanceText}"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Quantidade (kg)">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/Quantity}"
+											textAlign="End"
+											placeholder="-0,000"
+											enabled="{= !!${accountingAdjustment>/DeliveryItemKey} }"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Valor (R$)">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/Amount}"
+											textAlign="End"
+											placeholder="-0,00"
+											enabled="{= !!${accountingAdjustment>/DeliveryItemKey} }"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer title="Lançamento contábil">
+							<f:formElements>
+								<f:FormElement label="Motivo">
+									<f:fields>
+										<TextArea
+											value="{accountingAdjustment>/Reason}"
+											required="true"
+											rows="3"
+											growing="true"
+											width="100%"
+											maxLength="500"/>
+									</f:fields>
+								</f:FormElement>
+								<f:FormElement label="Referência do lançamento contábil">
+									<f:fields>
+										<Input
+											value="{accountingAdjustment>/AccountingReference}"
+											required="true"
+											maxLength="100"
+											placeholder="Número do lançamento no SAP"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<Text
+					class="sapUiTinyMarginTop"
+					text="Proposta: o saldo do par, com o sinal (para zerar -500 kg informe -500). Kg e R$ ficam dentro do saldo e com o mesmo sinal."/>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button
+				text="Gravar"
+				type="Emphasized"
+				enabled="{= ${accountingAdjustment>/Busy} !== true }"
+				press=".onSave"/>
+		</beginButton>
+		<endButton>
+			<Button text="Cancelar" press=".onCancel"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>

@@ -1,8 +1,9 @@
 import JSONModel from "sap/ui/model/json/JSONModel";
 import View from "sap/ui/core/mvc/View";
 import { sendJson } from "siagrob1/helpers/FetchHelpers";
+import AccountingAdjustmentDialog from "siagrob1/helpers/AccountingAdjustmentDialog";
 import {
-	COVERAGE_OFF, FiscalCoverageOptions, FiscalCoverageSummary, cachedFiscalCoverageOptions, coverageModelData,
+	COVERAGE_OFF, FiscalCoverageDelivery, FiscalCoverageOptions, FiscalCoverageSummary, cachedFiscalCoverageOptions, coverageModelData,
 	invalidateFiscalCoverageOptions, normalizeCoverage, requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -21,9 +22,11 @@ export default class FiscalCoverageSection<T extends object> {
 	private readonly model: JSONModel;
 	private key: string = null;
 	private sequence = 0;
+	/** "Ajuste contábil" de uma entrega da seção (parte B), criado na primeira abertura. */
+	private accountingAdjustment: AccountingAdjustmentDialog = null;
 
 	constructor(
-		view: View,
+		private readonly view: View,
 		private readonly route: (key: string) => string,
 		private readonly present: (s: FiscalCoverageSummary) => T,
 		private readonly failureText: string,
@@ -101,6 +104,20 @@ export default class FiscalCoverageSection<T extends object> {
 			// Só a leitura vigente desliga o ocupado: a substituta ainda está a caminho.
 			if (current()) this.model.setProperty("/Loading", false);
 		}
+	}
+
+	/**
+	 * Botão de linha "Ajuste contábil" (visível por `canAdjustAccountingRow`): abre o diálogo já no par e, gravado, relê o
+	 * resumo como depois das outras ações da seção. Mesma lógica nas três telas (carga, contrato, documento).
+	 */
+	async openAccountingAdjustment(delivery: FiscalCoverageDelivery): Promise<void> {
+		if (!delivery?.DeliveryItemKey || !delivery.SalesContractKey) return;
+		this.accountingAdjustment ??= new AccountingAdjustmentDialog({
+			controller: this.view.getController(),
+			view: this.view,
+			onCreated: () => void this.refresh(),
+		});
+		await this.accountingAdjustment.openPair(delivery);
 	}
 
 	private fail(message: string): void {

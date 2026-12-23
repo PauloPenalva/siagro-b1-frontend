@@ -138,6 +138,12 @@
 								text="Registrar devolução do cliente"
 								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
 								press=".onRegisterCustomerReturn"/>
+							<!-- Parte B: ajuste contábil de entrega definitiva com saldo, sem documento (AccountingAdjustmentDialog). -->
+							<Button
+								icon="sap-icon://accounting-document-verification"
+								text="Ajuste contábil"
+								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
+								press=".onAccountingAdjustment"/>
 							<Button type="Transparent" icon="sap-icon://refresh" tooltip="Atualizar" press=".onSearch"/>
 						</OverflowToolbar>
 					</t:extension>

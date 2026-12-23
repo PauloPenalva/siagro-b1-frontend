@@ -92,6 +92,9 @@
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
 				<Column width="7rem"><Text text="Vínculo"/></Column>
+				<!-- Parte B: só o vínculo de ajuste contábil tem motivo e referência do lançamento; os demais ficam vazios. -->
+				<Column><Text text="Motivo"/></Column>
+				<Column width="10rem"><Text text="Referência"/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>
@@ -110,6 +113,8 @@
 						<ObjectStatus
 							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
 							state="{= ${coverage>Status} === 'Active' ? 'Success' : (${coverage>Status} === 'Pending' ? 'Warning' : 'None') }"/>
+						<Text text="{coverage>AdjustmentReason}"/>
+						<Text text="{coverage>AccountingReference}"/>
 					</cells>
 				</ColumnListItem>
 			</items>
