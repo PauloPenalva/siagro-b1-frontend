@@ -34,7 +34,7 @@ import { Link$PressEvent } from "sap/m/Link";
 import SearchField, { SearchField$LiveChangeEvent, SearchField$SearchEvent } from "sap/m/SearchField";
 import { filterBillingReleases } from "siagrob1/helpers/BillingReleaseSearch";
 import {
-  acceptsShipments, canBillLoad, FiscalCoverageLink, isAdvanceBilling, LoadCoverageView, loadCoverageView, mayHaveAdvanceNote,
+  acceptsShipments, canBillLoad, FiscalCoverageDelivery, FiscalCoverageLink, isAdvanceBilling, LoadCoverageView, loadCoverageView, mayHaveAdvanceNote,
   requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
@@ -1852,6 +1852,12 @@ export default class Detail extends BaseController {
   onOpenCoverageInvoice(ev: Link$PressEvent): void {
     const link = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageLink;
     if (link?.SalesInvoiceKey) this.navTo("salesInvoicesDetail", { id: link.SalesInvoiceKey });
+  }
+
+  /** "Ajuste contábil" de uma entrega (GAC-1226 parte B): o diálogo e a releitura são da seção (FiscalCoverageSection). */
+  onCoverageAccountingAdjust(ev: Button$PressEvent): void {
+    const row = ev.getSource().getBindingContext("coverage")?.getObject() as FiscalCoverageDelivery;
+    void this._coverage.openAccountingAdjustment(row);
   }
 
   private _dismissInFlight = false;

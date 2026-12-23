@@ -596,11 +596,12 @@ export function startDateNotice(date: string): string {
 	return match ? `Entregas anteriores a ${match[3]}/${match[2]}/${match[1]} não entram.` : "";
 }
 
-/** Contrato (§9): só Real, Fiscal e Saldo; o expedido é da carga. */
+/** Contrato (§9): só Real, Fiscal, Ajustes contábeis (quando há) e Saldo; o expedido é da carga. */
 export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverageView {
 	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] };
 	return {
-		Board: coverageBoard(s).filter(r => r.Label === "Real" || r.Label === "Fiscal" || r.Label === "Saldo"),
+		// "Ajustes contábeis" (parte B) só existe com ajuste: explica o Saldo do servidor, que já o desconta.
+		Board: coverageBoard(s).filter(r => ["Real", "Fiscal", "Ajustes contábeis", "Saldo"].includes(r.Label)),
 		UnassessedText: unassessedText(s),
 		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
 		Deliveries: s.Deliveries,

@@ -3,7 +3,9 @@
 	xmlns:core="sap.ui.core"
 	core:require="{
 		fc: 'siagrob1/helpers/FiscalCoverageHelpers',
-		aa: 'siagrob1/helpers/AccountingAdjustmentDialog'
+		aa: 'siagrob1/helpers/AccountingAdjustmentDialog',
+		formatter: 'siagrob1/model/formatter',
+		Float: 'sap/ui/model/type/Float'
 	}">
 	<!-- Cobertura fiscal do contrato de venda (GAC-1226 §9): Real, Fiscal e Saldo, a linha "Sem apuração" e as
 	     entregas, calculados no servidor (FiscalCoverageForContract) e lidos para o JSONModel `coverage` pela
@@ -118,6 +120,55 @@
 							text="Ajuste contábil"
 							press=".onCoverageAccountingAdjust"
 							visible="{ parts: [ 'coverage>Assessment', 'coverage>BalanceQuantity', 'coverage>BalanceAmount', 'coverage>/AdjustmentsEnabled', 'coverage>/CanManageAdjustments' ], formatter: 'aa.canAdjustAccountingRow' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<!-- Vínculos vigentes do contrato (parte B), só leitura, as mesmas colunas da carga: o resumo traz todos
+		     (coverage>/Summary/Links) e o estornado fica de fora pelo filtro. Estornar fica no documento da entrega. -->
+		<Table
+			id="contractCoverageLinksTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{ path: 'coverage>/Summary/Links', filters: [ { path: 'Status', operator: 'NE', value1: 'Reversed' } ] }"
+			visible="{= ${coverage>/Loaded} === true }"
+			noDataText="Nenhum vínculo vigente no contrato.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="NF"/></Column>
+				<Column width="10rem"><Text text="Situação"/></Column>
+				<Column width="7rem"><Text text="Tipo"/></Column>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="7rem"><Text text="Vínculo"/></Column>
+				<Column><Text text="Motivo"/></Column>
+				<Column width="10rem"><Text text="Referência"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<!-- A NF abre o documento de saída, como na tabela de entregas acima. O ajuste contábil não tem NF
+						     (número vazio, chave Guid vazio): sem link. -->
+						<Link
+							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							enabled="{= ${coverage>Kind} !== 'AccountingAdjustment' }"
+							press=".onOpenCoverageInvoice"/>
+						<Text text="{ path: 'coverage>NfeStatus', formatter: 'formatter.formatNfeStatus' }"/>
+						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
+						<Text text="{coverage>ContractCode}"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus
+							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
+							state="{= ${coverage>Status} === 'Active' ? 'Success' : (${coverage>Status} === 'Pending' ? 'Warning' : 'None') }"/>
+						<Text text="{coverage>AdjustmentReason}"/>
+						<Text text="{coverage>AccountingReference}"/>
 					</cells>
 				</ColumnListItem>
 			</items>

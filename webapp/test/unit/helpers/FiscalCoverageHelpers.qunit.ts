@@ -724,3 +724,14 @@ QUnit.test("invoiceCoverageView: devolução fiscal da NF do cliente vira Devolu
 	assert.strictEqual(invoiceCoverageView(summary({ ...base, IssuedByCustomer: true })).AdjustmentText, "Devolução do cliente");
 	assert.strictEqual(invoiceCoverageView(summary({ ...base, IssuedByCustomer: false })).AdjustmentText, "Devolução fiscal");
 });
+
+QUnit.test("contractCoverageView: linha Ajustes contábeis entre Fiscal e Saldo, oculta sem ajuste", function (assert) {
+	assert.deepEqual(contractCoverageView(summary()).Board.map(r => r.Label), ["Real", "Fiscal", "Saldo"], "sem ajuste: o quadro de antes");
+	const board = contractCoverageView(summary({ AccountingAdjustmentQuantity: -500, AccountingAdjustmentAmount: -450 })).Board;
+	assert.deepEqual(board.map(r => r.Label), ["Real", "Fiscal", "Ajustes contábeis", "Saldo"]);
+	assert.strictEqual(board[2].Quantity, -500);
+	assert.strictEqual(board[2].Amount, -450);
+	assert.strictEqual(board[3].Quantity, -2100, "o Saldo é o do servidor");
+	assert.deepEqual(contractCoverageView(summary({ AccountingAdjustmentQuantity: 0, AccountingAdjustmentAmount: 12.5 })).Board.map(r => r.Label),
+		["Real", "Fiscal", "Ajustes contábeis", "Saldo"], "só o valor já mostra a linha");
+});
