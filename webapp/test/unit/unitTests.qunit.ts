@@ -72,6 +72,7 @@ import "./helpers/DistributionRuleHelpers.qunit";
 import "./view/DistributionRuleFragments.qunit";
 import "./view/ShipmentLoadFiscalAlertStrip.qunit";
 import "./view/FiscalCoverageFinalReview.qunit";
+import "./view/FiscalAdjustmentDialogFragments.qunit";
 import "./helpers/ShipmentLoadPanelHelpers.qunit";
 import "./controller/shipmentLoads/DetailCoverageRefresh.qunit";
 import "./helpers/CteHelpers.qunit";

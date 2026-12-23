@@ -96,24 +96,28 @@
 									<f:fields>
 										<!-- Limpar por botão, não pelo ícone do Input: com valueHelpOnly o clique no ícone também abre
 										     o value help, e o ícone dispara liveChange (não change), o que deixava a NF no estado com o
-										     campo vazio. -->
-										<HBox alignItems="Center">
-											<Input
-												value="{customerReturn>/OriginText}"
-												showValueHelp="true"
-												valueHelpOnly="true"
-												placeholder="Opcional"
-												enabled="{= !!${customerReturn>/CardCode} &amp;&amp; !!${customerReturn>/BranchCode} }"
-												valueHelpRequest=".onOriginValueHelp">
-												<layoutData><FlexItemData growFactor="1"/></layoutData>
-											</Input>
-											<Button
-												icon="sap-icon://decline"
-												type="Transparent"
-												tooltip="Não citar NF"
-												visible="{= !!${customerReturn>/OriginInvoiceKey} }"
-												press=".onOriginClear"/>
-										</HBox>
+										     campo vazio.
+										     Input e botão são dois campos do FormElement (um HBox não é conteúdo válido de Form e o diálogo
+										     não abria); o Input ganha a célula do botão quando ele some. O mesmo vale para o Contrato. -->
+										<Input
+											value="{customerReturn>/OriginText}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											placeholder="Opcional"
+											enabled="{= !!${customerReturn>/CardCode} &amp;&amp; !!${customerReturn>/BranchCode} }"
+											valueHelpRequest=".onOriginValueHelp">
+											<layoutData>
+												<f:ColumnElementData cellsSmall="{= ${customerReturn>/OriginInvoiceKey} ? 10 : 12 }" cellsLarge="{= ${customerReturn>/OriginInvoiceKey} ? 7 : 8 }"/>
+											</layoutData>
+										</Input>
+										<Button
+											icon="sap-icon://decline"
+											type="Transparent"
+											tooltip="Não citar NF"
+											visible="{= !!${customerReturn>/OriginInvoiceKey} }"
+											press=".onOriginClear">
+											<layoutData><f:ColumnElementData cellsSmall="2" cellsLarge="1"/></layoutData>
+										</Button>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Linha da NF" visible="{= ${customerReturn>/LineCount} > 1 }">
@@ -219,21 +223,23 @@
 							<f:formElements>
 								<f:FormElement label="Contrato">
 									<f:fields>
-										<HBox alignItems="Center">
-											<Input
-												value="{customerReturn>/Search/SalesContractCode}"
-												showValueHelp="true"
-												valueHelpOnly="true"
-												valueHelpRequest=".onContractValueHelp">
-												<layoutData><FlexItemData growFactor="1"/></layoutData>
-											</Input>
-											<Button
-												icon="sap-icon://decline"
-												type="Transparent"
-												tooltip="Limpar contrato"
-												visible="{= !!${customerReturn>/Search/SalesContractKey} }"
-												press=".onContractClear"/>
-										</HBox>
+										<Input
+											value="{customerReturn>/Search/SalesContractCode}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onContractValueHelp">
+											<layoutData>
+												<f:ColumnElementData cellsSmall="{= ${customerReturn>/Search/SalesContractKey} ? 10 : 12 }" cellsLarge="{= ${customerReturn>/Search/SalesContractKey} ? 7 : 8 }"/>
+											</layoutData>
+										</Input>
+										<Button
+											icon="sap-icon://decline"
+											type="Transparent"
+											tooltip="Limpar contrato"
+											visible="{= !!${customerReturn>/Search/SalesContractKey} }"
+											press=".onContractClear">
+											<layoutData><f:ColumnElementData cellsSmall="2" cellsLarge="1"/></layoutData>
+										</Button>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Nº contrato do cliente">

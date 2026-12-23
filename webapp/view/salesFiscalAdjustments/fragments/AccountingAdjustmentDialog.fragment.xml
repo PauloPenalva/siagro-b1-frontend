@@ -47,24 +47,28 @@
 								<f:FormElement label="Produto">
 									<f:fields>
 										<!-- Limpar por botão, não pelo ícone do Input: com valueHelpOnly o clique no ícone também abre
-										     o value help, e o ícone dispara liveChange (não change). -->
-										<HBox alignItems="Center">
-											<Input
-												value="{accountingAdjustment>/Search/ItemCode}"
-												description="{accountingAdjustment>/Search/ItemName}"
-												showValueHelp="true"
-												valueHelpOnly="true"
-												placeholder="Opcional"
-												valueHelpRequest=".onItemValueHelp">
-												<layoutData><FlexItemData growFactor="1"/></layoutData>
-											</Input>
-											<Button
-												icon="sap-icon://decline"
-												type="Transparent"
-												tooltip="Limpar produto"
-												visible="{= !!${accountingAdjustment>/Search/ItemCode} }"
-												press=".onItemClear"/>
-										</HBox>
+										     o value help, e o ícone dispara liveChange (não change).
+										     Input e botão são dois campos do FormElement (um HBox não é conteúdo válido de Form e o diálogo
+										     não abria); o Input ganha a célula do botão quando ele some. O mesmo vale para o Contrato. -->
+										<Input
+											value="{accountingAdjustment>/Search/ItemCode}"
+											description="{accountingAdjustment>/Search/ItemName}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											placeholder="Opcional"
+											valueHelpRequest=".onItemValueHelp">
+											<layoutData>
+												<f:ColumnElementData cellsSmall="{= ${accountingAdjustment>/Search/ItemCode} ? 10 : 12 }" cellsLarge="{= ${accountingAdjustment>/Search/ItemCode} ? 7 : 8 }"/>
+											</layoutData>
+										</Input>
+										<Button
+											icon="sap-icon://decline"
+											type="Transparent"
+											tooltip="Limpar produto"
+											visible="{= !!${accountingAdjustment>/Search/ItemCode} }"
+											press=".onItemClear">
+											<layoutData><f:ColumnElementData cellsSmall="2" cellsLarge="1"/></layoutData>
+										</Button>
 									</f:fields>
 								</f:FormElement>
 							</f:formElements>
@@ -73,21 +77,23 @@
 							<f:formElements>
 								<f:FormElement label="Contrato">
 									<f:fields>
-										<HBox alignItems="Center">
-											<Input
-												value="{accountingAdjustment>/Search/SalesContractCode}"
-												showValueHelp="true"
-												valueHelpOnly="true"
-												valueHelpRequest=".onContractValueHelp">
-												<layoutData><FlexItemData growFactor="1"/></layoutData>
-											</Input>
-											<Button
-												icon="sap-icon://decline"
-												type="Transparent"
-												tooltip="Limpar contrato"
-												visible="{= !!${accountingAdjustment>/Search/SalesContractKey} }"
-												press=".onContractClear"/>
-										</HBox>
+										<Input
+											value="{accountingAdjustment>/Search/SalesContractCode}"
+											showValueHelp="true"
+											valueHelpOnly="true"
+											valueHelpRequest=".onContractValueHelp">
+											<layoutData>
+												<f:ColumnElementData cellsSmall="{= ${accountingAdjustment>/Search/SalesContractKey} ? 10 : 12 }" cellsLarge="{= ${accountingAdjustment>/Search/SalesContractKey} ? 7 : 8 }"/>
+											</layoutData>
+										</Input>
+										<Button
+											icon="sap-icon://decline"
+											type="Transparent"
+											tooltip="Limpar contrato"
+											visible="{= !!${accountingAdjustment>/Search/SalesContractKey} }"
+											press=".onContractClear">
+											<layoutData><f:ColumnElementData cellsSmall="2" cellsLarge="1"/></layoutData>
+										</Button>
 									</f:fields>
 								</f:FormElement>
 								<f:FormElement label="Nº contrato do cliente">
