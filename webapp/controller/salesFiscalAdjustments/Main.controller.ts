@@ -7,7 +7,7 @@ import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
 import {
-	AdjustmentListRow, canAllocateAdjustment, normalizeAdjustmentRow,
+	AdjustmentListRow, adjustmentContractValueHelp, canAllocateAdjustment, normalizeAdjustmentRow,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, adjustmentListPayload } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import {
@@ -154,9 +154,10 @@ export default class Main extends CommonController {
 	}
 
 	async onContractValueHelp(): Promise<void> {
-		const cardCode = this.filter().CardCode;
+		// Aprovado ou encerrado; cliente limpo não herda o filtro da abertura anterior (adjustmentContractValueHelp).
+		const help = adjustmentContractValueHelp(this.filter().CardCode);
 		const ctx = await DialogHelper.openTableSelectDialog(this, "SalesContractsSelectDialog", ["Code", "CardName"],
-			cardCode ? [new Filter("CardCode", FilterOperator.EQ, cardCode)] : []);
+			help.filters, undefined, help.staticFilter);
 		if (!ctx) return;
 		const model = this.getView().getModel("filter") as JSONModel;
 		model.setProperty("/SalesContractKey", ctx.getProperty("Key") as string);

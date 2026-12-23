@@ -15,7 +15,7 @@ import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataCollection, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentAllocateRequest, adjustmentCreateRequest, allocateValueOnly,
-	PaymentConditionChoice, allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies,
+	PaymentConditionChoice, adjustmentContractValueHelp, allocationSummary, editorRows, fillFromBalance, kgEditable, originInvoiceFilter, originStillQualifies,
 	paymentConditionChoices, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, KgComplement, ProposalCap, adjustmentTypeText, documentTotals, kgFactor, overBalanceWarning, proposalPlan } from "siagrob1/helpers/FiscalAdjustmentHelpers";
@@ -366,9 +366,10 @@ export default class FiscalAdjustmentDialog {
 	}
 
 	async onContractValueHelp(): Promise<void> {
-		const cardCode = this.state().CardCode;
+		// Aprovado ou encerrado; cliente vazio não herda o filtro da abertura anterior (adjustmentContractValueHelp).
+		const help = adjustmentContractValueHelp(this.state().CardCode);
 		const ctx = await DialogHelper.openTableSelectDialog(this.host.controller, "SalesContractsSelectDialog",
-			["Code", "CardName"], cardCode ? [new Filter("CardCode", FilterOperator.EQ, cardCode)] : []);
+			["Code", "CardName"], help.filters, undefined, help.staticFilter);
 		if (!ctx) return;
 		this.model().setProperty("/Search/SalesContractKey", ctx.getProperty("Key") as string);
 		this.model().setProperty("/Search/SalesContractCode", ctx.getProperty("Code") as string);

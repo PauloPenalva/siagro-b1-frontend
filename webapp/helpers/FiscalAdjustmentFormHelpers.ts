@@ -1,3 +1,5 @@
+import Filter from "sap/ui/model/Filter";
+import FilterOperator from "sap/ui/model/FilterOperator";
 import {
 	AdjustmentAllocationRow, AdjustmentType, adjustmentAllocateBody, adjustmentCreateBody, adjustmentTypeText,
 	ProposalCap, allocationTotals, capValues, documentTotals, validateAdjustment,
@@ -372,6 +374,22 @@ export function originInvoiceFilter(type: AdjustmentType, cardCode: string, extr
 /** A NF já escolhida ainda serve depois de trocar o tipo? `issuedBySiagro` null = desconhecido (seed): fica. */
 export function originStillQualifies(type: AdjustmentType, issuedBySiagro: boolean): boolean {
 	return type !== "FiscalReturn" || issuedBySiagro !== false;
+}
+
+/**
+ * Value help "Contrato" das telas de ajuste fiscal (lista avulsa e diálogo). O ajuste vem depois da entrega, quando o
+ * contrato muitas vezes já está encerrado: aprovado OU encerrado, pelo $filter estático (o fragmento compartilhado só
+ * declara aprovado, e as outras telas seguem assim). O filtro de cliente vai SEMPRE: o diálogo é reaproveitado por
+ * (view, fragmento) e lista vazia não substitui o filtro da abertura anterior, então sem cliente vai um que casa tudo.
+ */
+export function adjustmentContractValueHelp(cardCode: string): { filters: Filter[]; staticFilter: string } {
+	const customer = text(cardCode);
+	return {
+		filters: [customer
+			? new Filter("CardCode", FilterOperator.EQ, customer)
+			: new Filter("CardCode", FilterOperator.NE, "")],
+		staticFilter: "Status eq 'Approved' or Status eq 'Finished'",
+	};
 }
 
 /**

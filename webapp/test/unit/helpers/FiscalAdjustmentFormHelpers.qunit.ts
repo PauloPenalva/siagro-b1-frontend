@@ -1,7 +1,7 @@
 import {
 	AdjustmentEditorRow, AdjustmentFormState, adjustmentCreateRequest, adjustmentAllocateRequest, allocationSummary,
 	allocateValueOnly, canAllocateAdjustment, editorRows, fillFromBalance, kgEditable, normalizeAdjustmentRow,
-	originInvoiceFilter, originStillQualifies, paymentConditionChoices, seededQuantity,
+	adjustmentContractValueHelp, originInvoiceFilter, originStillQualifies, paymentConditionChoices, seededQuantity,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { FiscalCoverageDelivery } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -325,4 +325,23 @@ QUnit.test("adjustmentCreateRequest: kg do documento = quantidade × fator da li
 	assert.strictEqual(adjustmentCreateRequest({ ...base, Rows: [editorRow("a", "2.100", "")] }).message, null);
 	assert.strictEqual(adjustmentCreateRequest({ ...base, KgFactor: undefined, Rows: [editorRow("a", "99.999", "")] }).message, null,
 		"fator desconhecido: o servidor julga");
+});
+
+QUnit.test("adjustmentContractValueHelp: aprovado OU encerrado (o ajuste vem depois da entrega)", function (assert) {
+	assert.strictEqual(adjustmentContractValueHelp("C1").staticFilter, "Status eq 'Approved' or Status eq 'Finished'");
+	assert.strictEqual(adjustmentContractValueHelp("").staticFilter, "Status eq 'Approved' or Status eq 'Finished'");
+});
+
+QUnit.test("adjustmentContractValueHelp: com cliente filtra por ele; sem cliente manda um filtro que casa tudo", function (assert) {
+	const withCustomer = adjustmentContractValueHelp("C1").filters;
+	assert.strictEqual(withCustomer.length, 1);
+	assert.deepEqual([withCustomer[0].getPath(), withCustomer[0].getOperator(), withCustomer[0].getValue1()], ["CardCode", "EQ", "C1"]);
+
+	// Lista vazia não substitui o filtro da abertura anterior no diálogo reaproveitado: o cliente antigo ficaria.
+	for (const cleared of ["", null, undefined, "  "]) {
+		const filters = adjustmentContractValueHelp(cleared).filters;
+		assert.strictEqual(filters.length, 1, `cliente ${JSON.stringify(cleared)}: ainda manda um filtro`);
+		assert.deepEqual([filters[0].getPath(), filters[0].getOperator(), filters[0].getValue1()], ["CardCode", "NE", ""],
+			"casa todo contrato");
+	}
 });
