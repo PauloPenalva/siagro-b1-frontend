@@ -679,3 +679,48 @@ QUnit.test("canReverseCoverageLink: por vínculo, a permissão de ajustes só va
 	assert.strictEqual(canReverseCoverageLink(false, onlyAdjustments), false, "permissão de ajustes não estorna vínculo normal");
 	assert.strictEqual(canReverseCoverageLink(undefined, onlyCoverage), true, "sem a marca = vínculo normal");
 });
+
+QUnit.module("FiscalCoverageHelpers - parte B (devolução do cliente e ajuste contábil)");
+
+QUnit.test("normalizeCoverage lê os campos novos em camelCase e zera na ausência", function (assert) {
+	const s = normalizeCoverage({
+		issuedByCustomer: true, accountingAdjustmentQuantity: -500, accountingAdjustmentAmount: "-450",
+		links: [{ key: "l1", kind: "AccountingAdjustment", adjustmentReason: "quebra", accountingReference: "LC-1" }],
+		deliveries: [{ deliveryItemKey: "d1", accountingAdjustmentQuantity: -500, accountingAdjustmentAmount: -450 }],
+	});
+	assert.strictEqual(s.IssuedByCustomer, true);
+	assert.strictEqual(s.AccountingAdjustmentQuantity, -500);
+	assert.strictEqual(s.AccountingAdjustmentAmount, -450);
+	assert.strictEqual(s.Links[0].AdjustmentReason, "quebra");
+	assert.strictEqual(s.Links[0].AccountingReference, "LC-1");
+	assert.strictEqual(s.Deliveries[0].AccountingAdjustmentQuantity, -500);
+	assert.strictEqual(s.Deliveries[0].AccountingAdjustmentAmount, -450);
+
+	const empty = normalizeCoverage(null);
+	assert.strictEqual(empty.IssuedByCustomer, false);
+	assert.strictEqual(empty.AccountingAdjustmentQuantity, 0);
+	assert.strictEqual(normalizeCoverage({ links: [{}] }).Links[0].AccountingReference, "");
+});
+
+QUnit.test("linkKindText: Ajuste contábil", function (assert) {
+	assert.strictEqual(linkKindText("AccountingAdjustment"), "Ajuste contábil");
+});
+
+QUnit.test("coverageBoard: linha Ajustes contábeis entre Fiscal e Saldo, oculta sem ajuste; o Saldo é o do servidor", function (assert) {
+	assert.deepEqual(coverageBoard(summary()).map(r => r.Label),
+		["Faturado", "Expedido", "Descarregado", "Conferido", "Real", "Fiscal", "Saldo"], "sem ajuste: o quadro de antes");
+	const rows = coverageBoard(summary({ AccountingAdjustmentQuantity: -500, AccountingAdjustmentAmount: -450 }));
+	assert.deepEqual(rows.map(r => r.Label),
+		["Faturado", "Expedido", "Descarregado", "Conferido", "Real", "Fiscal", "Ajustes contábeis", "Saldo"]);
+	assert.strictEqual(rows[6].Quantity, -500);
+	assert.strictEqual(rows[6].Amount, -450);
+	assert.strictEqual(rows[7].Quantity, -2100, "o Saldo não é recalculado");
+	assert.strictEqual(coverageBoard(summary({ AccountingAdjustmentQuantity: 0, AccountingAdjustmentAmount: 12.5 }))[6].Label,
+		"Ajustes contábeis", "só o valor já mostra a linha");
+});
+
+QUnit.test("invoiceCoverageView: devolução fiscal da NF do cliente vira Devolução do cliente", function (assert) {
+	const base = { IsAdjustment: true, AdjustmentKind: "FiscalReturn" };
+	assert.strictEqual(invoiceCoverageView(summary({ ...base, IssuedByCustomer: true })).AdjustmentText, "Devolução do cliente");
+	assert.strictEqual(invoiceCoverageView(summary({ ...base, IssuedByCustomer: false })).AdjustmentText, "Devolução fiscal");
+});

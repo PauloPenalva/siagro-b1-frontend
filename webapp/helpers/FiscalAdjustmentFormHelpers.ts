@@ -293,6 +293,8 @@ export interface AdjustmentListRow {
 	HasRemaining: boolean;
 	/** Documento só de valor (servidor); undefined quando a resposta não traz (backend antigo: deduz-se). */
 	ValueOnly: boolean;
+	/** Devolução fiscal da NF emitida pelo cliente (o texto do tipo vira "Devolução do cliente"). */
+	IssuedByCustomer: boolean;
 }
 
 function toNumber(value: unknown): number {
@@ -305,6 +307,7 @@ export function normalizeAdjustmentRow(raw: unknown): AdjustmentListRow {
 	const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 	const pick = (name: string) => data[name.charAt(0).toLowerCase() + name.slice(1)] ?? data[name];
 	const type = text(pick("Type"));
+	const issuedByCustomer = pick("IssuedByCustomer") === true;
 	const remainingQuantity = toNumber(pick("RemainingQuantity"));
 	const remainingAmount = toNumber(pick("RemainingAmount"));
 	const originNumber = text(pick("OriginInvoiceNumber"));
@@ -313,7 +316,7 @@ export function normalizeAdjustmentRow(raw: unknown): AdjustmentListRow {
 		Key: text(pick("Key")),
 		InvoiceNumber: text(pick("InvoiceNumber")),
 		Type: type,
-		TypeText: adjustmentTypeText(type),
+		TypeText: adjustmentTypeText(type, issuedByCustomer),
 		InvoiceStatus: text(pick("InvoiceStatus")),
 		NfeStatus: text(pick("NfeStatus")),
 		TaxDocumentNumber: text(pick("TaxDocumentNumber")),
@@ -330,6 +333,7 @@ export function normalizeAdjustmentRow(raw: unknown): AdjustmentListRow {
 		RemainingAmount: remainingAmount,
 		HasRemaining: remainingQuantity >= QUANTITY_TOLERANCE || remainingAmount >= AMOUNT_TOLERANCE,
 		ValueOnly: typeof pick("ValueOnly") === "boolean" ? pick("ValueOnly") as boolean : undefined,
+		IssuedByCustomer: issuedByCustomer,
 	};
 }
 

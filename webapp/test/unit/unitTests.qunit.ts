@@ -87,3 +87,5 @@ import "./helpers/ShipmentBillingPayload.qunit";
 import "./helpers/SalesInvoiceListRowHelpers.qunit";
 import "./helpers/FiscalAdjustmentHelpers.qunit";
 import "./helpers/FiscalAdjustmentFormHelpers.qunit";
+import "./helpers/CustomerReturnHelpers.qunit";
+import "./helpers/AccountingAdjustmentHelpers.qunit";

@@ -50,6 +50,9 @@ export type FiscalCoverageLink = {
 	ReversalReason: string;
 	/** O vínculo é de um complemento ou devolução fiscal (estornar exige a permissão de ajustes). */
 	IsAdjustment: boolean;
+	/** Só no vínculo de ajuste contábil: o motivo e a referência do lançamento; "" nos demais. */
+	AdjustmentReason: string;
+	AccountingReference: string;
 };
 
 /** Entrega (linha do documento) num contrato: Real, Fiscal e Saldo dela. */
@@ -79,6 +82,9 @@ export type FiscalCoverageDelivery = {
 	RestorableQuantity: number;
 	/** R$ (positivo) na mesma conta de RestorableQuantity. */
 	RestorableAmount: number;
+	/** Parte do Fiscal vinda de ajuste contábil (kg e R$ com o sinal do Saldo); 0 sem ajuste. */
+	AccountingAdjustmentQuantity: number;
+	AccountingAdjustmentAmount: number;
 };
 
 /** Linha do documento e quanto dela já está vinculado (só no escopo do documento). */
@@ -138,6 +144,11 @@ export type FiscalCoverageSummary = {
 	/** Parte do Fiscal vinda de ajustes (complemento +, devolução fiscal −). */
 	AdjustmentQuantity: number;
 	AdjustmentAmount: number;
+	/** O documento é uma devolução fiscal da NF emitida pelo cliente (texto "Devolução do cliente"). */
+	IssuedByCustomer: boolean;
+	/** Ajustes contábeis de entregas definitivas somados no resumo (kg e R$ com o sinal do Saldo). */
+	AccountingAdjustmentQuantity: number;
+	AccountingAdjustmentAmount: number;
 };
 
 /** Tolerância de quantidade do servidor (kg com 3 casas). */
@@ -201,6 +212,8 @@ function normalizeLink(raw: unknown): FiscalCoverageLink {
 		ReversedBy: toText(pick("ReversedBy")),
 		ReversalReason: toText(pick("ReversalReason")),
 		IsAdjustment: pick("IsAdjustment") === true,
+		AdjustmentReason: toText(pick("AdjustmentReason")),
+		AccountingReference: toText(pick("AccountingReference")),
 	};
 }
 
@@ -225,6 +238,8 @@ function normalizeDelivery(raw: unknown): FiscalCoverageDelivery {
 		RestoresReversedLink: pick("RestoresReversedLink") === true,
 		RestorableQuantity: toNumber(pick("RestorableQuantity")),
 		RestorableAmount: toNumber(pick("RestorableAmount")),
+		AccountingAdjustmentQuantity: toNumber(pick("AccountingAdjustmentQuantity")),
+		AccountingAdjustmentAmount: toNumber(pick("AccountingAdjustmentAmount")),
 	};
 }
 
@@ -279,6 +294,9 @@ export function normalizeCoverage(raw: unknown): FiscalCoverageSummary {
 		AdjustmentKind: toText(pick("AdjustmentKind")),
 		AdjustmentQuantity: toNumber(pick("AdjustmentQuantity")),
 		AdjustmentAmount: toNumber(pick("AdjustmentAmount")),
+		IssuedByCustomer: pick("IssuedByCustomer") === true,
+		AccountingAdjustmentQuantity: toNumber(pick("AccountingAdjustmentQuantity")),
+		AccountingAdjustmentAmount: toNumber(pick("AccountingAdjustmentAmount")),
 	};
 }
 
@@ -427,6 +445,7 @@ export function linkKindText(value: string): string {
 		case "Return": return "Devolução";
 		case "Complement": return "Complemento";
 		case "FiscalReturn": return "Devolução fiscal";
+		case "AccountingAdjustment": return "Ajuste contábil";
 		default: return value ?? "";
 	}
 }
@@ -440,6 +459,15 @@ export type CoverageBoardRow = {
 	/** Estado do ObjectNumber: só o Saldo fora da tolerância sai em Error. */
 	State: string;
 };
+
+/** "Ajustes contábeis" (kg e R$ com o sinal do Saldo): só aparece quando há ajuste; o Saldo continua o do servidor. */
+function accountingAdjustmentRows(s: FiscalCoverageSummary): CoverageBoardRow[] {
+	const quantity = Number(s.AccountingAdjustmentQuantity ?? 0);
+	const amount = Number(s.AccountingAdjustmentAmount ?? 0);
+	return quantity === 0 && amount === 0
+		? []
+		: [{ Label: "Ajustes contábeis", Quantity: quantity, Amount: amount, State: "None", Note: "" }];
+}
 
 function plural(count: number, singular: string, pluralText: string): string {
 	return `${count} ${count === 1 ? singular : pluralText}`;
@@ -466,6 +494,7 @@ export function coverageBoard(s: FiscalCoverageSummary, explainBalance = false):
 			Note: s.MissingPrice ? "sem preço em R$" : "",
 		},
 		{ Label: "Fiscal", Quantity: s.FiscalQuantity, Amount: s.FiscalAmount, State: "None", Note: "" },
+		...accountingAdjustmentRows(s),
 		{
 			Label: "Saldo", Quantity: s.BalanceQuantity, Amount: s.BalanceAmount,
 			State: balanceKnown && s.WithinTolerance !== true ? "Error" : "None",
@@ -613,7 +642,7 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 		UnitWarning: s.UnitWarning,
 		IsAdjustment: s.IsAdjustment,
 		AdjustmentKind: s.IsAdjustment ? s.AdjustmentKind : "",
-		AdjustmentText: s.IsAdjustment ? adjustmentKindText(s.AdjustmentKind) : "",
+		AdjustmentText: s.IsAdjustment ? adjustmentKindText(s.AdjustmentKind, s.IssuedByCustomer) : "",
 		AllocatableLines: s.IsAdjustment
 			? lines.filter(l => l.RemainingQuantity > QUANTITY_TOLERANCE || l.RemainingAmount > 0).length
 			: 0,
@@ -629,9 +658,9 @@ export function canReverseCoverageLink(
 	return isAdjustmentLink === true ? options?.CanManageAdjustments === true : options?.CanManage === true;
 }
 
-/** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo). */
-function adjustmentKindText(kind: string): string {
-	return linkKindText(kind);
+/** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo) / "Devolução do cliente" (NF emitida pelo cliente). */
+function adjustmentKindText(kind: string, issuedByCustomer = false): string {
+	return kind === "FiscalReturn" && issuedByCustomer ? "Devolução do cliente" : linkKindText(kind);
 }
 
 /**

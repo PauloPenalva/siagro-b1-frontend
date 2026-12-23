@@ -13,7 +13,8 @@ function delivery(key: string, balanceQuantity: number, balanceAmount: number, e
 		DeliveryItemKey: key, SalesInvoiceKey: "nf", SalesContractKey: "c-" + key, ShipmentLoadKey: "l", InvoiceNumber: "10",
 		TaxDocumentNumber: "100", LoadCode: "CG1", ContractCode: "VC-1", Assessment: "Final", FiscalQuantity: 0, FiscalAmount: 0,
 		RealQuantity: 0, RealAmount: 0, BalanceQuantity: balanceQuantity, BalanceAmount: balanceAmount,
-		RestoresReversedLink: false, RestorableQuantity: 0, RestorableAmount: 0, ...extra,
+		RestoresReversedLink: false, RestorableQuantity: 0, RestorableAmount: 0,
+		AccountingAdjustmentQuantity: 0, AccountingAdjustmentAmount: 0, ...extra,
 	};
 }
 
@@ -405,4 +406,13 @@ QUnit.test("adjustmentContractValueHelp: com cliente filtra por ele; sem cliente
 		assert.deepEqual([filters[0].getPath(), filters[0].getOperator(), filters[0].getValue1()], ["CardCode", "NE", ""],
 			"casa todo contrato");
 	}
+});
+
+QUnit.test("normalizeAdjustmentRow: IssuedByCustomer troca o texto do tipo", function (assert) {
+	const mine = normalizeAdjustmentRow({ key: "k", type: "FiscalReturn", issuedByCustomer: true });
+	assert.strictEqual(mine.IssuedByCustomer, true);
+	assert.strictEqual(mine.TypeText, "Devolução do cliente");
+	const plain = normalizeAdjustmentRow({ key: "k", type: "FiscalReturn" });
+	assert.strictEqual(plain.IssuedByCustomer, false);
+	assert.strictEqual(plain.TypeText, "Devolução fiscal");
 });

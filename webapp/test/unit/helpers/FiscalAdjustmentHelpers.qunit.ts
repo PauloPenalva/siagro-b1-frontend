@@ -359,3 +359,9 @@ QUnit.test("salesInvoiceReportTypeOptions: chaves numéricas do enum; 3 e 4 só 
 	]);
 	assert.strictEqual(salesInvoiceReportTypeOptions(null).length, 4, "modo desconhecido: sem os novos");
 });
+
+QUnit.test("adjustmentTypeText: Devolução do cliente quando emitida pelo cliente", function (assert) {
+	assert.strictEqual(adjustmentTypeText("FiscalReturn", true), "Devolução do cliente");
+	assert.strictEqual(adjustmentTypeText("FiscalReturn", false), "Devolução fiscal");
+	assert.strictEqual(adjustmentTypeText("Complement", true), "Complemento", "só a devolução fiscal muda");
+});
