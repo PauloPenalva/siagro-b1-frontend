@@ -608,6 +608,15 @@ export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverage
 	};
 }
 
+/**
+ * Lista "Ajustes contábeis" do contrato (parte B): só aparece com ao menos um ajuste contábil vigente nos vínculos do
+ * resumo. Não depende da chave nem da permissão (consultar vale com a chave desligada); sem ajuste, a seção fica a da
+ * parte A.
+ */
+export function hasActiveAccountingAdjustment(links: FiscalCoverageLink[]): boolean {
+	return (links ?? []).some(l => l.Kind === "AccountingAdjustment" && l.Status !== "Reversed");
+}
+
 /** Documento (§5.4): vínculos vigentes apartados dos estornados e o saldo de cada linha. */
 export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageView {
 	if (!s) {

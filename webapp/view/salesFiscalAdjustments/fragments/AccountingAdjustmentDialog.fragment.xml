@@ -137,10 +137,10 @@
 								<Text text="{accountingAdjustment>LoadCode}"/>
 								<!-- Saldo = Real − Fiscal − ajustes: positivo é falta de NF, negativo é sobra (só exibição). -->
 								<ObjectNumber
-									number="{ path: 'accountingAdjustment>BalanceQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									number="{ path: 'accountingAdjustment>BalanceQuantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"
 									state="{= ${accountingAdjustment>BalanceQuantity} === null ? 'None' : ${accountingAdjustment>BalanceQuantity} &lt; 0 ? 'Warning' : 'Information' }"/>
 								<ObjectNumber
-									number="{ path: 'accountingAdjustment>BalanceAmount', type: 'Float', formatOptions: { minFractionDigits: 2, maxFractionDigits: 2, groupingEnabled: true } }"
+									number="{ path: 'accountingAdjustment>BalanceAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"
 									state="{= ${accountingAdjustment>BalanceAmount} === null ? 'None' : ${accountingAdjustment>BalanceAmount} &lt; 0 ? 'Warning' : 'Information' }"/>
 							</cells>
 						</ColumnListItem>

@@ -75,12 +75,13 @@
 			text="{coverage>/UnassessedText}"
 			visible="{= !!${coverage>/UnassessedText} }"/>
 		<!-- Entregas da carga por contrato (parte B): Real, Fiscal e Saldo de cada par, lidos do resumo (coverage>/Summary/Deliveries),
-		     com o botão de linha "Ajuste contábil" (entrega definitiva com saldo, ajustes ligados e permissão). -->
+		     com o botão de linha "Ajuste contábil" (entrega definitiva com saldo, ajustes ligados e permissão). A tabela só existe
+		     para o botão: sem a chave "Ajustes fiscais" ou sem a permissão de ajustes ela não aparece e a seção é a da parte A. -->
 		<Table
 			id="loadCoverageDeliveriesTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
 			items="{coverage>/Summary/Deliveries}"
-			visible="{= ${coverage>/Loaded} === true }"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/AdjustmentsEnabled} === true &amp;&amp; ${coverage>/CanManageAdjustments} === true }"
 			noDataText="Nenhuma entrega na cobertura fiscal.">
 			<headerToolbar>
 				<OverflowToolbar>
@@ -151,9 +152,11 @@
 			<items>
 				<ColumnListItem>
 					<cells>
-						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. -->
+						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. O ajuste contábil não
+						     tem NF (número vazio, chave Guid vazio): sem link. -->
 						<Link
 							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							enabled="{= ${coverage>Kind} !== 'AccountingAdjustment' }"
 							press=".onOpenCoverageInvoice"/>
 						<Text text="{ path: 'coverage>NfeStatus', formatter: 'formatter.formatNfeStatus' }"/>
 						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>

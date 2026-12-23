@@ -259,6 +259,9 @@ export default class AccountingAdjustmentDialog {
 		if (!ctx) return;
 		const cardCode = ctx.getProperty("CardCode") as string;
 		if (cardCode === this.state().CardCode) return;
+		// Busca do cliente anterior ainda a caminho: a resposta dela não pode encher /Pairs.
+		this._requestId++;
+		this.model().setProperty("/Busy", false);
 		this.model().setProperty("/CardCode", cardCode);
 		this.model().setProperty("/CardName", ctx.getProperty("CardName") as string);
 		// Outro cliente: as entregas e o par do anterior não valem mais.

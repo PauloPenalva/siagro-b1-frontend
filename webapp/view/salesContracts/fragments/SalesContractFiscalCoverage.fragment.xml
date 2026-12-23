@@ -4,7 +4,6 @@
 	core:require="{
 		fc: 'siagrob1/helpers/FiscalCoverageHelpers',
 		aa: 'siagrob1/helpers/AccountingAdjustmentDialog',
-		formatter: 'siagrob1/model/formatter',
 		Float: 'sap/ui/model/type/Float'
 	}">
 	<!-- Cobertura fiscal do contrato de venda (GAC-1226 §9): Real, Fiscal e Saldo, a linha "Sem apuração" e as
@@ -124,49 +123,37 @@
 				</ColumnListItem>
 			</items>
 		</Table>
-		<!-- Vínculos vigentes do contrato (parte B), só leitura, as mesmas colunas da carga: o resumo traz todos
-		     (coverage>/Summary/Links) e o estornado fica de fora pelo filtro. Estornar fica no documento da entrega. -->
+		<!-- Ajustes contábeis vigentes do contrato (parte B), só leitura: o resumo traz todos os vínculos
+		     (coverage>/Summary/Links); aqui só os de ajuste contábil não estornados. Sem nenhum, nada aparece e a seção é a da
+		     parte A (fc.hasActiveAccountingAdjustment). Não depende da chave nem da permissão: consultar vale com a chave
+		     desligada. Antes da resposta e depois de uma falha o Summary é o vazio: nada aparece. Estornar fica no documento da entrega. Sem NF, situação e tipo: o ajuste não tem nota e nasce ativo. -->
 		<Table
-			id="contractCoverageLinksTable"
+			id="contractCoverageAccountingAdjustmentsTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
-			items="{ path: 'coverage>/Summary/Links', filters: [ { path: 'Status', operator: 'NE', value1: 'Reversed' } ] }"
-			visible="{= ${coverage>/Loaded} === true }"
-			noDataText="Nenhum vínculo vigente no contrato.">
+			items="{ path: 'coverage>/Summary/Links', filters: [ { path: 'Kind', operator: 'EQ', value1: 'AccountingAdjustment' }, { path: 'Status', operator: 'NE', value1: 'Reversed' } ] }"
+			visible="{ path: 'coverage>/Summary/Links', formatter: 'fc.hasActiveAccountingAdjustment' }">
 			<headerToolbar>
 				<OverflowToolbar>
-					<Title text="Vínculos" level="H3"/>
+					<Title text="Ajustes contábeis" level="H3"/>
 				</OverflowToolbar>
 			</headerToolbar>
 			<columns>
-				<Column width="8rem"><Text text="NF"/></Column>
-				<Column width="10rem"><Text text="Situação"/></Column>
-				<Column width="7rem"><Text text="Tipo"/></Column>
 				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Carga"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
-				<Column width="7rem"><Text text="Vínculo"/></Column>
 				<Column><Text text="Motivo"/></Column>
 				<Column width="10rem"><Text text="Referência"/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>
 					<cells>
-						<!-- A NF abre o documento de saída, como na tabela de entregas acima. O ajuste contábil não tem NF
-						     (número vazio, chave Guid vazio): sem link. -->
-						<Link
-							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
-							enabled="{= ${coverage>Kind} !== 'AccountingAdjustment' }"
-							press=".onOpenCoverageInvoice"/>
-						<Text text="{ path: 'coverage>NfeStatus', formatter: 'formatter.formatNfeStatus' }"/>
-						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
 						<Text text="{coverage>ContractCode}"/>
+						<Text text="{coverage>LoadCode}"/>
 						<ObjectNumber
 							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
-						<ObjectStatus
-							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
-							state="{= ${coverage>Status} === 'Active' ? 'Success' : (${coverage>Status} === 'Pending' ? 'Warning' : 'None') }"/>
 						<Text text="{coverage>AdjustmentReason}"/>
 						<Text text="{coverage>AccountingReference}"/>
 					</cells>

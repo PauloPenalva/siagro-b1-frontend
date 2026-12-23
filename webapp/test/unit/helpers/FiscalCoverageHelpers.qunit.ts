@@ -4,7 +4,7 @@ import {
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
 	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
-	adjustmentAllocateSeed, canReverseCoverageLink,
+	adjustmentAllocateSeed, canReverseCoverageLink, hasActiveAccountingAdjustment,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -734,4 +734,18 @@ QUnit.test("contractCoverageView: linha Ajustes contábeis entre Fiscal e Saldo,
 	assert.strictEqual(board[3].Quantity, -2100, "o Saldo é o do servidor");
 	assert.deepEqual(contractCoverageView(summary({ AccountingAdjustmentQuantity: 0, AccountingAdjustmentAmount: 12.5 })).Board.map(r => r.Label),
 		["Real", "Fiscal", "Ajustes contábeis", "Saldo"], "só o valor já mostra a linha");
+});
+
+QUnit.test("hasActiveAccountingAdjustment: a lista do contrato só aparece com ajuste contábil vigente", function (assert) {
+	const links = (rows: Record<string, unknown>[]) => normalizeCoverage({ Links: rows }).Links;
+	assert.strictEqual(hasActiveAccountingAdjustment(links([])), false, "sem vínculo");
+	assert.strictEqual(hasActiveAccountingAdjustment(null), false, "sem resumo");
+	assert.strictEqual(hasActiveAccountingAdjustment(links([
+		{ Kind: "Invoice", Status: "Active" }, { Kind: "Return", Status: "Pending" }, { Kind: "Complement", Status: "Active" },
+	])), false, "só vínculos de NF e da parte A");
+	assert.strictEqual(hasActiveAccountingAdjustment(links([
+		{ Kind: "Invoice", Status: "Active" }, { Kind: "AccountingAdjustment", Status: "Active" },
+	])), true, "ajuste contábil ativo");
+	assert.strictEqual(hasActiveAccountingAdjustment(links([{ Kind: "AccountingAdjustment", Status: "Reversed" }])), false,
+		"só um estornado");
 });
