@@ -4,6 +4,7 @@ import {
 	FiscalCoverageDelivery, NfeCancellationWarning, normalizeCancellationWarning, cancellationWarningLines,
 	cancellationBlocked, startDateNotice, contractCoverageView, invoiceCoverageView, loadCoverageView, parseBrNumber,
 	linkLimits, suggestLink, validateLink, linkLimitText, proportionalLinkAmount, coverageModelData, COVERAGE_OFF, linkableCoverageDeliveries, isAdvanceBilling,
+	adjustmentAllocateSeed, canReverseCoverageLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /** Resumo do exemplo do desenho (§9): NF de 40.000, 38.000 expedidos, 37.900 conferidos. */
@@ -105,6 +106,8 @@ QUnit.test("linkStatusText e linkKindText", function (assert) {
 	assert.strictEqual(linkStatusText("Reversed"), "Estornado");
 	assert.strictEqual(linkKindText("Invoice"), "Normal");
 	assert.strictEqual(linkKindText("Return"), "Devolução");
+	assert.strictEqual(linkKindText("Complement"), "Complemento");
+	assert.strictEqual(linkKindText("FiscalReturn"), "Devolução fiscal");
 });
 
 QUnit.module("FiscalCoverageHelpers - normalização");
@@ -151,13 +154,13 @@ QUnit.test("decimal em texto vira número; resposta vazia vira cobertura desliga
 });
 
 QUnit.test("opções nos dois formatos; vazio = tudo desligado", function (assert) {
-	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false };
+	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true };
 	assert.deepEqual(normalizeCoverageOptions(
-		{ Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01T00:00:00", CanManage: false }), expected);
+		{ Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01T00:00:00", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(
-		{ enabled: true, advanceBillingEnabled: true, startDate: "2026-12-01", canManage: false }), expected);
+		{ enabled: true, advanceBillingEnabled: true, startDate: "2026-12-01", canManage: false, adjustmentsEnabled: true, canManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(null),
-		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false });
+		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false, AdjustmentsEnabled: false, CanManageAdjustments: false });
 });
 
 QUnit.module("FiscalCoverageHelpers - quadro");
@@ -243,6 +246,30 @@ QUnit.test("cancellationWarningLines: sem autorização, só o texto; aviso vazi
 	assert.deepEqual(cancellationWarningLines(null), [], "falha na consulta: sem aviso");
 });
 
+QUnit.test("cancellationWarningLines: ajustes fiscais estornados (valores com sinal) e volta a ratear", function (assert) {
+	const w = warning({});
+	const withLinks = {
+		...w,
+		...normalizeCancellationWarning({
+			text: "Confira.", reversedAdjustmentLinks: [
+				{ document: "complemento 000123", quantity: 1000, amount: 200 },
+				{ document: "devolução fiscal 000124", quantity: -500, amount: -100.5 },
+			],
+		}),
+	};
+	assert.deepEqual(withLinks.ReversedAdjustmentLinks, [
+		{ Document: "complemento 000123", Quantity: 1000, Amount: 200 },
+		{ Document: "devolução fiscal 000124", Quantity: -500, Amount: -100.5 },
+	]);
+	assert.deepEqual(cancellationWarningLines(withLinks), [
+		"Confira.",
+		"Estes rateios de ajustes fiscais serão estornados e os documentos voltam a \"a ratear\": "
+		+ "complemento 000123 (1.000 kg, R$ 200,00); devolução fiscal 000124 (-500 kg, R$ -100,50).",
+	]);
+	assert.deepEqual(normalizeCancellationWarning({}).ReversedAdjustmentLinks, [], "sem lista: vazio");
+	assert.strictEqual(cancellationBlocked(withLinks), false, "só informa, não bloqueia");
+});
+
 QUnit.test("normalizeCancellationWarning: camelCase e envelope de valor", function (assert) {
 	const w = normalizeCancellationWarning({
 		hoursSinceAuthorization: 30, deadlineHours: 24, pastDeadline: true, loadShipped: true, loadDischarged: false,
@@ -280,7 +307,8 @@ QUnit.test("contractCoverageView: Real, Fiscal e Saldo; sem apuração; aviso de
 QUnit.test("contractCoverageView e invoiceCoverageView vazios: nada de zeros", function (assert) {
 	assert.deepEqual(contractCoverageView(null), { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] });
 	assert.deepEqual(invoiceCoverageView(null),
-		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "" });
+		{ CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0 });
 });
 
 QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da linha, número da entrega", function (assert) {
@@ -315,7 +343,8 @@ QUnit.test("invoiceCoverageView: vigentes separados dos estornados, saldo da lin
 QUnit.module("FiscalCoverageHelpers - vincular saldo (§5.4)");
 
 const line = { SalesInvoiceItemKey: "i1", ItemCode: "SOJA", ItemName: "Soja", LineQuantity: 40000, LineAmount: 80000,
-	LinkedQuantity: 30000, LinkedAmount: 60000 };
+	LinkedQuantity: 30000, LinkedAmount: 60000,
+	RemainingQuantity: 0, RemainingAmount: 0, ValueOnly: false };
 
 function delivery(balanceQuantity: number, balanceAmount: number): FiscalCoverageDelivery {
 	return { ...normalizeCoverage({ Deliveries: [{ DeliveryItemKey: "d1", SalesContractKey: "c1" }] }).Deliveries[0],
@@ -540,4 +569,113 @@ QUnit.test("linkableCoverageDeliveries: entrega sem falta não é oferecida; fal
 	assert.strictEqual(rows[0].LackQuantity, 4000);
 	assert.strictEqual(rows[0].LackAmount, 8000);
 	assert.strictEqual(rows[1].LackQuantity, null, "desconhecida fica vazia");
+});
+
+QUnit.test("linha do documento de ajuste traz o que falta ratear e se é só de valor", function (assert) {
+	const s = normalizeCoverage({ lineBalances: [{ salesInvoiceItemKey: "i", remainingQuantity: 12.5, remainingAmount: 30, valueOnly: true }] });
+	assert.strictEqual(s.LineBalances[0].RemainingQuantity, 12.5);
+	assert.strictEqual(s.LineBalances[0].RemainingAmount, 30);
+	assert.strictEqual(s.LineBalances[0].ValueOnly, true);
+	assert.strictEqual(normalizeCoverage({ lineBalances: [{}] }).LineBalances[0].ValueOnly, false);
+});
+
+QUnit.module("FiscalCoverageHelpers - documento de ajuste (GAC-1226, T15)");
+
+/** Complemento de 1.000 kg / R$ 200: 400 kg e R$ 80 já rateados, o resto a ratear (valores do servidor). */
+function adjustmentSummary(kind = "Complement", extra: Record<string, unknown> = {}): FiscalCoverageSummary {
+	return normalizeCoverage({
+		Enabled: true, IsAdjustment: true, AdjustmentKind: kind, AdjustmentQuantity: 400, AdjustmentAmount: 80,
+		Links: [
+			{ Key: "a", DeliveryItemKey: "d1", Kind: kind, IsAdjustment: true, Status: "Active", Quantity: 400, Amount: 80 },
+			{ Key: "b", DeliveryItemKey: "d1", Kind: kind, IsAdjustment: true, Status: "Reversed", Quantity: 100, Amount: 20 },
+		],
+		Deliveries: [{ DeliveryItemKey: "d1", InvoiceNumber: "000100" }],
+		LineBalances: [{
+			SalesInvoiceItemKey: "i1", ItemCode: "SOJA", LineQuantity: 1000, LineAmount: 200, LinkedQuantity: 400,
+			LinkedAmount: 80, RemainingQuantity: 600, RemainingAmount: 120, ValueOnly: false,
+		}],
+		...extra,
+	});
+}
+
+QUnit.test("normalizeCoverage lê o tipo do ajuste e as flags do vínculo, em Pascal ou camel", function (assert) {
+	const s = adjustmentSummary("FiscalReturn");
+	assert.strictEqual(s.IsAdjustment, true);
+	assert.strictEqual(s.AdjustmentKind, "FiscalReturn");
+	assert.strictEqual(s.AdjustmentQuantity, 400);
+	assert.strictEqual(s.AdjustmentAmount, 80);
+	assert.strictEqual(s.Links[0].IsAdjustment, true);
+
+	const camel = normalizeCoverage({ enabled: true, isAdjustment: true, adjustmentKind: "Complement", links: [{ isAdjustment: true }] });
+	assert.strictEqual(camel.IsAdjustment, true);
+	assert.strictEqual(camel.AdjustmentKind, "Complement");
+	assert.strictEqual(camel.Links[0].IsAdjustment, true);
+
+	const normal = normalizeCoverage({ Enabled: true });
+	assert.strictEqual(normal.IsAdjustment, false, "documento normal");
+	assert.strictEqual(normal.AdjustmentKind, "", "sem tipo");
+});
+
+QUnit.test("invoiceCoverageView de ajuste: 'a ratear' é o do servidor e a linha não vincula", function (assert) {
+	const view = invoiceCoverageView(adjustmentSummary());
+	assert.strictEqual(view.IsAdjustment, true);
+	assert.strictEqual(view.AdjustmentKind, "Complement");
+	assert.strictEqual(view.AdjustmentText, "Complemento");
+	assert.strictEqual(view.Lines[0].RemainingQuantity, 600, "kg a ratear vem do servidor");
+	assert.strictEqual(view.Lines[0].RemainingAmount, 120, "R$ a ratear vem do servidor");
+	assert.strictEqual(view.Lines[0].CanLink, false, "ajuste não usa o 'Vincular saldo' da NF normal");
+	assert.strictEqual(view.AllocatableLines, 1);
+	assert.deepEqual(view.ReversedLinks.map(l => l.Key), ["b"]);
+});
+
+QUnit.test("invoiceCoverageView de ajuste: devolução fiscal rotulada; nada a ratear não conta como rateável", function (assert) {
+	const done = adjustmentSummary("FiscalReturn", {
+		LineBalances: [{ SalesInvoiceItemKey: "i1", LineQuantity: -1000, LineAmount: -200, LinkedQuantity: -1000,
+			LinkedAmount: -200, RemainingQuantity: 0, RemainingAmount: 0, ValueOnly: false }],
+	});
+	const view = invoiceCoverageView(done);
+	assert.strictEqual(view.AdjustmentText, "Devolução fiscal");
+	assert.strictEqual(view.AllocatableLines, 0, "tudo rateado");
+	assert.strictEqual(view.Lines[0].CanLink, false);
+});
+
+QUnit.test("invoiceCoverageView de documento normal: continua como no projeto 1", function (assert) {
+	const view = invoiceCoverageView(normalizeCoverage({
+		Enabled: true,
+		LineBalances: [{ SalesInvoiceItemKey: "i1", LineQuantity: 40000, LineAmount: 80000, LinkedQuantity: 35000,
+			LinkedAmount: 70000, RemainingQuantity: 123, RemainingAmount: 456 }],
+	}));
+	assert.strictEqual(view.IsAdjustment, false);
+	assert.strictEqual(view.AdjustmentText, "");
+	assert.strictEqual(view.Lines[0].RemainingQuantity, 5000, "conta do cliente, ignora o campo do servidor");
+	assert.strictEqual(view.Lines[0].CanLink, true);
+	assert.strictEqual(view.AllocatableLines, 0);
+});
+
+QUnit.test("adjustmentAllocateSeed: soma a ratear das linhas e carrega a marca de só valor", function (assert) {
+	const s = adjustmentSummary("Complement", {
+		LineBalances: [
+			{ SalesInvoiceItemKey: "i1", RemainingQuantity: 600, RemainingAmount: 120, ValueOnly: false },
+			{ SalesInvoiceItemKey: "i2", RemainingQuantity: 0.4, RemainingAmount: 0.3, ValueOnly: false },
+		],
+	});
+	assert.deepEqual(adjustmentAllocateSeed(s), { remainingQuantity: 600.4, remainingAmount: 120.3, valueOnly: false });
+
+	const valueOnly = adjustmentSummary("Complement", {
+		LineBalances: [{ SalesInvoiceItemKey: "i1", RemainingQuantity: 0, RemainingAmount: 50, ValueOnly: true }],
+	});
+	assert.deepEqual(adjustmentAllocateSeed(valueOnly), { remainingQuantity: 0, remainingAmount: 50, valueOnly: true });
+
+	assert.deepEqual(adjustmentAllocateSeed(null), { remainingQuantity: 0, remainingAmount: 0, valueOnly: false },
+		"sem resumo: nada a ratear");
+});
+
+QUnit.test("canReverseCoverageLink: por vínculo, a permissão de ajustes só vale para o vínculo de ajuste", function (assert) {
+	const onlyCoverage = { CanManage: true, CanManageAdjustments: false };
+	const onlyAdjustments = { CanManage: false, CanManageAdjustments: true };
+	assert.strictEqual(canReverseCoverageLink(true, onlyCoverage), false, "ajuste sem a permissão de ajustes");
+	assert.strictEqual(canReverseCoverageLink(true, onlyAdjustments), true);
+	assert.strictEqual(canReverseCoverageLink(false, onlyCoverage), true, "vínculo da NF normal: regra do projeto 1");
+	assert.strictEqual(canReverseCoverageLink(false, onlyAdjustments), false, "permissão de ajustes não estorna vínculo normal");
+	assert.strictEqual(canReverseCoverageLink(undefined, onlyCoverage), true, "sem a marca = vínculo normal");
 });

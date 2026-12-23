@@ -50,7 +50,7 @@
 					<f:FormContainer title="Cobertura fiscal">
 						<f:formElements>
 							<f:FormElement label="Cobertura fiscal ligada">
-								<Switch state="{sap>/FiscalCoverageEnabled}" enabled="{= ${sap>/SapMode} === true }" />
+								<Switch state="{sap>/FiscalCoverageEnabled}" change=".onCoverageSwitchChange" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>
 							<f:FormElement label="Início da cobertura">
 								<DatePicker value="{sap>/FiscalCoverageStartDate}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"
@@ -59,6 +59,10 @@
 							</f:FormElement>
 							<f:FormElement label="Emitir NF antes da expedição">
 								<Switch state="{sap>/AdvanceBillingEnabled}" enabled="{= ${sap>/SapMode} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Ajustes fiscais (complemento e devolução)">
+							<!-- Só com a cobertura ligada: o servidor recusa ligar sem ela. -->
+								<Switch state="{sap>/FiscalAdjustmentsEnabled}" enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }" />
 							</f:FormElement>
 							<f:FormElement label="Exigir mesmo produto no vínculo">
 								<Switch state="{sap>/CoverageRequireSameItem}" enabled="{= ${sap>/SapMode} === true }" />

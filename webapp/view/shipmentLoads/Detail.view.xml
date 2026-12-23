@@ -52,6 +52,20 @@
 						type="Transparent"
 						press=".onUnlinkSapInvoices"
 						visible="{ parts: [ { path: 'Status', targetType: 'any' }, { path: 'ui>/sapInvoiceLinkVisible', targetType: 'any' } ], formatter: '.canUnlinkSapInvoices' }"/>
+					<!-- GAC-1226 parte A: complemento (falta) ou devolução fiscal (sobra) citando a NF da carga. Só com a chave
+					     "Ajustes fiscais" ligada, quadro da cobertura lido, saldo diferente de zero e NF viva com nota no SAP
+					     (adjust>/Invoices vem da grade abaixo; documento só fiscal não conta como NF da carga). -->
+					<Button
+						text="Ajuste fiscal"
+						press=".onFiscalAdjustment"
+						visible="{ parts: [
+							{ path: 'LoadType', targetType: 'any' },
+							{ path: 'coverage>/AdjustmentsEnabled' },
+							{ path: 'coverage>/Loaded' },
+							{ path: 'coverage>/Summary/BalanceQuantity' },
+							{ path: 'coverage>/Summary/BalanceAmount' },
+							{ path: 'adjust>/Invoices' }
+						], formatter: '.canAdjust' }"/>
 					<Button
 						text="Recalcular Saldo"
 						type="Transparent"
@@ -446,13 +460,15 @@
 					<uxap:ObjectPageSubSection>
 						<uxap:blocks>
 							<!-- IsAdvanceBilling no $select: o desvincular/estornar (GAC-1226 §7.3) lê se há NF antecipada viva
-							     nas linhas já carregadas, sem coluna e sem consulta nova. -->
+							     nas linhas já carregadas, sem coluna e sem consulta nova. SapDocEntry e SapDraftEntry: o botão
+							     "Ajuste fiscal" (adjust>/Invoices). Complemento e Devolução fiscal da carga aparecem aqui com o
+							     rótulo do Tipo, mas são só fiscais: as colunas de peso, devolução, entrega e frete ficam em branco. -->
 							<t:Table
 								id="loadInvoicesTable"
 								selectionMode="None"
 								class="sapUiSizeCondensed"
 								visibleRowCount="6"
-								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason,IsAdvanceBilling' } }">
+								rows="{ path: 'Invoices', parameters: { '$$ownRequest': true, '$select': 'SapDocNum,SapCancelPending,SapCancelPendingReason,IsAdvanceBilling,SapDocEntry,SapDraftEntry,TaxDocumentNumber,CardCode,CardName' }, events: { change: '.onLoadInvoicesChange' } }">
 								<t:columns>
 									<t:Column label="Número" width="9rem">
 										<t:template><Text text="{InvoiceNumber}" wrapping="false"/></t:template>
@@ -523,7 +539,7 @@
 									</t:Column>
 									<t:Column label="Qtd. Devolvida" hAlign="End" width="9rem">
 										<t:template>
-											<ObjectNumber
+											<ObjectNumber visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }"
 												textAlign="End"
 												number="{ path: 'ReturnedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 										</t:template>
@@ -534,12 +550,12 @@
 									     nas notas Normais Confirmadas, as mesmas que a carga considera. -->
 									<t:Column label="Peso Efetivo" hAlign="End" width="10rem">
 										<t:template>
-											<ObjectNumber textAlign="End" number="{ path: 'EffectiveQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+											<ObjectNumber visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }" textAlign="End" number="{ path: 'EffectiveQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 										</t:template>
 									</t:Column>
 									<t:Column label="Peso Ticket" hAlign="End" width="10rem">
 										<t:template>
-											<ObjectNumber textAlign="End" number="{ path: 'TicketDeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+											<ObjectNumber visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }" textAlign="End" number="{ path: 'TicketDeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 										</t:template>
 									</t:Column>
 									<t:Column label="Dif. Ticket" hAlign="End" width="10rem" tooltip="Peso Ticket − Peso Efetivo">
@@ -552,7 +568,7 @@
 									</t:Column>
 									<t:Column label="Qtd. Entregue" hAlign="End" width="10rem">
 										<t:template>
-											<ObjectNumber textAlign="End" number="{ path: 'DeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+											<ObjectNumber visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }" textAlign="End" number="{ path: 'DeliveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 										</t:template>
 									</t:Column>
 									<t:Column label="Dif. Conferência" hAlign="End" width="10rem" tooltip="Qtd. Entregue (Conferência de entregas) − Peso Efetivo">
@@ -579,12 +595,12 @@
 									</t:Column>
 									<t:Column label="Tipo Frete" width="8rem">
 										<t:template>
-											<Text wrapping="false" text="{ path: 'FreightTerms', targetType: 'any', formatter: '.formatter.formatFreightTerms' }"/>
+											<Text visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }" wrapping="false" text="{ path: 'FreightTerms', targetType: 'any', formatter: '.formatter.formatFreightTerms' }"/>
 										</t:template>
 									</t:Column>
 									<t:Column label="Valor do Frete" hAlign="End" width="9rem">
 										<t:template>
-											<ObjectNumber
+											<ObjectNumber visible="{ path: 'InvoiceType', targetType: 'any', formatter: '.formatter.isPhysicalInvoice' }"
 												textAlign="End"
 												number="{ path: 'FreightCostStandard', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 										</t:template>

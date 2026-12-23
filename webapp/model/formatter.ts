@@ -25,6 +25,7 @@ import {
   FreightCalculationMethod,
   freightUnitDescription,
 } from "siagrob1/helpers/FreightHelpers";
+import { isFiscalOnlyInvoice } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import { discountDescription, pricePerBagDescription } from "siagrob1/helpers/StorageExpenseHelpers";
 
 // O objeto tem nome para que um formatter possa chamar outro (ver
@@ -1262,11 +1263,19 @@ const formatter = {
     return diff < -0.0005 ? `-${text}` : text;
   },
 
+  /** Documento físico da carga (entrega ou devolução): falso só para Complemento e Devolução fiscal (GAC-1226). */
+  isPhysicalInvoice: (value: string) => !isFiscalOnlyInvoice(value),
+
+  /** Complemento ou Devolução fiscal (GAC-1226): o inverso de `isPhysicalInvoice`, para o que só esses documentos mostram. */
+  isAdjustmentInvoice: (value: string) => isFiscalOnlyInvoice(value),
+
   formatSalesInvoiceType: (value: string) => {
     const m = new Map<string, string>();
     m.set("Normal", "Normal");
     m.set("Return", "Retorno");
     m.set("IcmsComplement", "Complemento de ICMS");
+    m.set("Complement", "Complemento");
+    m.set("FiscalReturn", "Devolução fiscal");
     
     return m.get(value);
   },

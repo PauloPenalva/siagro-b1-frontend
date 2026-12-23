@@ -7,13 +7,22 @@
 	<!-- Cobertura fiscal do documento de saída (GAC-1226 §5.4 e §9): o saldo de cada linha em kg e R$, os vínculos
 	     vigentes e, à parte, os estornados (motivo, quem e quando). Lidos de FiscalCoverageForInvoice para o JSONModel
 	     `coverage` pela FiscalCoverageSection. "Vincular saldo", "Estornar vínculo" e "Conferir chave" só com a
-	     permissão (CanManage). Antes da resposta, ou depois de uma falha, as tabelas não aparecem. -->
+	     permissão (CanManage). Antes da resposta, ou depois de uma falha, as tabelas não aparecem.
+	     Complemento e devolução fiscal (GAC-1226, coverage>/IsAdjustment): a mesma seção mostra o rateio. Sobra o que
+	     ainda falta ratear (kg e R$, do servidor), "Ratear" abre o diálogo da Tarefa 13 e "Estornar vínculo" exige a
+	     permissão de ajustes (CanManageAdjustments); o "Vincular saldo" e o "Conferir chave" da NF normal não se aplicam. -->
 	<VBox busy="{coverage>/Loading}" busyIndicatorDelay="0">
 		<MessageStrip
 			type="Error"
 			showIcon="true"
 			text="{coverage>/Error}"
 			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Information"
+			showIcon="true"
+			text="Documento só fiscal: o rateio não altera saldo de contrato, liberação, romaneio nem estoque. Informe, em kg e R$, em quais entregas ele vale."
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/IsAdjustment} === true }"
 			class="sapUiSmallMarginBottom"/>
 		<MessageStrip
 			type="Warning"
@@ -29,30 +38,41 @@
 			noDataText="Nenhuma linha na cobertura fiscal.">
 			<headerToolbar>
 				<OverflowToolbar>
-					<Title text="Saldo da NF" level="H3"/>
+					<Title text="{= ${coverage>/IsAdjustment} === true ? ${coverage>/AdjustmentText} + ': a ratear' : 'Saldo da NF' }" level="H3"/>
 					<ToolbarSpacer/>
+					<!-- Só com a permissão de ajustes e algo a ratear (o servidor zera o saldo do documento cancelado). -->
+					<Button
+						text="Ratear"
+						icon="sap-icon://split"
+						type="Emphasized"
+						press=".onCoverageAllocate"
+						visible="{= ${coverage>/CanManageAdjustments} === true &amp;&amp; ${coverage>/IsAdjustment} === true &amp;&amp; ${coverage>/AllocatableLines} &gt; 0 }"/>
 					<!-- Nota informada à mão (sem esboço do Siagro) com vínculo pendente: confere a chave no TaxPlus. -->
 					<Button
 						text="Conferir chave"
 						icon="sap-icon://validate"
 						press=".onCoverageVerifyKey"
-						visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>/HasPendingLink} === true &amp;&amp; !${path: 'SapDraftEntry', targetType: 'any'} }"/>
+						visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>/IsAdjustment} !== true &amp;&amp; ${coverage>/HasPendingLink} === true &amp;&amp; !${path: 'SapDraftEntry', targetType: 'any'} }"/>
 				</OverflowToolbar>
 			</headerToolbar>
 			<columns>
 				<Column width="14rem"><Text text="Produto"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg da linha"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="kg vinculado"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="{= ${coverage>/IsAdjustment} === true ? 'kg rateado' : 'kg vinculado' }"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="{= ${coverage>/IsAdjustment} === true ? 'kg a ratear' : 'Saldo kg' }"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$ da linha"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="R$ vinculado"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="{= ${coverage>/IsAdjustment} === true ? 'R$ rateado' : 'R$ vinculado' }"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="{= ${coverage>/IsAdjustment} === true ? 'R$ a ratear' : 'Saldo R$' }"/></Column>
 				<Column width="9rem"><Text text=""/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>
 					<cells>
-						<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
+						<VBox>
+							<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
+							<!-- Complemento só de valor: o kg da linha é zero e não há kg a ratear. -->
+							<ObjectStatus text="Só valor" state="Information" visible="{= ${coverage>ValueOnly} === true }"/>
+						</VBox>
 						<ObjectNumber number="{ path: 'coverage>LineQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>LinkedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber number="{ path: 'coverage>RemainingQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
@@ -72,10 +92,10 @@
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
 			items="{coverage>/CurrentLinks}"
 			visible="{= ${coverage>/Loaded} === true }"
-			noDataText="Nenhum vínculo vigente.">
+			noDataText="{= ${coverage>/IsAdjustment} === true ? 'Nada rateado ainda.' : 'Nenhum vínculo vigente.' }">
 			<headerToolbar>
 				<OverflowToolbar>
-					<Title text="Vínculos vigentes" level="H3"/>
+					<Title text="{= ${coverage>/IsAdjustment} === true ? 'Rateio vigente' : 'Vínculos vigentes' }" level="H3"/>
 				</OverflowToolbar>
 			</headerToolbar>
 			<columns>
@@ -108,7 +128,7 @@
 							text="Estornar vínculo"
 							type="Reject"
 							press=".onCoverageReverseOpen"
-							visible="{= ${coverage>/CanManage} === true }"/>
+							visible="{ parts: [ 'coverage>IsAdjustment', 'coverage>/CanManage', 'coverage>/CanManageAdjustments' ], formatter: '.canReverseLink' }"/>
 					</cells>
 				</ColumnListItem>
 			</items>
@@ -120,7 +140,7 @@
 			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/ReversedLinks}.length &gt; 0 }">
 			<headerToolbar>
 				<OverflowToolbar>
-					<Title text="Vínculos estornados" level="H3"/>
+					<Title text="{= ${coverage>/IsAdjustment} === true ? 'Rateios estornados' : 'Vínculos estornados' }" level="H3"/>
 				</OverflowToolbar>
 			</headerToolbar>
 			<columns>

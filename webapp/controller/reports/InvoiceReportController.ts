@@ -36,8 +36,13 @@ export default abstract class InvoiceReportController extends CommonController {
 			NfeStatuses: [],
 			...this.defaults(),
 		});
-		void this.refreshStandaloneFlag();
+		void this.refreshStandaloneFlag()
+			.then(() => this.onModeResolved?.((this.getModel("ui") as JSONModel).getProperty("/sapMode") === true))
+			.catch((): void => undefined);
 	}
+
+	/** Modo (SAPB1 ou não) já lido nesta entrada da rota: telas com opção só de SAPB1 ajustam aqui. */
+	protected onModeResolved?(sapMode: boolean): void;
 
 	async onPrintReport() {
 		if (!this.validateForm(this.formId)) {

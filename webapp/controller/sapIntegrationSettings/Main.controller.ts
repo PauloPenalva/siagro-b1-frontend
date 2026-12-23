@@ -2,12 +2,13 @@ import CommonController from "../common/CommonController";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import MessageBox from "sap/m/MessageBox";
 import MessageToast from "sap/m/MessageToast";
+import { Switch$ChangeEvent } from "sap/m/Switch";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import SessionService from "siagrob1/services/SessionService";
 import { sendJson, odataValue, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   INVALID_INTERVAL_MESSAGE, SapIntegrationSettings, formatLastRunText, groupCodesToKeys, isValidSyncInterval,
-  keysToGroupCodes, normalizeSapIntegrationSettings, validateCoverageSettings,
+  applyCoverageSwitch, keysToGroupCodes, normalizeSapIntegrationSettings, validateCoverageSettings,
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -74,6 +75,13 @@ export default class Main extends CommonController {
     this.model().setProperty("/SupplierGroups", odataCollection<{ Code: string; Name: string }>(groups.data));
   }
 
+  /** Desligar a cobertura desliga os ajustes fiscais (a chave deles fica desabilitada sem ela). */
+  onCoverageSwitchChange(ev: Switch$ChangeEvent): void {
+    const next = applyCoverageSwitch(this.model().getData() as ScreenState, ev.getParameter("state") === true);
+    this.model().setProperty("/FiscalCoverageEnabled", next.FiscalCoverageEnabled);
+    this.model().setProperty("/FiscalAdjustmentsEnabled", next.FiscalAdjustmentsEnabled);
+  }
+
   async onSave(): Promise<void> {
     const state = this.model().getData() as ScreenState;
     if (!isValidSyncInterval(state.InvoiceSyncIntervalMinutes)) {
@@ -97,6 +105,8 @@ export default class Main extends CommonController {
         // Data pura yyyy-MM-dd (o DatePicker já a entrega assim): nada de toISOString, que é UTC.
         FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
         AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
+        // Desligar a cobertura já zera esta chave no estado (onCoverageSwitchChange).
+        FiscalAdjustmentsEnabled: state.FiscalAdjustmentsEnabled === true,
         CoverageRequireSameItem: state.CoverageRequireSameItem === true,
         // Número (Double), nunca texto: o OData recusa decimal como string.
         CoverageToleranceQuantity: Number(state.CoverageToleranceQuantity),

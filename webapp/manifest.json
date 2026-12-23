@@ -774,6 +774,11 @@
           "target": "shipmentBilling"
         },
         {
+          "pattern": "sales-fiscal-adjustments",
+          "name": "salesFiscalAdjustments",
+          "target": "salesFiscalAdjustments"
+        },
+        {
           "pattern": "sales-invoices",
           "name": "salesInvoices",
           "target": "salesInvoices"
@@ -2520,6 +2525,12 @@
 					"name": "siagrob1.view.shipmentBilling.Main",
           "clearControlAggregation": true
 				},
+        "salesFiscalAdjustments": {
+          "id": "salesFiscalAdjustments",
+          "level": 1,
+          "name": "siagrob1.view.salesFiscalAdjustments.Main",
+          "clearControlAggregation": true
+        },
         "salesInvoices": {
 					"id": "salesInvoices",
           "level": 1,

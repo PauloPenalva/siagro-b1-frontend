@@ -1,4 +1,5 @@
 
+import { fiscalOnlyReturnMessage, salesInvoiceTypeFilterOptions } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import formatter from "siagrob1/model/formatter";
 import MessageBox from "sap/m/MessageBox";
@@ -91,6 +92,8 @@ export default class Main extends BaseController {
     // Status em múltipla seleção: abre com todos menos Cancelado (nenhum marcado = todos).
     this.createFilterModel({ InvoiceStatus: ["Pending", "Confirmed", "Returned"] });
     this.getView().setModel(new JSONModel([]), "branches");
+    // "Tipo" do filtro: nasce sem os tipos de SAPB1; applySapModeVisibility acrescenta quando o modo é lido.
+    this.getView().setModel(new JSONModel(salesInvoiceTypeFilterOptions(false)), "invoiceTypes");
     this.initSapModeFlag();
 
     this.getRouter().getRoute("salesInvoices")
@@ -127,6 +130,7 @@ export default class Main extends BaseController {
 
     const systemInfo = await this.getSystemInfo();
     uiModel.setProperty("/sapMode", systemInfo?.erp === "SAPB1");
+    (this.getView().getModel("invoiceTypes") as JSONModel).setData(salesInvoiceTypeFilterOptions(systemInfo?.erp === "SAPB1"));
   }
 
   /**
@@ -584,6 +588,14 @@ export default class Main extends BaseController {
     // O complemento de ICMS não tem mercadoria: não há o que retornar (o servidor também recusa).
     if (ctx.getProperty("SalesInvoice/InvoiceType") === "IcmsComplement") {
       MessageBox.warning("O complemento de ICMS não pode ser retornado.");
+      return;
+    }
+
+    // Complemento e devolução fiscal (GAC-1226) são só fiscais e podem estar penduradas numa carga: sem mercadoria a
+    // retornar, e a mensagem da recusa da carga abaixo não se aplica a elas.
+    const fiscalOnlyMessage = fiscalOnlyReturnMessage(ctx.getProperty("SalesInvoice/InvoiceType") as string);
+    if (fiscalOnlyMessage) {
+      MessageBox.warning(fiscalOnlyMessage);
       return;
     }
 

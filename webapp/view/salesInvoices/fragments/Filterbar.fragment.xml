@@ -42,12 +42,10 @@
                "Unsupported type: SIAGROB1.SalesInvoiceType" num diálogo, com a lista sem
                filtrar nada. forceSelection="false" mais o item de chave vazia são o que
                permite DESLIGAR só este filtro, sem recorrer ao Limpar que zera a barra
-               inteira. -->
-          <Select forceSelection="false" selectedKey="{filter>/InvoiceType}">
-            <core:ListItem key="" text="Todos"/>
-            <core:ListItem key="Normal" text="Normal"/>
-            <core:ListItem key="Return" text="Retorno"/>
-            <core:ListItem key="IcmsComplement" text="Complemento de ICMS"/>
+               inteira. Itens do JSONModel invoiceTypes (salesInvoiceTypeFilterOptions): Complemento e Devolução
+               fiscal só existem em SAPB1, e core:ListItem não tem visible. -->
+          <Select forceSelection="false" selectedKey="{filter>/InvoiceType}" items="{invoiceTypes>/}">
+            <core:ListItem key="{invoiceTypes>Key}" text="{invoiceTypes>Text}"/>
           </Select>
       </fb:control>
     </fb:FilterGroupItem>

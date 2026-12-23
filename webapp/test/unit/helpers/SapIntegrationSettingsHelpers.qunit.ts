@@ -1,14 +1,14 @@
 import {
 	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
 	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal,
-	checkBranchCancellationDeadline
+	checkBranchCancellationDeadline, applyCoverageSwitch
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
 QUnit.module("SapIntegrationSettingsHelpers");
 
 const COVERAGE_DEFAULTS = {
-	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, AdvanceBillingEnabled: false,
+	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, AdvanceBillingEnabled: false, FiscalAdjustmentsEnabled: false,
 	CoverageRequireSameItem: true, CoverageToleranceQuantity: 0, CoverageToleranceAmount: 0,
 	NfeCancellationDeadlineHours: 24, NfeCancellationWarningText: DEFAULT_CANCELLATION_WARNING_TEXT,
 };
@@ -16,18 +16,18 @@ const COVERAGE_DEFAULTS = {
 QUnit.test("normaliza PascalCase e camelCase", function (assert) {
 	const expected = {
 		InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
-		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", AdvanceBillingEnabled: true,
+		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 		CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
 		NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa",
 	};
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
-			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", AdvanceBillingEnabled: true,
+			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 			CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
 			NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa" }), expected, "Pascal");
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ invoiceSyncEnabled: true, invoiceSyncIntervalMinutes: 30, invoiceSyncLastRunAt: "2026-11-16T10:00:00Z", ruralProducerGroupCodes: "112,113",
-			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", advanceBillingEnabled: true,
+			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", advanceBillingEnabled: true, fiscalAdjustmentsEnabled: true,
 			coverageRequireSameItem: false, coverageToleranceQuantity: 0.5, coverageToleranceAmount: 1.25,
 			nfeCancellationDeadlineHours: 48, nfeCancellationWarningText: "Aviso da casa" }), expected, "camel");
 });
@@ -140,4 +140,20 @@ QUnit.test("validateCoverageSettings: o texto do Input Number (vazio, 1,5) é re
 	assert.strictEqual(validateCoverageSettings(typed("1,5")), "O prazo de cancelamento deve ser um número inteiro de horas.");
 	assert.strictEqual(validateCoverageSettings(typed("1.5")), "O prazo de cancelamento deve ser um número inteiro de horas.");
 	assert.strictEqual(validateCoverageSettings(typed("48")), "");
+});
+
+QUnit.test("validateCoverageSettings: ajustes fiscais exigem a cobertura ligada", function (assert) {
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalAdjustmentsEnabled: true }),
+		"Os ajustes fiscais exigem a cobertura fiscal ligada.");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", FiscalAdjustmentsEnabled: true }), "");
+});
+
+QUnit.test("applyCoverageSwitch: desligar a cobertura desliga os ajustes; ligar não os religa", function (assert) {
+	const on = { ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", FiscalAdjustmentsEnabled: true };
+	const off = applyCoverageSwitch(on, false);
+	assert.strictEqual(off.FiscalCoverageEnabled, false);
+	assert.strictEqual(off.FiscalAdjustmentsEnabled, false);
+	assert.strictEqual(validateCoverageSettings(off), "", "salvável sem passar pela frase de recusa");
+	assert.strictEqual(applyCoverageSwitch(off, true).FiscalAdjustmentsEnabled, false);
+	assert.strictEqual(applyCoverageSwitch(on, true).FiscalAdjustmentsEnabled, true);
 });

@@ -327,6 +327,8 @@ export default {
   salesContractsCommentDelete: '/SalesContractsCommentDelete(...)',
 
   // NF-e STANDALONE no documento de saída: emitir, consultar, concluir a confirmação, XML e DANFE.
+  /** Conjunto de documentos de saída: só para leituras explícitas com $select/$expand (a NF citada do ajuste). */
+  salesInvoicesEntitySet: '/odata/SalesInvoices',
   salesInvoicesIssueNfe: '/odata/SalesInvoicesIssueNfe',
   salesInvoicesConsultNfe: '/odata/SalesInvoicesConsultNfe',
   // SAPB1: relê no SAP a situação da nota transmitida pelo add-on.
@@ -516,6 +518,11 @@ export default {
   fiscalCoverageCreateLink: '/odata/FiscalCoverageCreateLink',
   fiscalCoverageReverseLink: '/odata/FiscalCoverageReverseLink',
   fiscalCoverageVerifyKey: '/odata/FiscalCoverageVerifyKey',
+  // Ajustes fiscais de venda (GAC-1226 parte A): ações unbound, POST com corpo JSON.
+  fiscalAdjustmentsCreate: '/odata/FiscalAdjustmentsCreate',
+  fiscalAdjustmentsAllocate: '/odata/FiscalAdjustmentsAllocate',
+  fiscalAdjustmentsList: '/odata/FiscalAdjustmentsList',
+  fiscalAdjustmentsSearchDeliveries: '/odata/FiscalAdjustmentsSearchDeliveries',
   salesInvoicesGetCancellationWarning: (key: string): string => `/odata/SalesInvoicesGetCancellationWarning(Key=${key})`,
   // NF antecipada (GAC-1226 §7.1): liberações dos Contratos Planejados da carga, com o restante de cada uma.
   shipmentLoadsGetAdvanceReleases: (key: string): string => `/odata/ShipmentLoadsGetAdvanceReleases(Key=${key})`,

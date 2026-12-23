@@ -1,0 +1,209 @@
+<mvc:View
+	controllerName="siagrob1.controller.salesFiscalAdjustments.Main"
+	displayBlock="true"
+	xmlns="sap.m"
+	xmlns:mvc="sap.ui.core.mvc"
+	xmlns:core="sap.ui.core"
+	xmlns:t="sap.ui.table"
+	xmlns:rowmodes="sap.ui.table.rowmodes"
+	xmlns:f="sap.f"
+	xmlns:fb="sap.ui.comp.filterbar"
+	core:require="{
+		formatter: 'siagrob1/model/formatter',
+		Float: 'sap/ui/model/type/Float'
+	}">
+
+	<!-- Ajustes fiscais de venda (GAC-1226 parte A, §9.2): Complemento e Devolução fiscal, só fiscais, com o saldo a
+	     ratear em kg e R$. A lista vem da ação FiscalAdjustmentsList num JSONModel "list" (não é lista OData); emitir e
+	     ratear abrem o FiscalAdjustmentDialog. A transmissão da NF-e fica no detalhe do documento de saída. -->
+	<f:DynamicPage busyIndicatorDelay="0" busy="{list>/Busy}">
+		<f:title>
+			<f:DynamicPageTitle>
+				<f:heading>
+					<Title text="Ajustes fiscais de venda"/>
+				</f:heading>
+			</f:DynamicPageTitle>
+		</f:title>
+		<f:header>
+			<f:DynamicPageHeader>
+				<f:content>
+					<fb:FilterBar id="adjustmentsFilterBar" search=".onSearch" showClearOnFB="true" clear=".onClearFilters" useToolbar="false" showGoOnFB="true">
+						<fb:filterGroupItems>
+							<fb:FilterGroupItem name="customer" label="Cliente" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<Input
+										value="{filter>/CardCode}"
+										description="{filter>/CardName}"
+										showValueHelp="true"
+										valueHelpOnly="true"
+										showClearIcon="true"
+										valueHelpRequest=".onCustomerValueHelp"
+										change=".onCustomerChange"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="contract" label="Contrato" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<Input
+										value="{filter>/SalesContractCode}"
+										showValueHelp="true"
+										valueHelpOnly="true"
+										showClearIcon="true"
+										valueHelpRequest=".onContractValueHelp"
+										change=".onContractChange"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="customerContract" label="Nº contrato do cliente" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<Input value="{filter>/CustomerContractNumber}" submit=".onSearch"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="status" label="Situação" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<Select selectedKey="{filter>/Status}" forceSelection="false">
+										<core:Item key="" text="Todas"/>
+										<core:Item key="Pending" text="Pendente"/>
+										<core:Item key="Confirmed" text="Confirmada"/>
+										<core:Item key="Cancelled" text="Cancelada"/>
+										<core:Item key="Returned" text="Retornada"/>
+									</Select>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="from" label="De" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<DatePicker value="{filter>/DateFrom}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="to" label="Até" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<DatePicker value="{filter>/DateTo}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="onlyUnallocated" label="Com saldo a ratear" groupName="main" visibleInFilterBar="true">
+								<fb:control>
+									<CheckBox selected="{filter>/OnlyUnallocated}"/>
+								</fb:control>
+							</fb:FilterGroupItem>
+						</fb:filterGroupItems>
+					</fb:FilterBar>
+				</f:content>
+			</f:DynamicPageHeader>
+		</f:header>
+		<f:content>
+			<VBox fitContainer="true" renderType="Bare">
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{list>/Error}"
+					visible="{= !!${list>/Error} }"
+					class="sapUiSmallMarginBottom"/>
+				<MessageStrip
+					type="Information"
+					showIcon="true"
+					text="Os ajustes fiscais estão desligados na Integração SAP: os documentos existentes continuam listando e rateando, mas não se emite novo."
+					visible="{= ${options>/CanManageAdjustments} === true &amp;&amp; ${options>/AdjustmentsEnabled} !== true }"
+					class="sapUiSmallMarginBottom"/>
+				<t:Table
+					id="adjustmentsTable"
+					selectionMode="None"
+					class="sapUiSizeCondensed"
+					alternateRowColors="true"
+					ariaLabelledBy="adjustmentsTableTitle"
+					rowActionCount="2"
+					noData="Nenhum ajuste fiscal com estes filtros."
+					rows="{list>/Rows}">
+					<t:layoutData>
+						<FlexItemData growFactor="1" baseSize="0%"/>
+					</t:layoutData>
+					<t:rowMode>
+						<rowmodes:Auto/>
+					</t:rowMode>
+					<t:extension>
+						<OverflowToolbar>
+							<Title id="adjustmentsTableTitle" text="Ajustes ({= ${list>/Rows}.length })"/>
+							<ToolbarSpacer/>
+							<Button
+								type="Emphasized"
+								icon="sap-icon://add"
+								text="Novo complemento"
+								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
+								press=".onNewComplement"/>
+							<Button
+								icon="sap-icon://add"
+								text="Nova devolução fiscal"
+								visible="{= ${options>/AdjustmentsEnabled} === true &amp;&amp; ${options>/CanManageAdjustments} === true }"
+								press=".onNewFiscalReturn"/>
+							<Button type="Transparent" icon="sap-icon://refresh" tooltip="Atualizar" press=".onSearch"/>
+						</OverflowToolbar>
+					</t:extension>
+					<t:rowActionTemplate>
+						<t:RowAction>
+							<t:items>
+								<t:RowActionItem
+									icon="sap-icon://split"
+									text="Ratear"
+									visible="{list>CanAllocate}"
+									press=".onAllocate"/>
+								<t:RowActionItem type="Navigation" text="Abrir documento" press=".onOpenDocument"/>
+							</t:items>
+						</t:RowAction>
+					</t:rowActionTemplate>
+					<t:columns>
+						<t:Column label="Emissão" width="7rem" hAlign="End">
+							<t:template><Text text="{ path: 'list>InvoiceDate', formatter: 'formatter.formatDate' }" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="Documento" width="8rem">
+							<t:template><Text text="{list>InvoiceNumber}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="Tipo" width="9rem">
+							<t:template><Text text="{list>TypeText}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="NF" width="7rem">
+							<t:template><Text text="{list>TaxDocumentNumber}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="Situação" width="8rem">
+							<t:template>
+								<ObjectStatus
+									text="{ path: 'list>InvoiceStatus', formatter: 'formatter.formatSalesInvoiceStatus' }"
+									state="{ path: 'list>InvoiceStatus', formatter: 'formatter.stateSalesInvoiceStatus' }"/>
+							</t:template>
+						</t:Column>
+						<t:Column label="NF-e" width="8rem">
+							<t:template><Text text="{ path: 'list>NfeStatus', formatter: 'formatter.formatNfeStatus' }" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="Cliente" width="16rem">
+							<t:template><Text text="{list>CardName}" tooltip="{list>CardCode}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="NF citada" width="7rem">
+							<t:template><Text text="{list>OriginText}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="Carga" width="7rem">
+							<t:template><Text text="{list>LoadCode}" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="kg" width="8rem" hAlign="End">
+							<t:template>
+								<Text wrapping="false" text="{ path: 'list>Quantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"/>
+							</t:template>
+						</t:Column>
+						<t:Column label="R$" width="9rem" hAlign="End">
+							<t:template><Text text="{ path: 'list>Amount', formatter: 'formatter.formatDecimal2' }" wrapping="false"/></t:template>
+						</t:Column>
+						<t:Column label="A ratear kg" width="8rem" hAlign="End">
+							<t:template>
+								<ObjectNumber
+									number="{ path: 'list>RemainingQuantity', type: 'Float', formatOptions: { maxFractionDigits: 3, groupingEnabled: true } }"
+									state="{= ${list>RemainingQuantity} >= 0.001 ? 'Warning' : 'None' }"/>
+							</t:template>
+						</t:Column>
+						<t:Column label="A ratear R$" width="9rem" hAlign="End">
+							<t:template>
+								<ObjectNumber
+									number="{ path: 'list>RemainingAmount', formatter: 'formatter.formatDecimal2' }"
+									state="{= ${list>RemainingAmount} >= 0.005 ? 'Warning' : 'None' }"/>
+							</t:template>
+						</t:Column>
+					</t:columns>
+				</t:Table>
+			</VBox>
+		</f:content>
+	</f:DynamicPage>
+</mvc:View>

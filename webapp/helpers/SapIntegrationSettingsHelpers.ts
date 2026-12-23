@@ -12,6 +12,8 @@ export type SapIntegrationSettings = {
   /** Data pura `yyyy-MM-dd` (sem hora, para o fuso não mudar o dia); null = ainda não definida (strictNullChecks está desligado). */
   FiscalCoverageStartDate: string;
   AdvanceBillingEnabled: boolean;
+  /** Ajustes fiscais de venda (complemento e devolução fiscal); exige a cobertura ligada. */
+  FiscalAdjustmentsEnabled: boolean;
   CoverageRequireSameItem: boolean;
   /** kg, 3 casas. Double: o OData rejeita decimal como texto. */
   CoverageToleranceQuantity: number;
@@ -56,12 +58,21 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
     // O servidor devolve DateTime ("2026-12-01T00:00:00"): só o dia interessa.
     FiscalCoverageStartDate: typeof startDate === "string" && startDate ? startDate.slice(0, 10) : null,
     AdvanceBillingEnabled: pick("AdvanceBillingEnabled") === true,
+    FiscalAdjustmentsEnabled: pick("FiscalAdjustmentsEnabled") === true,
     CoverageRequireSameItem: pick("CoverageRequireSameItem") !== false,
     CoverageToleranceQuantity: num("CoverageToleranceQuantity", 0),
     CoverageToleranceAmount: num("CoverageToleranceAmount", 0),
     NfeCancellationDeadlineHours: num("NfeCancellationDeadlineHours", DEFAULT_CANCELLATION_DEADLINE_HOURS),
     NfeCancellationWarningText: typeof warningText === "string" && warningText.trim() ? warningText : DEFAULT_CANCELLATION_WARNING_TEXT,
   };
+}
+
+/**
+ * Estado depois de mexer na chave da cobertura: desligá-la desliga o que depende dela (ajustes fiscais), que na tela
+ * fica desabilitado enquanto a cobertura está desligada. Único lugar dessa regra; o save envia o estado como está.
+ */
+export function applyCoverageSwitch(settings: SapIntegrationSettings, coverageEnabled: boolean): SapIntegrationSettings {
+  return { ...settings, FiscalCoverageEnabled: coverageEnabled, FiscalAdjustmentsEnabled: coverageEnabled && settings.FiscalAdjustmentsEnabled };
 }
 
 /** O intervalo vale de 1 a 1440 minutos e é inteiro (mesma regra do servidor). */
@@ -100,6 +111,9 @@ export function validateCoverageSettings(settings: SapIntegrationSettings): stri
   }
   if (settings.AdvanceBillingEnabled && !settings.FiscalCoverageEnabled) {
     return "A emissão de NF antes da expedição exige a cobertura fiscal ligada.";
+  }
+  if (settings.FiscalAdjustmentsEnabled && !settings.FiscalCoverageEnabled) {
+    return "Os ajustes fiscais exigem a cobertura fiscal ligada.";
   }
   if (Number(settings.CoverageToleranceQuantity) < 0 || Number(settings.CoverageToleranceAmount) < 0) {
     return "A tolerância não pode ser negativa.";

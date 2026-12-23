@@ -175,3 +175,13 @@ QUnit.test("carga devolvida por inteiro não manda confirmar documento (achado n
 		{ Key: "b", InvoiceType: "Normal", InvoiceStatus: "Pending" }
 	]).startsWith("Nenhum documento de saída desta carga está confirmado."));
 });
+
+QUnit.test("T14: documento só fiscal pendurado na carga não entra no rateio do ticket nem na mensagem", function (assert) {
+	const item = { Key: "i1", Quantity: 1000, ReturnedQuantity: 0, TicketDeliveredQuantity: 0 };
+	const invoices: LoadInvoice[] = [
+		{ Key: "c", InvoiceNumber: "9", InvoiceType: "Complement", InvoiceStatus: "Confirmed", Items: [item] },
+		{ Key: "f", InvoiceNumber: "8", InvoiceType: "FiscalReturn", InvoiceStatus: "Confirmed", Items: [item] },
+	];
+	assert.deepEqual(buildDistributionLines(invoices), [], "nenhuma linha");
+	assert.notStrictEqual(noEligibleLinesMessage(invoices), "", "mensagem de carga sem documento elegível");
+});

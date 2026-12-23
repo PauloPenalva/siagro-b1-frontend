@@ -1,0 +1,54 @@
+<core:FragmentDefinition
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core"
+    core:require="{
+      formatter: 'siagrob1/model/formatter',
+      Decimal: 'sap/ui/model/odata/type/Decimal'
+    }"
+>
+<!--
+  NF citada de um ajuste fiscal de venda (GAC-1226 parte A, §9): notas de venda Normal, confirmadas e com nota no SAP,
+  do cliente escolhido (na devolução fiscal, também emitidas pelo Siagro). O filtro (originInvoiceFilter) é aplicado na abertura pelo FiscalAdjustmentDialog,
+  como $filter estático (enum não cabe em sap.ui.model.Filter). Quem decide de fato é o servidor.
+-->
+<TableSelectDialog
+  class="sapUiSizeCompact"
+  growing="true"
+  growingThreshold="20"
+  items="{
+    path: '/SalesInvoices',
+    parameters: {
+      $select: 'Key,SapDraftEntry,TaxDocumentIssuedByThirdParty'
+    },
+    sorter: [
+      { path: 'InvoiceDate', descending: true },
+      { path: 'InvoiceNumber', descending: true }
+    ]
+  }"
+  title="NF citada"
+  noDataText="Nenhuma NF de venda deste cliente com nota no SAP."
+>
+<columns>
+  <Column width="8rem"><header><Text text="Documento"/></header></Column>
+  <Column width="8rem"><header><Text text="NF"/></header></Column>
+  <Column width="7rem"><header><Text text="Emissão"/></header></Column>
+  <Column><header><Text text="Cliente"/></header></Column>
+  <Column width="8rem"><header><Text text="Situação"/></header></Column>
+  <Column width="9rem" hAlign="End"><header><Text text="Peso líquido"/></header></Column>
+</columns>
+<ColumnListItem>
+  <cells>
+    <Text text="{InvoiceNumber}"/>
+    <Text text="{TaxDocumentNumber}"/>
+    <Text text="{ path: 'InvoiceDate', targetType: 'any', formatter: 'formatter.formatDate' }"/>
+    <Text text="{CardName}"/>
+    <Text text="{ path: 'InvoiceStatus', targetType: 'any', formatter: 'formatter.formatSalesInvoiceStatus' }"/>
+    <ObjectNumber number="{
+        path: 'NetWeight',
+        type: 'Decimal',
+        formatOptions: { maxFractionDigits: 3, groupingEnabled: true }
+      }"/>
+  </cells>
+</ColumnListItem>
+</TableSelectDialog>
+</core:FragmentDefinition>
