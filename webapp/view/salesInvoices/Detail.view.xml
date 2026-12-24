@@ -153,8 +153,12 @@
                   ], formatter: '.isReverseVisible' }"
                   enabled="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Confirmed' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Authorized' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' }" type="Critical" press=".onReverse"/>
           <!-- Cancelar: o caminho (SEFAZ, TaxPlus com ou sem justificativa, comum) é decidido no controller por
-               salesInvoiceCancelRoute; IsNfeReturn e TaxDocumentIssuedByThirdParty vêm dos botões da nota acima. -->
-          <Button text="Cancelar" enabled="{ parts: [
+               salesInvoiceCancelRoute; IsNfeReturn e TaxDocumentIssuedByThirdParty vêm dos botões da nota acima.
+               Devolução do cliente (FiscalReturn com a nota do cliente, GAC-1226 parte B) não se cancela pelo Siagro:
+               cancela-se a nota de crédito no SAP. -->
+          <Button text="Cancelar"
+            visible="{= !(${path: 'InvoiceType', targetType: 'any'} === 'FiscalReturn' &amp;&amp; ${path: 'TaxDocumentIssuedByThirdParty', targetType: 'any'} === true) }"
+            enabled="{ parts: [
               { path: 'InvoiceStatus', targetType: 'any' },
               { path: 'NfeStatus', targetType: 'any' },
               { path: 'NfeStatusReason', targetType: 'any' },

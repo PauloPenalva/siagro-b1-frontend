@@ -50,6 +50,9 @@ export type FiscalCoverageLink = {
 	ReversalReason: string;
 	/** O vínculo é de um complemento ou devolução fiscal (estornar exige a permissão de ajustes). */
 	IsAdjustment: boolean;
+	/** Só no vínculo de ajuste contábil: o motivo e a referência do lançamento; "" nos demais. */
+	AdjustmentReason: string;
+	AccountingReference: string;
 };
 
 /** Entrega (linha do documento) num contrato: Real, Fiscal e Saldo dela. */
@@ -79,6 +82,9 @@ export type FiscalCoverageDelivery = {
 	RestorableQuantity: number;
 	/** R$ (positivo) na mesma conta de RestorableQuantity. */
 	RestorableAmount: number;
+	/** Parte do Fiscal vinda de ajuste contábil (kg e R$ com o sinal do Saldo); 0 sem ajuste. */
+	AccountingAdjustmentQuantity: number;
+	AccountingAdjustmentAmount: number;
 };
 
 /** Linha do documento e quanto dela já está vinculado (só no escopo do documento). */
@@ -138,6 +144,11 @@ export type FiscalCoverageSummary = {
 	/** Parte do Fiscal vinda de ajustes (complemento +, devolução fiscal −). */
 	AdjustmentQuantity: number;
 	AdjustmentAmount: number;
+	/** O documento é uma devolução fiscal da NF emitida pelo cliente (texto "Devolução do cliente"). */
+	IssuedByCustomer: boolean;
+	/** Ajustes contábeis de entregas definitivas somados no resumo (kg e R$ com o sinal do Saldo). */
+	AccountingAdjustmentQuantity: number;
+	AccountingAdjustmentAmount: number;
 };
 
 /** Tolerância de quantidade do servidor (kg com 3 casas). */
@@ -201,6 +212,8 @@ function normalizeLink(raw: unknown): FiscalCoverageLink {
 		ReversedBy: toText(pick("ReversedBy")),
 		ReversalReason: toText(pick("ReversalReason")),
 		IsAdjustment: pick("IsAdjustment") === true,
+		AdjustmentReason: toText(pick("AdjustmentReason")),
+		AccountingReference: toText(pick("AccountingReference")),
 	};
 }
 
@@ -225,6 +238,8 @@ function normalizeDelivery(raw: unknown): FiscalCoverageDelivery {
 		RestoresReversedLink: pick("RestoresReversedLink") === true,
 		RestorableQuantity: toNumber(pick("RestorableQuantity")),
 		RestorableAmount: toNumber(pick("RestorableAmount")),
+		AccountingAdjustmentQuantity: toNumber(pick("AccountingAdjustmentQuantity")),
+		AccountingAdjustmentAmount: toNumber(pick("AccountingAdjustmentAmount")),
 	};
 }
 
@@ -279,6 +294,9 @@ export function normalizeCoverage(raw: unknown): FiscalCoverageSummary {
 		AdjustmentKind: toText(pick("AdjustmentKind")),
 		AdjustmentQuantity: toNumber(pick("AdjustmentQuantity")),
 		AdjustmentAmount: toNumber(pick("AdjustmentAmount")),
+		IssuedByCustomer: pick("IssuedByCustomer") === true,
+		AccountingAdjustmentQuantity: toNumber(pick("AccountingAdjustmentQuantity")),
+		AccountingAdjustmentAmount: toNumber(pick("AccountingAdjustmentAmount")),
 	};
 }
 
@@ -376,6 +394,8 @@ export function formatBrl(value: number): string {
 /**
  * Explicação do Saldo (§6): a parte da NF acima do expedido (resolvida cancelando) e o resto, que é quebra. No
  * exemplo do desenho, Saldo −2.100 com 2.000 acima do expedido: "NF acima do expedido: 2.000 kg. Quebra: 100 kg."
+ * Com ajuste contábil (parte B) a conta é sobre o Saldo de ANTES do ajuste (o servidor já o desconta: Saldo = Real −
+ * Fiscal − ajustes, e o ajuste tem o sinal do Saldo); a linha "Ajustes contábeis" do quadro explica o fechamento.
  */
 export function balanceExplanation(s: FiscalCoverageSummary): string {
 	const parts: string[] = [];
@@ -386,7 +406,8 @@ export function balanceExplanation(s: FiscalCoverageSummary): string {
 	}
 
 	if (s?.BalanceQuantity !== null && s?.BalanceQuantity !== undefined) {
-		const loss = Math.round((-Number(s.BalanceQuantity) - Math.max(excess, 0)) * 1000) / 1000;
+		const beforeAdjustment = Number(s.BalanceQuantity) + Number(s.AccountingAdjustmentQuantity ?? 0);
+		const loss = Math.round((-beforeAdjustment - Math.max(excess, 0)) * 1000) / 1000;
 		if (loss > QUANTITY_TOLERANCE) {
 			parts.push(`Quebra: ${formatKg(loss)} kg.`);
 		}
@@ -427,6 +448,7 @@ export function linkKindText(value: string): string {
 		case "Return": return "Devolução";
 		case "Complement": return "Complemento";
 		case "FiscalReturn": return "Devolução fiscal";
+		case "AccountingAdjustment": return "Ajuste contábil";
 		default: return value ?? "";
 	}
 }
@@ -440,6 +462,15 @@ export type CoverageBoardRow = {
 	/** Estado do ObjectNumber: só o Saldo fora da tolerância sai em Error. */
 	State: string;
 };
+
+/** "Ajustes contábeis" (kg e R$ com o sinal do Saldo): só aparece quando há ajuste; o Saldo continua o do servidor. */
+function accountingAdjustmentRows(s: FiscalCoverageSummary): CoverageBoardRow[] {
+	const quantity = Number(s.AccountingAdjustmentQuantity ?? 0);
+	const amount = Number(s.AccountingAdjustmentAmount ?? 0);
+	return quantity === 0 && amount === 0
+		? []
+		: [{ Label: "Ajustes contábeis", Quantity: quantity, Amount: amount, State: "None", Note: "" }];
+}
 
 function plural(count: number, singular: string, pluralText: string): string {
 	return `${count} ${count === 1 ? singular : pluralText}`;
@@ -466,6 +497,7 @@ export function coverageBoard(s: FiscalCoverageSummary, explainBalance = false):
 			Note: s.MissingPrice ? "sem preço em R$" : "",
 		},
 		{ Label: "Fiscal", Quantity: s.FiscalQuantity, Amount: s.FiscalAmount, State: "None", Note: "" },
+		...accountingAdjustmentRows(s),
 		{
 			Label: "Saldo", Quantity: s.BalanceQuantity, Amount: s.BalanceAmount,
 			State: balanceKnown && s.WithinTolerance !== true ? "Error" : "None",
@@ -500,6 +532,8 @@ export type LoadCoverageView = {
 	OlderText: string;
 	/** Vínculos vigentes (Pendente e Ativo); os estornados ficam na tela do documento. */
 	CurrentLinks: FiscalCoverageLink[];
+	/** Há ajuste contábil entre os vigentes: só então aparecem as colunas Motivo e Referência (parte B). */
+	HasAccountingAdjustment: boolean;
 };
 
 export type ContractCoverageView = {
@@ -508,6 +542,11 @@ export type ContractCoverageView = {
 	/** "Entregas anteriores a dd/mm/aaaa não entram.", só quando o contrato tem alguma. */
 	OlderText: string;
 	Deliveries: FiscalCoverageDelivery[];
+	/**
+	 * Ajustes contábeis vigentes (parte B) com o número da entrega ajustada. `SalesInvoiceKey` passa a ser o documento DA
+	 * ENTREGA (o que o `onOpenCoverageInvoice` abre, e onde o ajuste se estorna); "" se a entrega não está no resumo.
+	 */
+	AccountingAdjustments: InvoiceCoverageLink[];
 };
 
 /** Vínculo da NF com o número do documento da entrega coberta (das entregas do próprio resumo). */
@@ -535,6 +574,8 @@ export type InvoiceCoverageView = {
 	AdjustmentText: string;
 	/** Linhas com kg ou R$ ainda a ratear ("Ratear" só faz sentido com alguma). */
 	AllocatableLines: number;
+	/** Há ajuste contábil entre os vigentes: só então aparece a coluna "Lançamento contábil" (parte B). */
+	HasAccountingAdjustment: boolean;
 };
 
 /** Modelo `coverage` de uma seção: opções da sessão, o resumo e as partes da tela, e o estado da leitura. */
@@ -552,13 +593,19 @@ function round(value: number, decimals: number): number {
 }
 
 export function loadCoverageView(s: FiscalCoverageSummary): LoadCoverageView {
-	if (!s) return { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [] };
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", CurrentLinks: [], HasAccountingAdjustment: false };
+	const current = s.Links.filter(l => l.Status !== "Reversed");
 	return {
 		Board: coverageBoard(s, true),
 		UnassessedText: unassessedText(s),
 		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
-		CurrentLinks: s.Links.filter(l => l.Status !== "Reversed"),
+		CurrentLinks: current,
+		HasAccountingAdjustment: current.some(isAccountingAdjustment),
 	};
+}
+
+function isAccountingAdjustment(l: FiscalCoverageLink): boolean {
+	return l.Kind === "AccountingAdjustment";
 }
 
 /** yyyy-MM-dd (ou ISO) → "Entregas anteriores a dd/mm/aaaa não entram."; sem data, vazio. */
@@ -567,14 +614,23 @@ export function startDateNotice(date: string): string {
 	return match ? `Entregas anteriores a ${match[3]}/${match[2]}/${match[1]} não entram.` : "";
 }
 
-/** Contrato (§9): só Real, Fiscal e Saldo; o expedido é da carga. */
+/** Contrato (§9): só Real, Fiscal, Ajustes contábeis (quando há) e Saldo; o expedido é da carga. */
 export function contractCoverageView(s: FiscalCoverageSummary): ContractCoverageView {
-	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [] };
+	if (!s) return { Board: [], UnassessedText: "", OlderText: "", Deliveries: [], AccountingAdjustments: [] };
+	// A lista "Ajustes contábeis" mostra a entrega ajustada: o número e o documento dela vêm das entregas do resumo.
+	const deliveries = new Map(s.Deliveries.map(d => [d.DeliveryItemKey, d]));
 	return {
-		Board: coverageBoard(s).filter(r => r.Label === "Real" || r.Label === "Fiscal" || r.Label === "Saldo"),
+		// "Ajustes contábeis" (parte B) só existe com ajuste: explica o Saldo do servidor, que já o desconta.
+		Board: coverageBoard(s).filter(r => ["Real", "Fiscal", "Ajustes contábeis", "Saldo"].includes(r.Label)),
 		UnassessedText: unassessedText(s),
 		OlderText: s.HasOlderDeliveries ? startDateNotice(s.StartDate) : "",
 		Deliveries: s.Deliveries,
+		AccountingAdjustments: s.Links
+			.filter(l => isAccountingAdjustment(l) && l.Status !== "Reversed")
+			.map(l => {
+				const d = deliveries.get(l.DeliveryItemKey);
+				return { ...l, DeliveryNumber: d ? d.TaxDocumentNumber || d.InvoiceNumber : "", SalesInvoiceKey: d?.SalesInvoiceKey ?? "" };
+			}),
 	};
 }
 
@@ -583,7 +639,7 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 	if (!s) {
 		return {
 			CurrentLinks: [], ReversedLinks: [], Lines: [], HasPendingLink: false, UnitWarning: "",
-			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0,
+			IsAdjustment: false, AdjustmentKind: "", AdjustmentText: "", AllocatableLines: 0, HasAccountingAdjustment: false,
 		};
 	}
 
@@ -605,18 +661,20 @@ export function invoiceCoverageView(s: FiscalCoverageSummary): InvoiceCoverageVi
 		};
 	});
 
+	const current = links.filter(l => l.Status !== "Reversed");
 	return {
-		CurrentLinks: links.filter(l => l.Status !== "Reversed"),
+		CurrentLinks: current,
 		ReversedLinks: links.filter(l => l.Status === "Reversed"),
 		Lines: lines,
 		HasPendingLink: links.some(l => l.Status === "Pending"),
 		UnitWarning: s.UnitWarning,
 		IsAdjustment: s.IsAdjustment,
 		AdjustmentKind: s.IsAdjustment ? s.AdjustmentKind : "",
-		AdjustmentText: s.IsAdjustment ? adjustmentKindText(s.AdjustmentKind) : "",
+		AdjustmentText: s.IsAdjustment ? adjustmentKindText(s.AdjustmentKind, s.IssuedByCustomer) : "",
 		AllocatableLines: s.IsAdjustment
 			? lines.filter(l => l.RemainingQuantity > QUANTITY_TOLERANCE || l.RemainingAmount > 0).length
 			: 0,
+		HasAccountingAdjustment: current.some(isAccountingAdjustment),
 	};
 }
 
@@ -629,9 +687,9 @@ export function canReverseCoverageLink(
 	return isAdjustmentLink === true ? options?.CanManageAdjustments === true : options?.CanManage === true;
 }
 
-/** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo). */
-function adjustmentKindText(kind: string): string {
-	return linkKindText(kind);
+/** "Complemento" / "Devolução fiscal" (o mesmo texto do vínculo) / "Devolução do cliente" (NF emitida pelo cliente). */
+function adjustmentKindText(kind: string, issuedByCustomer = false): string {
+	return kind === "FiscalReturn" && issuedByCustomer ? "Devolução do cliente" : linkKindText(kind);
 }
 
 /**

@@ -2,7 +2,9 @@
 	xmlns="sap.m"
 	xmlns:core="sap.ui.core"
 	core:require="{
-		fc: 'siagrob1/helpers/FiscalCoverageHelpers'
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers',
+		aa: 'siagrob1/helpers/AccountingAdjustmentDialog',
+		Float: 'sap/ui/model/type/Float'
 	}">
 	<!-- Cobertura fiscal do contrato de venda (GAC-1226 §9): Real, Fiscal e Saldo, a linha "Sem apuração" e as
 	     entregas, calculados no servidor (FiscalCoverageForContract) e lidos para o JSONModel `coverage` pela
@@ -88,6 +90,12 @@
 				<Column width="10rem" hAlign="End"><Text text="Fiscal R$"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+				<!-- Parte B: a coluna do botão "Ajuste contábil" só existe para quem pode usá-lo (chave e permissão). -->
+				<Column
+					width="10rem"
+					visible="{= ${coverage>/AdjustmentsEnabled} === true &amp;&amp; ${coverage>/CanManageAdjustments} === true }">
+					<Text text=""/>
+				</Column>
 			</columns>
 			<items>
 				<ColumnListItem>
@@ -111,6 +119,53 @@
 							number="{ path: 'coverage>BalanceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
 						<ObjectNumber
 							number="{ path: 'coverage>BalanceAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<!-- Parte B: só entrega definitiva com saldo, ajustes ligados e permissão (canAdjustAccounting). -->
+						<Button
+							text="Ajuste contábil"
+							press=".onCoverageAccountingAdjust"
+							visible="{ parts: [ 'coverage>Assessment', 'coverage>BalanceQuantity', 'coverage>BalanceAmount', 'coverage>/AdjustmentsEnabled', 'coverage>/CanManageAdjustments' ], formatter: 'aa.canAdjustAccountingRow' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<!-- Ajustes contábeis vigentes do contrato (parte B), só leitura: coverage>/AccountingAdjustments
+		     (contractCoverageView), os vínculos de ajuste contábil não estornados com a entrega ajustada. Sem nenhum, nada
+		     aparece e a seção é a da parte A. Não depende da chave nem da permissão: consultar vale com a chave desligada.
+		     Antes da resposta e depois de uma falha a lista é vazia: nada aparece. A NF abre o documento da entrega, onde o
+		     ajuste se estorna. Sem situação e tipo: o ajuste não tem nota e nasce ativo. -->
+		<Table
+			id="contractCoverageAccountingAdjustmentsTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/AccountingAdjustments}"
+			visible="{= ${coverage>/AccountingAdjustments}.length &gt; 0 }">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Ajustes contábeis" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text="NF"/></Column>
+				<Column width="8rem"><Text text="Carga"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column><Text text="Motivo"/></Column>
+				<Column width="10rem"><Text text="Referência"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<!-- SalesInvoiceKey é o documento da entrega (contractCoverageView); fora do resumo, sem link. -->
+						<Link
+							text="{coverage>DeliveryNumber}"
+							enabled="{= !!${coverage>SalesInvoiceKey} }"
+							press=".onOpenCoverageInvoice"/>
+						<Text text="{coverage>LoadCode}"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>AdjustmentReason}"/>
+						<Text text="{coverage>AccountingReference}"/>
 					</cells>
 				</ColumnListItem>
 			</items>

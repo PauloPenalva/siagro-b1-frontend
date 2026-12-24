@@ -50,6 +50,7 @@ import {
   formatBrl, formatKg, invoiceCoverageView, linkableCoverageDeliveries, linkLimits, normalizeCoverage, parseBrNumber,
   suggestLink, validateLink, linkLimitText, proportionalLinkAmount, adjustmentAllocateSeed, canReverseCoverageLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
+import CustomerReturnDialog, { customerReturnAllocateSeed } from "siagrob1/helpers/CustomerReturnDialog";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
 import { AdjustmentType, citedInvoiceFrom, citedInvoiceUrl, citedOriginKeyFrom, citedOriginKeyUrl, isFiscalOnlyInvoice, sameKey } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -74,6 +75,8 @@ export default class Detail extends BaseController {
   private _coverageInFlight = false;
   /** Rateio do documento de ajuste (T13): um diálogo por view, reaberto a cada "Ratear". */
   private _adjustment: FiscalAdjustmentDialog;
+  /** Rateio da devolução do cliente (parte B, rateio com sinal): escolhido por `coverage>/Summary/IssuedByCustomer`. */
+  private _customerReturn: CustomerReturnDialog;
 
 	onInit(): void  {	
 		this.nfeEmail = new NfeEmailHelper(this.getView(), 1, ServerRoutes.salesInvoicesSendNfeEmail);
@@ -83,6 +86,11 @@ export default class Detail extends BaseController {
 		this.getView().setModel(new JSONModel({}), "coverageReverse");
 		// Rateio gravado: o resumo é relido, como depois de vincular ou estornar (a seção mostra o "a ratear" novo).
 		this._adjustment = new FiscalAdjustmentDialog({
+			controller: this,
+			view: this.getView(),
+			onAllocated: () => void this._coverage.refresh(),
+		});
+		this._customerReturn = new CustomerReturnDialog({
 			controller: this,
 			view: this.getView(),
 			onAllocated: () => void this._coverage.refresh(),
@@ -1151,6 +1159,16 @@ export default class Detail extends BaseController {
 
     await this.runCoverageAction(async () => {
       const number = (ctx.getProperty("TaxDocumentNumber") as string) || (ctx.getProperty("InvoiceNumber") as string) || "";
+      // Devolução do cliente: rateio com sinal, no diálogo dela (linha e já rateado do mesmo resumo).
+      if (summary.IssuedByCustomer) {
+        await this._customerReturn.openAllocate(customerReturnAllocateSeed(summary, {
+          key: ctx.getProperty("Key") as string,
+          documentText: number,
+          cardCode: ctx.getProperty("CardCode") as string,
+          cardName: ctx.getProperty("CardName") as string,
+        }));
+        return;
+      }
       await this._adjustment.openAllocate({
         key: ctx.getProperty("Key") as string,
         type,

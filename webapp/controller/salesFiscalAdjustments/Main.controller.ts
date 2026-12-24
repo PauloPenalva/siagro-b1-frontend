@@ -5,13 +5,16 @@ import JSONModel from "sap/ui/model/json/JSONModel";
 import CommonController from "siagrob1/controller/common/CommonController";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
+import MessageBox from "sap/m/MessageBox";
+import CustomerReturnDialog, { customerReturnAllocateSeed } from "siagrob1/helpers/CustomerReturnDialog";
+import AccountingAdjustmentDialog from "siagrob1/helpers/AccountingAdjustmentDialog";
 import FiscalAdjustmentDialog from "siagrob1/helpers/FiscalAdjustmentDialog";
 import {
 	AdjustmentListRow, adjustmentContractValueHelp, adjustmentListBlockMessage, canAllocateAdjustment, normalizeAdjustmentRow,
 } from "siagrob1/helpers/FiscalAdjustmentFormHelpers";
 import { AdjustmentType, adjustmentListPayload } from "siagrob1/helpers/FiscalAdjustmentHelpers";
 import {
-	COVERAGE_OFF, FiscalCoverageOptions, cachedFiscalCoverageOptions, requestFiscalCoverageOptions,
+	COVERAGE_OFF, FiscalCoverageOptions, cachedFiscalCoverageOptions, normalizeCoverage, requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 
@@ -40,6 +43,10 @@ type AdjustmentFilter = {
 export default class Main extends CommonController {
 
 	private _adjustment: FiscalAdjustmentDialog;
+	/** Devolução do cliente (parte B): registrar e ratear com sinal. */
+	private _customerReturn: CustomerReturnDialog;
+	/** Ajuste contábil (parte B): vínculo sem documento numa entrega definitiva com saldo. */
+	private _accountingAdjustment: AccountingAdjustmentDialog;
 	/** Descarta a resposta de uma busca quando outra (ou outra entrada na rota) já começou. */
 	private _searchId = 0;
 	/** A leitura das opções falhou (diferente de "sem permissão"). */
@@ -54,6 +61,18 @@ export default class Main extends CommonController {
 			view: this.getView(),
 			onCreated: key => this.navTo("salesInvoicesDetail", { id: key }),
 			onAllocated: () => void this.onSearch(),
+		});
+		this._customerReturn = new CustomerReturnDialog({
+			controller: this,
+			view: this.getView(),
+			onCreated: key => this.navTo("salesInvoicesDetail", { id: key }),
+			onAllocated: () => void this.onSearch(),
+		});
+		this._accountingAdjustment = new AccountingAdjustmentDialog({
+			controller: this,
+			view: this.getView(),
+			// A lista é de documentos (o ajuste contábil não tem): relida como depois das outras ações.
+			onCreated: () => void this.onSearch(),
 		});
 		this.getRouter().getRoute("salesFiscalAdjustments").attachPatternMatched(() => void this.onRouteMatched());
 	}
@@ -177,9 +196,23 @@ export default class Main extends CommonController {
 		await this._adjustment.open({ type, cardCode: f.CardCode, cardName: f.CardName });
 	}
 
+	onRegisterCustomerReturn(): void {
+		const f = this.filter();
+		void this._customerReturn.open({ cardCode: f.CardCode, cardName: f.CardName });
+	}
+
+	onAccountingAdjustment(): void {
+		const f = this.filter();
+		void this._accountingAdjustment.open({ cardCode: f.CardCode, cardName: f.CardName });
+	}
+
 	onAllocate(ev: RowActionItem$PressEvent): void {
 		const row = ev.getParameter("row")?.getBindingContext("list")?.getObject() as ListRow;
 		if (!row?.CanAllocate) return;
+		if (row.IssuedByCustomer) {
+			void this.allocateCustomerReturn(row);
+			return;
+		}
 		void this._adjustment.openAllocate({
 			key: row.Key,
 			type: row.Type as AdjustmentType,
@@ -190,6 +223,26 @@ export default class Main extends CommonController {
 			remainingAmount: row.RemainingAmount,
 			valueOnly: row.ValueOnly,
 		});
+	}
+
+	/**
+	 * "Ratear" de uma devolução do cliente: a linha e o já rateado (com sinal) vêm do resumo do documento, que a lista não
+	 * traz (ela só tem o "a ratear" em módulo).
+	 */
+	private async allocateCustomerReturn(row: ListRow): Promise<void> {
+		this.listModel().setProperty("/Busy", true);
+		const result = await sendJson("GET", ServerRoutes.fiscalCoverageForInvoice(row.Key));
+		this.listModel().setProperty("/Busy", false);
+		if (!result.ok) {
+			MessageBox.error(result.message);
+			return;
+		}
+		await this._customerReturn.openAllocate(customerReturnAllocateSeed(normalizeCoverage(result.data), {
+			key: row.Key,
+			documentText: row.TaxDocumentNumber ? `NF ${row.TaxDocumentNumber}` : row.InvoiceNumber,
+			cardCode: row.CardCode,
+			cardName: row.CardName,
+		}));
 	}
 
 	onOpenDocument(ev: RowActionItem$PressEvent): void {

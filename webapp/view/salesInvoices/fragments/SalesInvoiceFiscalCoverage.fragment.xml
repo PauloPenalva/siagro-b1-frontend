@@ -87,9 +87,16 @@
 				</ColumnListItem>
 			</items>
 		</Table>
+		<!-- Colunas de largura fixa (a soma passa da largura e corta a última coluna). As colunas descem para a linha
+		     (pop-in) pela largura da TABELA, e não da janela (contextualWidth="Auto": dentro do ObjectPage, com ou sem o
+		     menu lateral), em degraus: "Lançamento contábil" abaixo de 1600px (com ela a tabela toda soma 97rem = 1552px);
+		     Origem e Criado abaixo de 1440px (sem ajuste, 83rem = 1328px, a tabela da parte A); Carga e Tipo abaixo de
+		     1100px (as sempre visíveis somam 52rem = 832px). "Estornar vínculo" nunca desce: é o único lugar para estornar
+		     um ajuste contábil. -->
 		<Table
 			id="invoiceCoverageLinksTable"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			contextualWidth="Auto"
 			items="{coverage>/CurrentLinks}"
 			visible="{= ${coverage>/Loaded} === true }"
 			noDataText="{= ${coverage>/IsAdjustment} === true ? 'Nada rateado ainda.' : 'Nenhum vínculo vigente.' }">
@@ -101,13 +108,21 @@
 			<columns>
 				<Column width="8rem"><Text text="Entrega"/></Column>
 				<Column width="9rem"><Text text="Contrato"/></Column>
-				<Column width="8rem"><Text text="Carga"/></Column>
-				<Column width="7rem"><Text text="Tipo"/></Column>
+				<Column width="8rem" demandPopin="true" minScreenWidth="1100px"><Text text="Carga"/></Column>
+				<Column width="7rem" demandPopin="true" minScreenWidth="1100px"><Text text="Tipo"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
 				<Column width="7rem"><Text text="Vínculo"/></Column>
-				<Column width="6rem"><Text text="Origem"/></Column>
-				<Column width="10rem"><Text text="Criado"/></Column>
+				<Column width="6rem" demandPopin="true" minScreenWidth="1440px"><Text text="Origem"/></Column>
+				<Column width="10rem" demandPopin="true" minScreenWidth="1440px"><Text text="Criado"/></Column>
+				<!-- Parte B: só com ajuste contábil vigente (coverage>/HasAccountingAdjustment); sem ele, a tabela é a da parte A. -->
+				<Column
+					width="14rem"
+					demandPopin="true"
+					minScreenWidth="1600px"
+					visible="{= ${coverage>/HasAccountingAdjustment} === true }">
+					<Text text="Lançamento contábil"/>
+				</Column>
 				<Column width="9rem"><Text text=""/></Column>
 			</columns>
 			<items>
@@ -124,6 +139,13 @@
 							state="{= ${coverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
 						<Text text="{= ${coverage>Origin} === 'Manual' ? 'Manual' : 'Sistema' }"/>
 						<Text text="{ parts: [ 'coverage>CreatedBy', 'coverage>CreatedAt' ], formatter: '.formatCoverageWhoWhen' }"/>
+						<!-- Só o vínculo de ajuste contábil tem motivo e referência; nos demais a célula fica vazia. -->
+						<VBox>
+							<Text text="{coverage>AdjustmentReason}"/>
+							<Text
+								text="Ref.: {coverage>AccountingReference}"
+								visible="{= !!${coverage>AccountingReference} }"/>
+						</VBox>
 						<Button
 							text="Estornar vínculo"
 							type="Reject"

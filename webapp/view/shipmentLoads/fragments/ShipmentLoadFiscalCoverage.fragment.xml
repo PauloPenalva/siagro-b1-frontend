@@ -3,7 +3,9 @@
 	xmlns:core="sap.ui.core"
 	core:require="{
 		fc: 'siagrob1/helpers/FiscalCoverageHelpers',
-		formatter: 'siagrob1/model/formatter'
+		aa: 'siagrob1/helpers/AccountingAdjustmentDialog',
+		formatter: 'siagrob1/model/formatter',
+		Float: 'sap/ui/model/type/Float'
 	}">
 	<!-- Cobertura fiscal da carga (GAC-1226 §9): Real, Fiscal e Saldo calculados no servidor
 	     (FiscalCoverageForLoad), lidos para o JSONModel `coverage` ao abrir a carga e depois de
@@ -72,6 +74,57 @@
 			class="sapUiSmallMarginTop"
 			text="{coverage>/UnassessedText}"
 			visible="{= !!${coverage>/UnassessedText} }"/>
+		<!-- Entregas da carga por contrato (parte B): Real, Fiscal e Saldo de cada par, lidos do resumo (coverage>/Summary/Deliveries),
+		     com o botão de linha "Ajuste contábil" (entrega definitiva com saldo, ajustes ligados e permissão). A tabela só existe
+		     para o botão: sem a chave "Ajustes fiscais" ou sem a permissão de ajustes ela não aparece e a seção é a da parte A. -->
+		<Table
+			id="loadCoverageDeliveriesTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/Summary/Deliveries}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/AdjustmentsEnabled} === true &amp;&amp; ${coverage>/CanManageAdjustments} === true }"
+			noDataText="Nenhuma entrega na cobertura fiscal.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Entregas" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="NF"/></Column>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Apuração"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Real kg"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Fiscal kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="Fiscal R$"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="Saldo kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="Saldo R$"/></Column>
+				<Column width="10rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Link
+							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							press=".onOpenCoverageInvoice"/>
+						<Text text="{coverage>ContractCode}"/>
+						<Text text="{ path: 'coverage>Assessment', formatter: 'fc.assessmentText' }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>RealQuantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>FiscalQuantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>FiscalAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>BalanceQuantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>BalanceAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Button
+							text="Ajuste contábil"
+							press=".onCoverageAccountingAdjust"
+							visible="{ parts: [ 'coverage>Assessment', 'coverage>BalanceQuantity', 'coverage>BalanceAmount', 'coverage>/AdjustmentsEnabled', 'coverage>/CanManageAdjustments' ], formatter: 'aa.canAdjustAccountingRow' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
 		<!-- Vínculos vigentes (Pendente e Ativo): o estornado fica na lista do documento de saída. -->
 		<Table
 			id="loadCoverageLinksTable"
@@ -92,13 +145,19 @@
 				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
 				<Column width="7rem"><Text text="Vínculo"/></Column>
+				<!-- Parte B: só o vínculo de ajuste contábil tem motivo e referência do lançamento; as colunas só aparecem com
+				     ajuste contábil vigente na carga (coverage>/HasAccountingAdjustment). Sem ele, a tabela é a da parte A. -->
+				<Column visible="{= ${coverage>/HasAccountingAdjustment} === true }"><Text text="Motivo"/></Column>
+				<Column width="10rem" visible="{= ${coverage>/HasAccountingAdjustment} === true }"><Text text="Referência"/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>
 					<cells>
-						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. -->
+						<!-- A NF abre o documento de saída (§9). Sem número da nota, o do documento. O ajuste contábil não
+						     tem NF (número vazio, chave Guid vazio): sem link. -->
 						<Link
 							text="{= ${coverage>TaxDocumentNumber} || ${coverage>InvoiceNumber} }"
+							enabled="{= ${coverage>Kind} !== 'AccountingAdjustment' }"
 							press=".onOpenCoverageInvoice"/>
 						<Text text="{ path: 'coverage>NfeStatus', formatter: 'formatter.formatNfeStatus' }"/>
 						<Text text="{ path: 'coverage>Kind', formatter: 'fc.linkKindText' }"/>
@@ -110,6 +169,8 @@
 						<ObjectStatus
 							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
 							state="{= ${coverage>Status} === 'Active' ? 'Success' : (${coverage>Status} === 'Pending' ? 'Warning' : 'None') }"/>
+						<Text text="{coverage>AdjustmentReason}"/>
+						<Text text="{coverage>AccountingReference}"/>
 					</cells>
 				</ColumnListItem>
 			</items>

@@ -85,11 +85,14 @@ function formatAmount(value: number): string {
 	return Number(value ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** "Complemento" / "Devolução fiscal": o rótulo do tipo no documento e no vínculo. */
-export function adjustmentTypeText(type: string): string {
+/**
+ * "Complemento" / "Devolução fiscal": o rótulo do tipo no documento e no vínculo. A devolução fiscal da NF emitida pelo
+ * cliente (`issuedByCustomer`) é "Devolução do cliente".
+ */
+export function adjustmentTypeText(type: string, issuedByCustomer = false): string {
 	switch (type) {
 		case "Complement": return "Complemento";
-		case "FiscalReturn": return "Devolução fiscal";
+		case "FiscalReturn": return issuedByCustomer === true ? "Devolução do cliente" : "Devolução fiscal";
 		default: return type ?? "";
 	}
 }
