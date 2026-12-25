@@ -172,7 +172,7 @@
       <t:Column label="NFs de cobertura" tooltip="NFs que cobrem o romaneio" width="9rem" visible="{= ${coverage>/Enabled} === true }">
         <t:template>
           <Button text="NFs" icon="sap-icon://list" type="Transparent" tooltip="Ver as NFs que cobrem este romaneio"
-            enabled="{= !!${allocationModel>StorageTransactionKey} }" press=".onOpenDeliveryCoverageLinks" />
+            enabled="{= !!${allocationModel>StorageTransactionKey} &amp;&amp; ${coverage>/Loaded} === true }" press=".onOpenDeliveryCoverageLinks" />
         </t:template>
       </t:Column>
     </t:columns>

@@ -179,3 +179,28 @@ export function checkBranchCancellationDeadline(
   }
   return true;
 }
+
+/**
+ * Corpo do POST de gravação (SapIntegrationSettingsSave), montado do estado da tela. Datas são `yyyy-MM-dd` puras (nada de
+ * toISOString, que é UTC) ou null quando vazias; tolerâncias e prazo são número (o OData recusa decimal como texto); a
+ * cobertura de compra só vai ligada com a cobertura fiscal ligada (a tela já desliga a chave junto, a regra é do servidor).
+ */
+export function buildSapIntegrationSettingsBody(
+  state: SapIntegrationSettings & { RuralProducerGroupKeys: string[] }): Record<string, unknown> {
+  return {
+    InvoiceSyncEnabled: state.InvoiceSyncEnabled === true,
+    InvoiceSyncIntervalMinutes: Number(state.InvoiceSyncIntervalMinutes),
+    RuralProducerGroupCodes: keysToGroupCodes(state.RuralProducerGroupKeys),
+    FiscalCoverageEnabled: state.FiscalCoverageEnabled === true,
+    FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
+    PurchaseCoverageEnabled: state.FiscalCoverageEnabled === true && state.PurchaseCoverageEnabled === true,
+    PurchaseCoverageStartDate: state.PurchaseCoverageStartDate || null,
+    AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
+    FiscalAdjustmentsEnabled: state.FiscalAdjustmentsEnabled === true,
+    CoverageRequireSameItem: state.CoverageRequireSameItem === true,
+    CoverageToleranceQuantity: Number(state.CoverageToleranceQuantity),
+    CoverageToleranceAmount: Number(state.CoverageToleranceAmount),
+    NfeCancellationDeadlineHours: Number(state.NfeCancellationDeadlineHours),
+    NfeCancellationWarningText: state.NfeCancellationWarningText ?? "",
+  };
+}

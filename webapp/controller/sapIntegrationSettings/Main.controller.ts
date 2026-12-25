@@ -8,7 +8,7 @@ import SessionService from "siagrob1/services/SessionService";
 import { sendJson, odataValue, odataCollection } from "siagrob1/helpers/FetchHelpers";
 import {
   INVALID_INTERVAL_MESSAGE, SapIntegrationSettings, formatLastRunText, groupCodesToKeys, isValidSyncInterval,
-  applyCoverageSwitch, keysToGroupCodes, normalizeSapIntegrationSettings, validateCoverageSettings,
+  applyCoverageSwitch, buildSapIntegrationSettingsBody, normalizeSapIntegrationSettings, validateCoverageSettings,
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 
@@ -98,25 +98,7 @@ export default class Main extends CommonController {
 
     this.setBusy(true);
     try {
-      const result = await sendJson("POST", ServerRoutes.sapIntegrationSettingsSave, {
-        InvoiceSyncEnabled: state.InvoiceSyncEnabled === true,
-        InvoiceSyncIntervalMinutes: Number(state.InvoiceSyncIntervalMinutes),
-        RuralProducerGroupCodes: keysToGroupCodes(state.RuralProducerGroupKeys),
-        FiscalCoverageEnabled: state.FiscalCoverageEnabled === true,
-        // Data pura yyyy-MM-dd (o DatePicker já a entrega assim): nada de toISOString, que é UTC.
-        FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
-        PurchaseCoverageEnabled: state.PurchaseCoverageEnabled === true,
-        PurchaseCoverageStartDate: state.PurchaseCoverageStartDate || null,
-        AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
-        // Desligar a cobertura já zera esta chave no estado (onCoverageSwitchChange).
-        FiscalAdjustmentsEnabled: state.FiscalAdjustmentsEnabled === true,
-        CoverageRequireSameItem: state.CoverageRequireSameItem === true,
-        // Número (Double), nunca texto: o OData recusa decimal como string.
-        CoverageToleranceQuantity: Number(state.CoverageToleranceQuantity),
-        CoverageToleranceAmount: Number(state.CoverageToleranceAmount),
-        NfeCancellationDeadlineHours: Number(state.NfeCancellationDeadlineHours),
-        NfeCancellationWarningText: state.NfeCancellationWarningText ?? "",
-      });
+      const result = await sendJson("POST", ServerRoutes.sapIntegrationSettingsSave, buildSapIntegrationSettingsBody(state));
       if (!result.ok) {
         MessageBox.error(result.message);
         return;

@@ -1,7 +1,7 @@
 import {
 	normalizeSapIntegrationSettings, isValidSyncInterval, formatLastRunText, groupCodesToKeys, keysToGroupCodes,
 	validateCoverageSettings, DEFAULT_CANCELLATION_WARNING_TEXT, branchCancellationDeadlineRefusal,
-	checkBranchCancellationDeadline, applyCoverageSwitch
+	checkBranchCancellationDeadline, applyCoverageSwitch, buildSapIntegrationSettingsBody
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -169,4 +169,37 @@ QUnit.test("cobertura de compra: validação na ordem do servidor e chave deslig
 	assert.strictEqual(applyCoverageSwitch(on, false).PurchaseCoverageEnabled, false, "desligar a cobertura desliga a compra");
 	assert.strictEqual(applyCoverageSwitch(on, true).PurchaseCoverageEnabled, true);
 	assert.strictEqual(normalizeSapIntegrationSettings({ PurchaseCoverageStartDate: null }).PurchaseCoverageStartDate, null);
+});
+
+QUnit.test("buildSapIntegrationSettingsBody: corpo do salvar, com os campos da compra e os de sempre", function (assert) {
+	const state = {
+		...validCoverage(), InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: "30" as unknown as number,
+		RuralProducerGroupKeys: ["113", "112", "112"], FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01",
+		PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15", AdvanceBillingEnabled: true,
+		FiscalAdjustmentsEnabled: true, CoverageRequireSameItem: false,
+		CoverageToleranceQuantity: "0.5" as unknown as number, CoverageToleranceAmount: 1.25,
+		NfeCancellationDeadlineHours: "48" as unknown as number, NfeCancellationWarningText: "Aviso",
+	};
+	assert.deepEqual(buildSapIntegrationSettingsBody(state), {
+		InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, RuralProducerGroupCodes: "112,113",
+		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01",
+		PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15",
+		AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true, CoverageRequireSameItem: false,
+		CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25, NfeCancellationDeadlineHours: 48,
+		NfeCancellationWarningText: "Aviso",
+	});
+});
+
+QUnit.test("buildSapIntegrationSettingsBody: datas vazias viram null e a compra só vai ligada com a cobertura", function (assert) {
+	const empty = buildSapIntegrationSettingsBody({ ...validCoverage(), RuralProducerGroupKeys: [], NfeCancellationWarningText: undefined });
+	assert.strictEqual(empty.FiscalCoverageStartDate, null);
+	assert.strictEqual(empty.PurchaseCoverageStartDate, null);
+	assert.strictEqual(empty.PurchaseCoverageEnabled, false);
+	assert.strictEqual(empty.NfeCancellationWarningText, "");
+	assert.strictEqual(empty.RuralProducerGroupCodes, "");
+
+	const off = buildSapIntegrationSettingsBody({
+		...validCoverage(), RuralProducerGroupKeys: [], FiscalCoverageEnabled: false, PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15",
+	});
+	assert.strictEqual(off.PurchaseCoverageEnabled, false, "sem a cobertura ligada a compra não vai ligada");
 });

@@ -5,6 +5,7 @@ import {
 	FiscalCoverageSummary, LoadCoverageView, cachedFiscalCoverageOptions, invalidateFiscalCoverageOptions, loadCoverageView,
 	normalizeCoverageOptions, requestFiscalCoverageOptions,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { normalizePurchaseContractSummary, purchaseContractCoverageView } from "siagrob1/helpers/PurchaseCoverageHelpers";
 
 // O stub troca o fetch global: devolve o original depois de cada teste, senão quem roda depois herda o stub.
 const originalFetch = globalThis.fetch;
@@ -195,4 +196,44 @@ asyncTest("resumo com Enabled false: a seção desliga e não mostra um quadro d
 	assert.deepEqual(model().getProperty("/Board"), [], "nenhum zero");
 	assert.strictEqual(model().getProperty("/Loading"), false);
 	assert.strictEqual(target.isEnabled(), false, "as releituras seguintes não vão ao servidor");
+});
+
+/** Seção da compra (contrato): resumo e opções próprios, ligada por `PurchaseEnabled` e não por `Enabled`. */
+function purchaseSection() {
+	let model: JSONModel = null;
+	const view = { setModel: (m: JSONModel) => { model = m; } } as unknown as View;
+	const target = new FiscalCoverageSection(view, (key: string) => `/odata/PurchaseTest(Key=${key})`, purchaseContractCoverageView,
+		"Falhou", normalizePurchaseContractSummary, (options) => ({ ...options, Enabled: options.PurchaseEnabled }));
+	return { target, model: () => model };
+}
+
+asyncTest("seção da compra: compra ligada e venda desligada liga a seção e lê o resumo", async (assert) => {
+	const calls = stubFetch();
+	const { target, model } = purchaseSection();
+	const opened = target.open("k1");
+	await settle();
+	calls[0].resolve(200, { Enabled: false, PurchaseEnabled: true });
+	await settle();
+	assert.strictEqual(calls.length, 2, "as opções e o resumo");
+	assert.strictEqual(calls[1].url, "/odata/PurchaseTest(Key=k1)");
+	calls[1].resolve(200, { ContractedQuantity: 100, Links: [{ Key: "l1", Status: "Active", InvoiceType: "Normal" }] });
+	await opened;
+
+	assert.strictEqual(model().getProperty("/Enabled"), true);
+	assert.strictEqual(model().getProperty("/Loaded"), true);
+	assert.strictEqual((model().getProperty("/Links") as unknown[]).length, 1);
+	assert.strictEqual(model().getProperty("/Links/0/StatusText"), "Ativo");
+});
+
+asyncTest("seção da compra: venda ligada e compra desligada deixa a seção desligada e não faz requisição", async (assert) => {
+	const calls = stubFetch();
+	const { target, model } = purchaseSection();
+	const opened = target.open("k1");
+	await settle();
+	calls[0].resolve(200, { Enabled: true, PurchaseEnabled: false });
+	await opened;
+
+	assert.strictEqual(model().getProperty("/Enabled"), false);
+	assert.strictEqual(calls.length, 1, "só as opções; o resumo não é lido");
+	assert.strictEqual(model().getProperty("/Loaded"), false);
 });
