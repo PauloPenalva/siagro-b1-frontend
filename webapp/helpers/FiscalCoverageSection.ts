@@ -18,7 +18,7 @@ import {
  * - Resposta atrasada (de outra chave, ou de uma leitura já substituída) é descartada.
  * - Resumo com `Enabled` false (a cobertura foi desligada nesta sessão): a seção desliga, sem quadro de zeros.
  */
-export default class FiscalCoverageSection<T extends object> {
+export default class FiscalCoverageSection<T extends object, S extends { Enabled: boolean } = FiscalCoverageSummary> {
 	private readonly model: JSONModel;
 	private key: string = null;
 	private sequence = 0;
@@ -28,10 +28,14 @@ export default class FiscalCoverageSection<T extends object> {
 	constructor(
 		private readonly view: View,
 		private readonly route: (key: string) => string,
-		private readonly present: (s: FiscalCoverageSummary) => T,
+		private readonly present: (s: S) => T,
 		private readonly failureText: string,
+		/** Leitura do corpo da resposta; a cobertura de venda é o padrão. */
+		private readonly normalize: (raw: unknown) => S = normalizeCoverage as unknown as (raw: unknown) => S,
+		/** Quais opções valem para esta tela (a cobertura de compra liga por `PurchaseEnabled`); o padrão é o que veio. */
+		private readonly adapt: (options: FiscalCoverageOptions) => FiscalCoverageOptions = options => options,
 	) {
-		this.model = new JSONModel(coverageModelData(cachedFiscalCoverageOptions() ?? COVERAGE_OFF, present));
+		this.model = new JSONModel(this.initialData(cachedFiscalCoverageOptions() ?? COVERAGE_OFF));
 		view.setModel(this.model, "coverage");
 	}
 
@@ -43,13 +47,21 @@ export default class FiscalCoverageSection<T extends object> {
 		this.key = key;
 		this.sequence++;
 		const known = cachedFiscalCoverageOptions();
-		this.model.setData(coverageModelData(known ?? COVERAGE_OFF, this.present));
+		this.model.setData(this.initialData(known ?? COVERAGE_OFF));
 		return known;
 	}
 
 	/** Grava as opções que chegaram (ligada: a seção fica ocupada até a leitura). */
 	applyOptions(options: FiscalCoverageOptions): void {
-		this.model.setData(coverageModelData(options, this.present));
+		this.model.setData(this.initialData(options));
+	}
+
+	/** Opções da tela + partes vazias; a seção só lê o resumo se a tela estiver ligada. */
+	private initialData(options: FiscalCoverageOptions) {
+		return {
+			...coverageModelData(this.adapt(options), this.present as unknown as (s: FiscalCoverageSummary) => T),
+			Summary: this.normalize(null),
+		};
 	}
 
 	isEnabled(): boolean {
@@ -63,7 +75,7 @@ export default class FiscalCoverageSection<T extends object> {
 		if (this.key !== key) return options;
 
 		this.applyOptions(options);
-		if (options.Enabled) await this.refresh(key);
+		if (this.isEnabled()) await this.refresh(key);
 		return options;
 	}
 
@@ -86,12 +98,12 @@ export default class FiscalCoverageSection<T extends object> {
 				return;
 			}
 
-			const summary = normalizeCoverage(result.data);
+			const summary = this.normalize(result.data);
 			if (summary.Enabled === false) {
 				// A cobertura foi desligada depois que as opções foram lidas: a seção some, em vez de um quadro de zeros, e
 				// as próximas telas releem as opções.
 				invalidateFiscalCoverageOptions();
-				this.model.setData(coverageModelData(COVERAGE_OFF, this.present));
+				this.model.setData(this.initialData(COVERAGE_OFF));
 				return;
 			}
 			this.model.setProperty("/Summary", summary);
@@ -121,7 +133,7 @@ export default class FiscalCoverageSection<T extends object> {
 	}
 
 	private fail(message: string): void {
-		this.model.setProperty("/Summary", normalizeCoverage(null));
+		this.model.setProperty("/Summary", this.normalize(null));
 		this.setParts(this.present(null));
 		this.model.setProperty("/Loaded", false);
 		this.model.setProperty("/Error", message);

@@ -44,6 +44,15 @@ import { openDanfeViewer, openSapDanfeViewer, openNfeCorrectionViewer } from "si
 import { openNfeCorrectionDialog } from "siagrob1/dialogs/NfeCorrectionDialog";
 import { Button$PressEvent } from "sap/m/Button";
 import { Link$PressEvent } from "sap/m/Link";
+import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
+import {
+  CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, proportionalLinkAmount, validateLink,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
+import {
+  PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
+  normalizePurchaseCoverage, normalizePurchaseCoverageContractOptions, normalizePurchaseCoverageDeliveries,
+  purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, validatePurchaseDistribution,
+} from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { BaseController } from "./BaseController";
 
 /** Linha do "Devolver" da entrada: o comprado no lugar do vendido. */
@@ -90,7 +99,27 @@ export default class Detail extends BaseController {
   /** Códigos de retenção do SAP, lidos uma vez por sessão da tela (só contra-nota do SAP precisa). */
   private sapWithholdingOptions?: SapWithholdingOption[];
 
+  /** Cobertura fiscal da compra (GAC-1226): modelo `coverage`; ligada por `PurchaseEnabled`, desligada não faz leitura. */
+  private _coverage: FiscalCoverageSection<PurchaseCoverageView, PurchaseCoverageInvoice>;
+  private _coverageInFlight = false;
+  private _coverageLinkDialog?: Dialog;
+  private _coverageDistributeDialog?: Dialog;
+  private _coverageReverseDialog?: Dialog;
+  /** Linha da NF do diálogo aberto e seus limites (kg e R$ não passam do saldo dela). */
+  private _coverageLine?: PurchaseCoverageLine;
+  private _coverageLimits?: CoverageLinkLimits;
+  /** Carregamentos do diálogo (entregas): só a última resposta vale. */
+  private _coverageDeliveriesSequence = 0;
+  private _coverageDistributeLink?: PurchaseCoverageLink;
+  private _coverageReverseKey = "";
+
   onInit(): void {
+    this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.purchaseCoverageForInvoice, purchaseCoverageView,
+      "Não foi possível ler a cobertura fiscal do documento", normalizePurchaseCoverage,
+      (options) => ({ ...options, Enabled: options.PurchaseEnabled }));
+    this.getView().setModel(new JSONModel({}), "purchaseCoverageLink");
+    this.getView().setModel(new JSONModel({}), "purchaseCoverageDistribute");
+    this.getView().setModel(new JSONModel({}), "coverageReverse");
     this.nfeEmail = new NfeEmailHelper(this.getView(), 2, ServerRoutes.purchaseInvoicesSendNfeEmail);
     this.bindTransportGroupVisibility();
     this.getView().setModel(new JSONModel({
@@ -153,6 +182,7 @@ export default class Detail extends BaseController {
     this.nfeEmail.reset();
     void this.nfeEmail.loadHistory(id);
     void this.refreshDetailNfe();
+    void this._coverage.open(id);
   }
 
   /**
@@ -1409,5 +1439,347 @@ export default class Detail extends BaseController {
 
     ((this.byId("purchaseInvoiceChangeLogsTable") as Table)
       ?.getBinding("rows") as ODataListBinding)?.refresh();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Cobertura fiscal da compra (GAC-1226)                               */
+  /* ------------------------------------------------------------------ */
+
+  private static readonly COVERAGE_LINK_DIALOG = "siagrob1.view.purchaseInvoices.fragments.PurchaseCoverageLinkDialog";
+  private static readonly COVERAGE_DISTRIBUTE_DIALOG = "siagrob1.view.purchaseInvoices.fragments.PurchaseCoverageDistributeDialog";
+  private static readonly COVERAGE_REVERSE_DIALOG = "siagrob1.view.salesInvoices.fragments.CoverageReverseDialog";
+
+  /** "maria em 17/12/2026 10:00": quem e quando criou ou estornou o vínculo. */
+  formatPurchaseCoverageWhoWhen(by: string, at: string): string {
+    const when = at ? formatter.formatDateTime(at) : "";
+    return [by, when].filter(Boolean).join(" em ");
+  }
+
+  /** Executa uma ação da cobertura por vez (duplo clique não grava duas vezes). */
+  private async runCoverageAction(action: () => Promise<void>): Promise<void> {
+    if (this._coverageInFlight) return;
+    this._coverageInFlight = true;
+    try {
+      await action();
+    } finally {
+      this._coverageInFlight = false;
+    }
+  }
+
+  private coverageModel(name: string): JSONModel {
+    return this.getView().getModel(name) as JSONModel;
+  }
+
+  /** Atalho para o resumo da contra-nota (a cobertura da NF de produtor fica nela). */
+  onPurchaseCoverageOpenCounterNote(): void {
+    const key = (this.coverageModel("coverage")).getProperty("/CounterNoteKey") as string;
+    if (key) this.navTo("purchaseInvoicesDetail", { id: key });
+  }
+
+  /* ---------------------------- Vincular / Planejar ---------------------------- */
+
+  private linkDialogTable(): SapTable {
+    return Fragment.byId(`${this.getView().getId()}_${Detail.COVERAGE_LINK_DIALOG}`, "purchaseCoverageDeliveriesTable") as SapTable;
+  }
+
+  /** "Vincular saldo" (Self) ou "Planejar cobertura" (Plan) da linha: lista os contratos que ela pode cobrir. */
+  async onPurchaseCoverageLinkOpen(ev: Button$PressEvent): Promise<void> {
+    const line = ev.getSource().getBindingContext("coverage")?.getObject() as PurchaseCoverageLine;
+    if (!line?.PurchaseInvoiceItemKey) return;
+
+    const carrier = this.coverageModel("coverage").getProperty("/Carrier") as PurchaseCoverageInvoice["Carrier"];
+    this._coverageLine = line;
+    this._coverageLimits = purchaseLinkLimits(line);
+    this._coverageDeliveriesSequence++;
+    const model = this.coverageModel("purchaseCoverageLink");
+    // Sem contratos e sem escolha até a lista chegar: o Select com a chave antes dos itens abre vazio.
+    model.setData({ ...purchaseLinkSeed(line, [], carrier), Busy: true });
+
+    this._coverageLinkDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_LINK_DIALOG);
+    this.linkDialogTable()?.removeSelections(true);
+    this._coverageLinkDialog.open();
+
+    const result = await sendJson("GET", ServerRoutes.purchaseCoverageLinkableContracts(line.PurchaseInvoiceItemKey));
+    if (this._coverageLine !== line) return;
+
+    if (!result.ok) {
+      model.setProperty("/LoadError", `Não foi possível listar os contratos: ${result.message}`);
+      model.setProperty("/Busy", false);
+      return;
+    }
+
+    const seed = purchaseLinkSeed(line, normalizePurchaseCoverageContractOptions(result.data), carrier);
+    model.setProperty("/Contracts", seed.Contracts);
+    // A chave só depois dos itens (Select).
+    model.setProperty("/ContractKey", seed.ContractKey);
+    model.setProperty("/Busy", false);
+    await this.loadPurchaseDeliveries();
+  }
+
+  /** Entregas do contrato escolhido; escondidas e vazias com "Só o contrato". */
+  private async loadPurchaseDeliveries(): Promise<void> {
+    const model = this.coverageModel("purchaseCoverageLink");
+    const line = this._coverageLine;
+    const contractKey = model.getProperty("/ContractKey") as string;
+    const sequence = ++this._coverageDeliveriesSequence;
+    model.setProperty("/Deliveries", []);
+    model.setProperty("/LoadError", "");
+    this.linkDialogTable()?.removeSelections(true);
+    if (!line || !contractKey || model.getProperty("/ContractOnly") === true) return;
+
+    model.setProperty("/Busy", true);
+    try {
+      const result = await sendJson("GET", ServerRoutes.purchaseCoverageLinkableDeliveries(line.PurchaseInvoiceItemKey, contractKey));
+      if (sequence !== this._coverageDeliveriesSequence) return;
+      if (!result.ok) {
+        model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
+        return;
+      }
+      model.setProperty("/Deliveries", normalizePurchaseCoverageDeliveries(result.data));
+    } finally {
+      if (sequence === this._coverageDeliveriesSequence) model.setProperty("/Busy", false);
+    }
+  }
+
+  onPurchaseCoverageContractChange(): void {
+    void this.loadPurchaseDeliveries();
+  }
+
+  onPurchaseCoverageContractOnlyChange(): void {
+    void this.loadPurchaseDeliveries();
+  }
+
+  /** kg mudou: o R$ segue na proporção do saldo da linha (o usuário ainda pode corrigir o R$; a validação avisa). */
+  onPurchaseCoverageQuantityChange(): void {
+    const model = this.coverageModel("purchaseCoverageLink");
+    if (!this._coverageLimits) return;
+    const amount = proportionalLinkAmount(this._coverageLimits, model.getProperty("/QuantityText") as string);
+    if (amount !== null) {
+      model.setProperty("/AmountText", amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    }
+    this.onPurchaseCoverageInputChange();
+  }
+
+  onPurchaseCoverageInputChange(): void {
+    const model = this.coverageModel("purchaseCoverageLink");
+    if (!this._coverageLimits) return;
+    model.setProperty("/Message", validateLink(
+      model.getProperty("/QuantityText") as string, model.getProperty("/AmountText") as string, this._coverageLimits));
+  }
+
+  async onPurchaseCoverageLinkConfirm(): Promise<void> {
+    const model = this.coverageModel("purchaseCoverageLink");
+    const line = this._coverageLine;
+    const contractKey = model.getProperty("/ContractKey") as string;
+    if (!line || !this._coverageLimits || !contractKey) return;
+
+    const contractOnly = model.getProperty("/ContractOnly") === true;
+    const delivery = contractOnly ? null
+      : this.linkDialogTable()?.getSelectedItem()?.getBindingContext("purchaseCoverageLink")?.getObject() as PurchaseCoverageDelivery;
+    if (!contractOnly && !delivery) {
+      model.setProperty("/Message", "Escolha o romaneio ou marque \"Só o contrato\".");
+      return;
+    }
+
+    const quantityText = model.getProperty("/QuantityText") as string;
+    const amountText = model.getProperty("/AmountText") as string;
+    const message = validateLink(quantityText, amountText, this._coverageLimits);
+    if (message) {
+      model.setProperty("/Message", message);
+      return;
+    }
+
+    const isPlan = this.coverageModel("coverage").getProperty("/IsPlan") === true;
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      model.setProperty("/Message", "");
+      try {
+        // kg e R$ vão como número (o OData recusa decimal como texto).
+        const result = await sendJson("POST",
+          isPlan ? ServerRoutes.purchaseCoveragePlanSave : ServerRoutes.purchaseCoverageCreateLink, {
+            PurchaseInvoiceItemKey: line.PurchaseInvoiceItemKey,
+            PurchaseContractKey: contractKey,
+            ...(delivery ? { StorageTransactionKey: delivery.StorageTransactionKey } : {}),
+            Quantity: parseBrNumber(quantityText),
+            Amount: parseBrNumber(amountText),
+          });
+        if (!result.ok) {
+          // A recusa do servidor fica no diálogo, que continua aberto.
+          model.setProperty("/Message", result.message);
+          return;
+        }
+        this._coverageLinkDialog.close();
+        this._coverageLine = null;
+        MessageToast.show(isPlan ? "Cobertura planejada." : "Saldo vinculado.");
+      } finally {
+        model.setProperty("/Busy", false);
+        // Também depois de uma recusa: o saldo pode ter mudado por outra gravação.
+        await this._coverage.refresh();
+      }
+    });
+  }
+
+  onPurchaseCoverageLinkClose(): void {
+    this._coverageLine = null;
+    this._coverageDeliveriesSequence++;
+    this._coverageLinkDialog?.close();
+  }
+
+  /* ---------------------------- Distribuir nas entregas ---------------------------- */
+
+  /** "Distribuir nas entregas": reparte o kg do vínculo sem romaneio entre as entregas do contrato. */
+  async onPurchaseCoverageDistributeOpen(ev: Button$PressEvent): Promise<void> {
+    const link = ev.getSource().getBindingContext("coverage")?.getObject() as PurchaseCoverageLink;
+    if (!link?.Key) return;
+
+    this._coverageDistributeLink = link;
+    const model = this.coverageModel("purchaseCoverageDistribute");
+    model.setData({
+      Description: `Contrato ${link.ContractCode || "-"}: distribua até ${formatKg(link.Quantity)} kg (${formatBrl(link.Amount)}) nos romaneios.`,
+      Rows: [],
+      Message: "",
+      LoadError: "",
+      Busy: true,
+    });
+    this._coverageDistributeDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_DISTRIBUTE_DIALOG);
+    this._coverageDistributeDialog.open();
+
+    const result = await sendJson("GET",
+      ServerRoutes.purchaseCoverageLinkableDeliveries(link.PurchaseInvoiceItemKey, link.PurchaseContractKey));
+    if (this._coverageDistributeLink !== link) return;
+
+    if (!result.ok) {
+      model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
+    } else {
+      model.setProperty("/Rows", normalizePurchaseCoverageDeliveries(result.data).map(d => ({
+        StorageTransactionKey: d.StorageTransactionKey,
+        Code: d.Code,
+        Date: d.Date,
+        BalanceQuantity: d.BalanceQuantity,
+        Quantity: "",
+      })));
+    }
+    model.setProperty("/Busy", false);
+  }
+
+  onPurchaseCoverageDistributeChange(): void {
+    const model = this.coverageModel("purchaseCoverageDistribute");
+    const link = this._coverageDistributeLink;
+    if (!link) return;
+    // Zerado pelo usuário não é erro de digitação: a mensagem de "informe ao menos uma" só vem no Distribuir.
+    const rows = model.getProperty("/Rows") as { Quantity: string }[];
+    const message = validatePurchaseDistribution(link.Quantity, rows);
+    model.setProperty("/Message", rows.every(r => !r.Quantity) ? "" : message);
+  }
+
+  async onPurchaseCoverageDistributeConfirm(): Promise<void> {
+    const model = this.coverageModel("purchaseCoverageDistribute");
+    const link = this._coverageDistributeLink;
+    if (!link) return;
+
+    const rows = model.getProperty("/Rows") as { StorageTransactionKey: string; Quantity: string }[];
+    const message = validatePurchaseDistribution(link.Quantity, rows);
+    if (message) {
+      model.setProperty("/Message", message);
+      return;
+    }
+
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      model.setProperty("/Message", "");
+      try {
+        // Listas paralelas; kg como número.
+        const result = await sendJson("POST", ServerRoutes.purchaseCoverageDistribute,
+          { Key: link.Key, ...purchaseDistributionPayload(rows) });
+        if (!result.ok) {
+          model.setProperty("/Message", result.message);
+          return;
+        }
+        this._coverageDistributeDialog.close();
+        this._coverageDistributeLink = null;
+        MessageToast.show("Vínculo distribuído nas entregas.");
+      } finally {
+        model.setProperty("/Busy", false);
+        await this._coverage.refresh();
+      }
+    });
+  }
+
+  onPurchaseCoverageDistributeClose(): void {
+    this._coverageDistributeLink = null;
+    this._coverageDistributeDialog?.close();
+  }
+
+  /* ---------------------------- Estornar / remover plano ---------------------------- */
+
+  /** "Estornar": pede o motivo (o diálogo é o da cobertura de venda, no modelo `coverageReverse`). */
+  async onPurchaseCoverageReverseOpen(ev: Button$PressEvent): Promise<void> {
+    const link = ev.getSource().getBindingContext("coverage")?.getObject() as PurchaseCoverageLink;
+    if (!link?.Key) return;
+
+    this._coverageReverseKey = link.Key;
+    this.coverageModel("coverageReverse").setData({
+      Reason: "",
+      Touched: false,
+      Busy: false,
+      Description: `Contrato ${link.ContractCode || "-"}, romaneio ${link.StorageTransactionCode || "-"}: `
+        + `${formatKg(link.Quantity)} kg e ${formatBrl(link.Amount)}.`,
+    });
+    this._coverageReverseDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_REVERSE_DIALOG);
+    this._coverageReverseDialog.open();
+  }
+
+  async onCoverageReverseConfirm(): Promise<void> {
+    const model = this.coverageModel("coverageReverse");
+    const reason = ((model.getProperty("/Reason") as string) ?? "").trim();
+    if (!reason) {
+      // A mesma mensagem do servidor, no campo.
+      model.setProperty("/Reason", "");
+      model.setProperty("/Touched", true);
+      MessageToast.show("Informe o motivo do estorno do vínculo.");
+      return;
+    }
+
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      try {
+        const result = await sendJson("POST", ServerRoutes.fiscalCoverageReverseLink,
+          { Key: this._coverageReverseKey, Reason: reason });
+        if (!result.ok) {
+          // O diálogo compartilhado não tem faixa de aviso: a recusa sai em MessageBox e ele continua aberto.
+          MessageBox.error(result.message);
+          return;
+        }
+        this._coverageReverseDialog.close();
+        MessageToast.show("Vínculo estornado.");
+      } finally {
+        model.setProperty("/Busy", false);
+        await this._coverage.refresh();
+      }
+    });
+  }
+
+  onCoverageReverseClose(): void {
+    this._coverageReverseDialog?.close();
+  }
+
+  /** "Remover" do plano de cobertura. */
+  async onPurchaseCoveragePlanRemove(ev: Button$PressEvent): Promise<void> {
+    const plan = ev.getSource().getBindingContext("coverage")?.getObject() as { Key: string; ContractCode: string; Quantity: number };
+    if (!plan?.Key) return;
+    if (!(await confirmDialog(`Remover o plano de ${formatKg(plan.Quantity)} kg no contrato ${plan.ContractCode || "-"}?`))) return;
+
+    await this.runCoverageAction(async () => {
+      try {
+        const result = await sendJson("POST", ServerRoutes.purchaseCoveragePlanRemove, { Key: plan.Key });
+        if (!result.ok) {
+          MessageBox.error(result.message);
+          return;
+        }
+        MessageToast.show("Plano removido.");
+      } finally {
+        await this._coverage.refresh();
+      }
+    });
   }
 }

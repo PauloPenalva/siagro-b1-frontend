@@ -1,5 +1,5 @@
 import {
-	CoverageBoardRow, CoverageLinkLimits, formatKg, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
+	CoverageBoardRow, CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /**
@@ -358,4 +358,119 @@ export function purchaseContractBoard(c: PurchaseContractCoverage): CoverageBoar
 			Note: priced ? "" : "Contrato sem preço em R$: saldo só em kg.",
 		},
 	];
+}
+
+/* ------------------------------------------------------------------ */
+/* Seção do Documento de Entrada e diálogo "Vincular saldo"            */
+/* ------------------------------------------------------------------ */
+
+/** Saldo mínimo da linha para oferecer "Vincular saldo" (a folga de kg do servidor). */
+const MIN_LINKABLE_QUANTITY = 0.001;
+
+export type PurchaseCoverageLineView = PurchaseCoverageLine & { CanLink: boolean };
+export type PurchaseCoverageLinkView = PurchaseCoverageLink & { CanDistribute: boolean; CanReverse: boolean };
+
+/**
+ * Partes do modelo `coverage` da seção, derivadas do resumo. Não leva `Enabled`: ele vem das opções (a seção só lê
+ * o resumo quando está ligada) e gravá-lo aqui o zeraria antes da primeira resposta.
+ */
+export type PurchaseCoverageView = {
+	Carrier: PurchaseCarrier;
+	Refusal: string;
+	CounterNoteKey: string;
+	CounterNoteNumber: string;
+	CarrierText: string;
+	HasCounterNote: boolean;
+	/** Self ou Plan: a NF carrega a própria cobertura e há o que o usuário possa fazer. */
+	CanAct: boolean;
+	IsPlan: boolean;
+	ShowPlans: boolean;
+	Lines: PurchaseCoverageLineView[];
+	CurrentLinks: PurchaseCoverageLinkView[];
+	ReversedLinks: PurchaseCoverageLink[];
+	Plans: PurchaseCoveragePlan[];
+};
+
+/**
+ * Apresentação do resumo: separa vigentes e estornados e decide, por linha e por vínculo, o que cada botão oferece.
+ * Contra-nota (a cobertura é dela) e "None" (recusa) são só leitura; "Distribuir" só no vínculo vivo sem romaneio;
+ * "Estornar" só em vínculo vivo de NF que carrega a própria cobertura. A permissão (CanManage) é do botão.
+ */
+export function purchaseCoverageView(c: PurchaseCoverageInvoice): PurchaseCoverageView {
+	const carrier: PurchaseCarrier = c?.Carrier ?? "None";
+	const self = carrier === "Self";
+	const canAct = self || carrier === "Plan";
+	const links = c?.Links ?? [];
+	const plans = c?.Plans ?? [];
+	return {
+		Carrier: carrier,
+		Refusal: c?.Refusal ?? "",
+		CounterNoteKey: c?.CounterNoteKey ?? "",
+		CounterNoteNumber: c?.CounterNoteNumber ?? "",
+		CarrierText: c ? purchaseCarrierText(c) : "",
+		HasCounterNote: carrier === "CounterNote" && !!c?.CounterNoteKey,
+		CanAct: canAct,
+		IsPlan: carrier === "Plan",
+		ShowPlans: carrier === "Plan" || plans.length > 0,
+		Lines: (c?.Lines ?? []).map(l => ({ ...l, CanLink: canAct && Number(l.AvailableQuantity) > MIN_LINKABLE_QUANTITY })),
+		CurrentLinks: links
+			.filter(l => l.Status !== "Reversed")
+			.map(l => ({ ...l, CanDistribute: self && !l.StorageTransactionKey, CanReverse: self })),
+		ReversedLinks: links.filter(l => l.Status === "Reversed"),
+		Plans: plans,
+	};
+}
+
+/** Estado inicial do diálogo de vínculo/plano (modelo `purchaseCoverageLink`). */
+export type PurchaseLinkSeed = {
+	Title: string;
+	ConfirmText: string;
+	ItemCode: string;
+	ItemName: string;
+	LineText: string;
+	Contracts: PurchaseCoverageContractOption[];
+	ContractKey: string;
+	ContractOnly: boolean;
+	Deliveries: PurchaseCoverageDelivery[];
+	QuantityText: string;
+	AmountText: string;
+	LimitText: string;
+	Message: string;
+	LoadError: string;
+	Busy: boolean;
+};
+
+function sameGuid(a: string, b: string): boolean {
+	return !!a && !!b && a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * Estado inicial do diálogo a partir da linha: kg e R$ já no saldo dela; o contrato da linha vem escolhido (a opção
+ * marcada IsLineContract, senão a de mesma chave que a linha; sem nenhum dos dois, nada escolhido). Plan troca só os
+ * textos. A lista de contratos é a que chegou do servidor.
+ */
+export function purchaseLinkSeed(
+	line: PurchaseCoverageLine, contracts: PurchaseCoverageContractOption[], carrier: PurchaseCarrier): PurchaseLinkSeed {
+	const limits = purchaseLinkLimits(line);
+	const options = contracts ?? [];
+	const chosen = options.find(o => o.IsLineContract) ?? options.find(o => sameGuid(o.PurchaseContractKey, line?.PurchaseContractKey));
+	const plan = carrier === "Plan";
+	const saldo = `${formatKg(limits.MaxQuantity)} kg e ${formatBrl(limits.MaxAmount)}`;
+	return {
+		Title: plan ? "Planejar cobertura" : "Vincular saldo",
+		ConfirmText: plan ? "Planejar" : "Vincular",
+		ItemCode: line?.ItemCode ?? "",
+		ItemName: line?.ItemName ?? "",
+		LineText: `Saldo da linha da NF: ${saldo}.`,
+		Contracts: options,
+		ContractKey: chosen?.PurchaseContractKey ?? "",
+		ContractOnly: false,
+		Deliveries: [],
+		QuantityText: formatKg(limits.MaxQuantity),
+		AmountText: limits.MaxAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+		LimitText: `Máximo: ${saldo} (o saldo da linha).`,
+		Message: "",
+		LoadError: "",
+		Busy: false,
+	};
 }

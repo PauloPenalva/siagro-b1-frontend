@@ -1,0 +1,158 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form"
+	core:require="{
+		formatter: 'siagrob1/model/formatter'
+	}">
+	<!-- "Vincular saldo" / "Planejar cobertura" da linha da NF de compra (GAC-1226). O contrato da linha vem escolhido;
+	     o romaneio é opcional: com "Só o contrato" o vínculo nasce sem entrega e a tabela de romaneios some. Tudo no
+	     JSONModel `purchaseCoverageLink` (o diálogo não liga nada ao documento da view). kg e R$ são digitados em pt-BR e
+	     conferidos contra o saldo da linha (validateLink); o R$ segue o kg na proporção do saldo da linha. Quem decide
+	     por fim é o servidor, e a recusa dele aparece no aviso do próprio diálogo, que continua aberto. -->
+	<Dialog
+		title="{purchaseCoverageLink>/Title}"
+		contentWidth="60rem">
+		<content>
+			<!-- Ocupado só no conteúdo: "Voltar" continua disponível enquanto lista ou grava. -->
+			<VBox class="sapUiSmallMargin" busy="{purchaseCoverageLink>/Busy}" busyIndicatorDelay="0">
+				<ObjectIdentifier
+					title="{purchaseCoverageLink>/ItemCode}"
+					text="{purchaseCoverageLink>/ItemName}"/>
+				<Text
+					class="sapUiTinyMarginTop sapUiSmallMarginBottom"
+					text="{purchaseCoverageLink>/LineText}"/>
+				<MessageStrip
+					type="Error"
+					showIcon="true"
+					text="{purchaseCoverageLink>/LoadError}"
+					visible="{= !!${purchaseCoverageLink>/LoadError} }"
+					class="sapUiSmallMarginBottom"/>
+				<f:Form editable="true">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="2" columnsXL="2"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Contrato">
+									<f:fields>
+										<Select
+											id="purchaseCoverageContractSelect"
+											width="100%"
+											forceSelection="false"
+											items="{purchaseCoverageLink>/Contracts}"
+											selectedKey="{purchaseCoverageLink>/ContractKey}"
+											selectionChange=".onPurchaseCoverageContractChange">
+											<core:Item key="{purchaseCoverageLink>PurchaseContractKey}" text="{purchaseCoverageLink>Code}"/>
+										</Select>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="">
+									<f:fields>
+										<CheckBox
+											text="Só o contrato (entrega ainda não existe)"
+											selected="{purchaseCoverageLink>/ContractOnly}"
+											select=".onPurchaseCoverageContractOnlyChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<Table
+					id="purchaseCoverageDeliveriesTable"
+					class="sapUiSizeCondensed sapUiSmallMarginTop"
+					mode="SingleSelectLeft"
+					items="{purchaseCoverageLink>/Deliveries}"
+					visible="{= ${purchaseCoverageLink>/ContractOnly} !== true }"
+					noDataText="Este contrato não tem entrega (romaneio) para vincular.">
+					<columns>
+						<Column width="8rem"><Text text="Romaneio"/></Column>
+						<Column width="7rem"><Text text="Data"/></Column>
+						<Column width="8rem"><Text text="Tipo"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="kg entregue"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="kg coberto"/></Column>
+						<Column width="9rem" hAlign="End"><Text text="kg saldo"/></Column>
+						<Column><Text text="NFs"/></Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<cells>
+								<Text text="{purchaseCoverageLink>Code}"/>
+								<Text text="{ path: 'purchaseCoverageLink>Date', formatter: 'formatter.formatDate' }"/>
+								<Text text="{purchaseCoverageLink>TypeName}"/>
+								<ObjectNumber number="{ path: 'purchaseCoverageLink>AllocatedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+								<ObjectNumber number="{ path: 'purchaseCoverageLink>CoveredQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+								<ObjectNumber number="{ path: 'purchaseCoverageLink>BalanceQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+								<Text text="{purchaseCoverageLink>InvoiceNumbers}"/>
+							</cells>
+						</ColumnListItem>
+					</items>
+				</Table>
+				<f:Form editable="true" class="sapUiSmallMarginTop">
+					<f:layout>
+						<f:ColumnLayout columnsM="2" columnsL="2" columnsXL="2"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="kg">
+									<f:fields>
+										<Input
+											value="{purchaseCoverageLink>/QuantityText}"
+											textAlign="End"
+											placeholder="0,000"
+											valueLiveUpdate="true"
+											liveChange=".onPurchaseCoverageQuantityChange"
+											change=".onPurchaseCoverageQuantityChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="R$">
+									<f:fields>
+										<Input
+											value="{purchaseCoverageLink>/AmountText}"
+											textAlign="End"
+											placeholder="0,00"
+											valueLiveUpdate="true"
+											liveChange=".onPurchaseCoverageInputChange"
+											change=".onPurchaseCoverageInputChange"/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+				<Text
+					class="sapUiTinyMarginTop"
+					text="{purchaseCoverageLink>/LimitText}"
+					visible="{= !!${purchaseCoverageLink>/LimitText} }"/>
+				<!-- Aviso de validação local e recusa do servidor: o diálogo continua aberto. -->
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="{purchaseCoverageLink>/Message}"
+					visible="{= !!${purchaseCoverageLink>/Message} }"
+					class="sapUiTinyMarginTop"/>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button
+				text="{purchaseCoverageLink>/ConfirmText}"
+				type="Emphasized"
+				enabled="{= !!${purchaseCoverageLink>/ContractKey} &amp;&amp; ${purchaseCoverageLink>/Busy} !== true }"
+				press=".onPurchaseCoverageLinkConfirm"/>
+		</beginButton>
+		<endButton>
+			<Button text="Voltar" press=".onPurchaseCoverageLinkClose"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>

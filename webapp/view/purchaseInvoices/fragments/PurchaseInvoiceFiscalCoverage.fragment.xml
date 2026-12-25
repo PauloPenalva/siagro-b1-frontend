@@ -1,0 +1,188 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{
+		fc: 'siagrob1/helpers/FiscalCoverageHelpers'
+	}">
+	<!-- Cobertura fiscal do documento de entrada (GAC-1226, compra): o saldo de cada linha em kg e R$, os vínculos
+	     vigentes e, à parte, os estornados e os planos. Lidos de PurchaseCoverageForInvoice para o JSONModel `coverage`
+	     pela FiscalCoverageSection. Com contra-nota a cobertura é dela: tudo só leitura, com o link para a contra-nota.
+	     Sem cobertura (Carrier None) aparece só a recusa do servidor. Os botões exigem a permissão (CanManage). -->
+	<VBox busy="{coverage>/Loading}" busyIndicatorDelay="0">
+		<MessageStrip
+			type="Error"
+			showIcon="true"
+			text="{coverage>/Error}"
+			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
+		<MessageStrip
+			type="Information"
+			showIcon="true"
+			text="{coverage>/Refusal}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/Carrier} === 'None' &amp;&amp; !!${coverage>/Refusal} }"
+			class="sapUiSmallMarginBottom"/>
+		<HBox
+			alignItems="Center"
+			class="sapUiSmallMarginBottom"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; !!${coverage>/CarrierText} }">
+			<Text text="{coverage>/CarrierText}"/>
+			<Link
+				class="sapUiSmallMarginBegin"
+				text="Abrir contra-nota"
+				press=".onPurchaseCoverageOpenCounterNote"
+				visible="{= ${coverage>/HasCounterNote} === true }"/>
+		</HBox>
+		<Table
+			id="purchaseCoverageLinesTable"
+			class="sapUiSizeCondensed"
+			items="{coverage>/Lines}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/Carrier} !== 'None' }"
+			noDataText="Nenhuma linha na cobertura fiscal.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Saldo da NF" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="14rem"><Text text="Produto"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg da linha"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ da linha"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg vinculado"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ vinculado"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg disponível"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ disponível"/></Column>
+				<Column width="11rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
+						<ObjectNumber number="{ path: 'coverage>QuantityKg', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LinkedQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>LinkedAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>AvailableQuantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>AvailableAmount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Button
+							text="{= ${coverage>/IsPlan} === true ? 'Planejar cobertura' : 'Vincular saldo' }"
+							press=".onPurchaseCoverageLinkOpen"
+							visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>CanLink} === true }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="purchaseCoverageLinksTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			contextualWidth="Auto"
+			items="{coverage>/CurrentLinks}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/Carrier} !== 'None' }"
+			noDataText="Nenhum vínculo vigente.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Romaneio"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="7rem"><Text text="Situação"/></Column>
+				<Column width="12rem" demandPopin="true" minScreenWidth="1100px"><Text text="Criado"/></Column>
+				<Column width="14rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>ContractCode}"/>
+						<Text text="{coverage>StorageTransactionCode}"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus
+							text="{ path: 'coverage>Status', formatter: 'fc.linkStatusText' }"
+							state="{= ${coverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
+						<Text text="{ parts: [ 'coverage>CreatedBy', 'coverage>CreatedAt' ], formatter: '.formatPurchaseCoverageWhoWhen' }"/>
+						<HBox>
+							<Button
+								text="Distribuir nas entregas"
+								press=".onPurchaseCoverageDistributeOpen"
+								class="sapUiTinyMarginEnd"
+								visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>CanDistribute} === true }"/>
+							<Button
+								text="Estornar"
+								type="Reject"
+								press=".onPurchaseCoverageReverseOpen"
+								visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>CanReverse} === true }"/>
+						</HBox>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="purchaseCoverageReversedTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/ReversedLinks}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/ReversedLinks}.length &gt; 0 }">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Vínculos estornados" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Romaneio"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column><Text text="Motivo"/></Column>
+				<Column width="12rem"><Text text="Estornado"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>ContractCode}"/>
+						<Text text="{coverage>StorageTransactionCode}"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>ReversalReason}"/>
+						<Text text="{ parts: [ 'coverage>ReversedBy', 'coverage>ReversedAt' ], formatter: '.formatPurchaseCoverageWhoWhen' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="purchaseCoveragePlansTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/Plans}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/ShowPlans} === true }"
+			noDataText="Nenhum plano de cobertura.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Planos de cobertura" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text="Contrato"/></Column>
+				<Column width="8rem"><Text text="Romaneio"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="8rem"><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>ContractCode}"/>
+						<Text text="{coverage>StorageTransactionCode}"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'sap.ui.model.type.Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'sap.ui.model.type.Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Button
+							text="Remover"
+							type="Reject"
+							press=".onPurchaseCoveragePlanRemove"
+							visible="{= ${coverage>/CanManage} === true &amp;&amp; ${coverage>/IsPlan} === true }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

@@ -1,7 +1,7 @@
 import {
 	normalizePurchaseCoverage, normalizePurchaseContractCoverage, normalizePurchaseCoverageDeliveries,
 	normalizePurchaseCoverageContractOptions, purchaseCarrierText, purchaseLinkLimits, purchaseDistributionPayload,
-	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine,
+	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine, purchaseCoverageView, purchaseLinkSeed,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { normalizeCoverageOptions, proportionalLinkAmount, validateLink } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -212,4 +212,93 @@ QUnit.test("registro de rotas da cobertura de compra", function (assert) {
 	assert.strictEqual(ServerRoutes.purchaseCoverageDistribute, "/odata/PurchaseCoverageDistribute");
 	assert.strictEqual(ServerRoutes.purchaseCoveragePlanSave, "/odata/PurchaseCoveragePlanSave");
 	assert.strictEqual(ServerRoutes.purchaseCoveragePlanRemove, "/odata/PurchaseCoveragePlanRemove");
+});
+
+QUnit.module("PurchaseCoverageHelpers - seção e diálogo");
+
+const OPTIONS = normalizePurchaseCoverageContractOptions([
+	{ PurchaseContractKey: "aaaaaaaa-0000-0000-0000-000000000001", Code: "C-1", ItemCode: "SOJA", IsLineContract: false },
+	{ PurchaseContractKey: CONTRACT_KEY, Code: "C-2", ItemCode: "SOJA", IsLineContract: true },
+]);
+
+QUnit.test("seção: vazia/desligada não traz ação nem texto", function (assert) {
+	const view = purchaseCoverageView(null);
+	assert.deepEqual([view.Lines, view.CurrentLinks, view.ReversedLinks, view.Plans], [[], [], [], []]);
+	assert.strictEqual(view.CanAct, false);
+	assert.strictEqual(view.CarrierText, "");
+	assert.notOk("Enabled" in view, "Enabled é das opções/resumo, não da parte apresentada");
+});
+
+QUnit.test("seção: Self liga as ações por linha (saldo > 0,001) e por vínculo vivo; estornado vai à parte", function (assert) {
+	const view = purchaseCoverageView(normalizePurchaseCoverage({
+		Enabled: true, Carrier: "Self",
+		Lines: [
+			{ PurchaseInvoiceItemKey: LINE_KEY, AvailableQuantity: 5 },
+			{ PurchaseInvoiceItemKey: "x", AvailableQuantity: 0.0005 },
+		],
+		Links: [
+			{ Key: "l1", Status: "Active", StorageTransactionKey: null },
+			{ Key: "l2", Status: "Active", StorageTransactionKey: "st" },
+			{ Key: "l3", Status: "Pending", StorageTransactionKey: null },
+			{ Key: "l4", Status: "Reversed", StorageTransactionKey: null },
+		],
+	}));
+	assert.deepEqual(view.Lines.map(l => l.CanLink), [true, false]);
+	assert.deepEqual(view.CurrentLinks.map(l => l.Key), ["l1", "l2", "l3"]);
+	assert.deepEqual(view.CurrentLinks.map(l => l.CanDistribute), [true, false, true], "só vínculo vivo sem romaneio");
+	assert.deepEqual(view.CurrentLinks.map(l => l.CanReverse), [true, true, true]);
+	assert.deepEqual(view.ReversedLinks.map(l => l.Key), ["l4"]);
+	assert.strictEqual(view.CanAct, true);
+	assert.strictEqual(view.IsPlan, false);
+});
+
+QUnit.test("seção: contra-nota é só leitura (sem ação) e explica; None com recusa mostra o texto e nenhuma ação", function (assert) {
+	const counter = purchaseCoverageView(normalizePurchaseCoverage({
+		Enabled: true, Carrier: "CounterNote", CounterNoteKey: "k", CounterNoteNumber: "9-1",
+		Lines: [{ AvailableQuantity: 5 }], Links: [{ Key: "l1", Status: "Active" }],
+	}));
+	assert.strictEqual(counter.CanAct, false);
+	assert.deepEqual([counter.Lines[0].CanLink, counter.CurrentLinks[0].CanDistribute, counter.CurrentLinks[0].CanReverse], [false, false, false]);
+	assert.strictEqual(counter.CarrierText, "A cobertura desta NF fica na contra-nota 9-1.");
+	assert.strictEqual(counter.HasCounterNote, true);
+
+	const none = purchaseCoverageView(normalizePurchaseCoverage({ Enabled: true, Carrier: "None", Refusal: "Sem cobertura." }));
+	assert.strictEqual(none.CanAct, false);
+	assert.strictEqual(none.Refusal, "Sem cobertura.");
+	assert.strictEqual(none.HasCounterNote, false);
+});
+
+QUnit.test("seção: Plan permite planejar, lista os planos e não oferece distribuir/estornar", function (assert) {
+	const view = purchaseCoverageView(normalizePurchaseCoverage({
+		Enabled: true, Carrier: "Plan", Lines: [{ AvailableQuantity: 5 }], Plans: [{ Key: "p1" }],
+	}));
+	assert.strictEqual(view.IsPlan, true);
+	assert.strictEqual(view.CanAct, true);
+	assert.strictEqual(view.Lines[0].CanLink, true);
+	assert.strictEqual(view.ShowPlans, true);
+	assert.strictEqual(purchaseCoverageView(normalizePurchaseCoverage({ Enabled: true, Carrier: "Self" })).ShowPlans, false);
+});
+
+QUnit.test("diálogo: estado inicial pela linha — o contrato da linha vem escolhido, kg e R$ são o saldo", function (assert) {
+	const seed = purchaseLinkSeed(line({ ItemCode: "SOJA", ItemName: "Soja", PurchaseContractKey: CONTRACT_KEY.toUpperCase() }), OPTIONS, "Self");
+	assert.strictEqual(seed.Title, "Vincular saldo");
+	assert.strictEqual(seed.ConfirmText, "Vincular");
+	assert.strictEqual(seed.ContractKey, CONTRACT_KEY);
+	assert.strictEqual(seed.ContractOnly, false);
+	assert.strictEqual(seed.QuantityText, "10.000");
+	assert.strictEqual(seed.AmountText, "20.000,00");
+	assert.strictEqual(seed.LineText, "Saldo da linha da NF: 10.000 kg e R$ 20.000,00.");
+	assert.strictEqual(seed.LimitText, "Máximo: 10.000 kg e R$ 20.000,00 (o saldo da linha).");
+	assert.strictEqual(seed.Message, "");
+	assert.deepEqual(seed.Deliveries, []);
+});
+
+QUnit.test("diálogo: sem marca IsLineContract usa a chave da linha; sem nenhum dos dois, nada escolhido; Plan muda os textos", function (assert) {
+	const noFlag = OPTIONS.map(o => ({ ...o, IsLineContract: false }));
+	assert.strictEqual(purchaseLinkSeed(line({ PurchaseContractKey: CONTRACT_KEY }), noFlag, "Plan").ContractKey, CONTRACT_KEY);
+	const none = purchaseLinkSeed(line({ PurchaseContractKey: null }), noFlag, "Plan");
+	assert.strictEqual(none.ContractKey, "");
+	assert.strictEqual(none.Title, "Planejar cobertura");
+	assert.strictEqual(none.ConfirmText, "Planejar");
+	assert.strictEqual(purchaseLinkSeed(line(), [], "Self").ContractKey, "");
 });
