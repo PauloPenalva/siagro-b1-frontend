@@ -154,13 +154,13 @@ QUnit.test("decimal em texto vira número; resposta vazia vira cobertura desliga
 });
 
 QUnit.test("opções nos dois formatos; vazio = tudo desligado", function (assert) {
-	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true };
+	const expected = { Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true, PurchaseEnabled: false };
 	assert.deepEqual(normalizeCoverageOptions(
 		{ Enabled: true, AdvanceBillingEnabled: true, StartDate: "2026-12-01T00:00:00", CanManage: false, AdjustmentsEnabled: true, CanManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(
 		{ enabled: true, advanceBillingEnabled: true, startDate: "2026-12-01", canManage: false, adjustmentsEnabled: true, canManageAdjustments: true }), expected);
 	assert.deepEqual(normalizeCoverageOptions(null),
-		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false, AdjustmentsEnabled: false, CanManageAdjustments: false });
+		{ Enabled: false, AdvanceBillingEnabled: false, StartDate: null, CanManage: false, AdjustmentsEnabled: false, CanManageAdjustments: false, PurchaseEnabled: false });
 });
 
 QUnit.module("FiscalCoverageHelpers - quadro");

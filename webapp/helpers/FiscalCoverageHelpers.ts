@@ -19,6 +19,8 @@ export type FiscalCoverageOptions = {
 	AdjustmentsEnabled: boolean;
 	/** Ratear depois e estornar ajustes (FISCAL_ADJUSTMENT_MANAGE ou ADMIN). */
 	CanManageAdjustments: boolean;
+	/** Cobertura fiscal de COMPRA ligada (GAC-1226 A1); falso quando o servidor não manda. */
+	PurchaseEnabled: boolean;
 };
 
 /** Vínculo de cobertura. Situações em texto (nome do enum). */
@@ -157,22 +159,22 @@ const QUANTITY_TOLERANCE = 0.001;
 const ASSESSMENTS = ["None", "Provisional", "Final"];
 
 /** Lê PascalCase ou camelCase: o formato da resposta depende da rota (formatador do OData ou não). */
-function reader(raw: unknown): (name: string) => unknown {
+export function reader(raw: unknown): (name: string) => unknown {
 	const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 	return (name: string) => data[name] ?? data[name.charAt(0).toLowerCase() + name.slice(1)];
 }
 
-function toNumber(value: unknown): number {
+export function toNumber(value: unknown): number {
 	const n = Number(value);
 	return value === null || value === undefined || value === "" || !Number.isFinite(n) ? 0 : n;
 }
 
 /** Decimal anulável: nulo continua nulo (Edm.Decimal pode chegar como texto). */
-function toNullableNumber(value: unknown): number {
+export function toNullableNumber(value: unknown): number {
 	return value === null || value === undefined || value === "" ? null : toNumber(value);
 }
 
-function toText(value: unknown): string {
+export function toText(value: unknown): string {
 	return typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
 }
 
@@ -182,7 +184,7 @@ function toAssessment(value: unknown): string {
 	return ASSESSMENTS.includes(value as string) ? value as string : "None";
 }
 
-function toList<T>(value: unknown, map: (row: unknown) => T): T[] {
+export function toList<T>(value: unknown, map: (row: unknown) => T): T[] {
 	return Array.isArray(value) ? value.map(map) : [];
 }
 
@@ -310,6 +312,7 @@ export function normalizeCoverageOptions(raw: unknown): FiscalCoverageOptions {
 		CanManage: pick("CanManage") === true,
 		AdjustmentsEnabled: pick("AdjustmentsEnabled") === true,
 		CanManageAdjustments: pick("CanManageAdjustments") === true,
+		PurchaseEnabled: pick("PurchaseEnabled") === true,
 	};
 }
 

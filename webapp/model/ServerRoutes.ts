@@ -518,6 +518,16 @@ export default {
   fiscalCoverageCreateLink: '/odata/FiscalCoverageCreateLink',
   fiscalCoverageReverseLink: '/odata/FiscalCoverageReverseLink',
   fiscalCoverageVerifyKey: '/odata/FiscalCoverageVerifyKey',
+  // Cobertura fiscal de compra (GAC-1226 A1). Key das funções de linha = PurchaseInvoiceItemKey.
+  purchaseCoverageForInvoice: (key: string): string => `/odata/PurchaseCoverageForInvoice(Key=${key})`,
+  purchaseCoverageLinkableContracts: (lineKey: string): string => `/odata/PurchaseCoverageLinkableContracts(Key=${lineKey})`,
+  purchaseCoverageLinkableDeliveries: (lineKey: string, contractKey: string): string =>
+    `/odata/PurchaseCoverageLinkableDeliveries(Key=${lineKey},PurchaseContractKey=${contractKey})`,
+  purchaseCoverageForContract: (key: string): string => `/odata/PurchaseCoverageForContract(Key=${key})`,
+  purchaseCoverageCreateLink: '/odata/PurchaseCoverageCreateLink',
+  purchaseCoverageDistribute: '/odata/PurchaseCoverageDistribute',
+  purchaseCoveragePlanSave: '/odata/PurchaseCoveragePlanSave',
+  purchaseCoveragePlanRemove: '/odata/PurchaseCoveragePlanRemove',
   // Ajustes fiscais de venda (GAC-1226 parte A): ações unbound, POST com corpo JSON.
   fiscalAdjustmentsCreate: '/odata/FiscalAdjustmentsCreate',
   fiscalAdjustmentsAllocate: '/odata/FiscalAdjustmentsAllocate',

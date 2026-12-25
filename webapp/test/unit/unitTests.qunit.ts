@@ -90,5 +90,6 @@ import "./helpers/FiscalAdjustmentHelpers.qunit";
 import "./helpers/FiscalAdjustmentFormHelpers.qunit";
 import "./helpers/CustomerReturnHelpers.qunit";
 import "./helpers/AccountingAdjustmentHelpers.qunit";
+import "./helpers/PurchaseCoverageHelpers.qunit";
 import "./helpers/CustomerReturnDialog.qunit";
 import "./helpers/AccountingAdjustmentDialog.qunit";

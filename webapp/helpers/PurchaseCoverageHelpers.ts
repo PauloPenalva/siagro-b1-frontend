@@ -1,0 +1,361 @@
+import {
+	CoverageBoardRow, CoverageLinkLimits, formatKg, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
+} from "siagrob1/helpers/FiscalCoverageHelpers";
+
+/**
+ * Cobertura fiscal da COMPRA (GAC-1226 A1): espelho dos DTOs do servidor (PurchaseCoverage*Dto), normalizadores e os
+ * textos/validações das telas. Os textos ficam fixos aqui, como nos helpers da cobertura de venda. Kg e R$ de vínculo e
+ * plano são sempre positivos; o sentido vem do tipo da NF. Real e saldo são calculados no servidor.
+ */
+
+/** Linha da NF e quanto dela já está coberto (vínculos vivos + planos). Sem fator de kg: `QuantityKg` nulo e disponível 0. */
+export type PurchaseCoverageLine = {
+	PurchaseInvoiceItemKey: string;
+	ItemCode: string;
+	ItemName: string;
+	UnitOfMeasureCode: string;
+	QuantityKg: number;
+	Amount: number;
+	LinkedQuantity: number;
+	LinkedAmount: number;
+	AvailableQuantity: number;
+	AvailableAmount: number;
+	PurchaseContractKey: string;
+	ContractCode: string;
+};
+
+/** Vínculo de cobertura de compra. Situação e origem pelo nome do enum. */
+export type PurchaseCoverageLink = {
+	Key: string;
+	PurchaseInvoiceItemKey: string;
+	PurchaseInvoiceKey: string;
+	InvoiceNumber: string;
+	/** "número-série" da NF; sem número fiscal, o número interno. */
+	TaxDocument: string;
+	/** Nome do PurchaseInvoiceType (Normal, Return...). */
+	InvoiceType: string;
+	PurchaseContractKey: string;
+	ContractCode: string;
+	StorageTransactionKey: string;
+	StorageTransactionCode: string;
+	Quantity: number;
+	Amount: number;
+	/** Pending | Active | Reversed */
+	Status: string;
+	/** System | Manual */
+	Origin: string;
+	CreatedAt: string;
+	CreatedBy: string;
+	ReversedAt: string;
+	ReversedBy: string;
+	ReversalReason: string;
+	ReplacesLinkKey: string;
+	/** Código do título firme gerado pelo vínculo; "" sem firme. */
+	FirmDocumentCode: string;
+};
+
+/** Plano de cobertura (NF de produtor sem contra-nota). */
+export type PurchaseCoveragePlan = {
+	Key: string;
+	PurchaseInvoiceItemKey: string;
+	PurchaseContractKey: string;
+	ContractCode: string;
+	StorageTransactionKey: string;
+	StorageTransactionCode: string;
+	Quantity: number;
+	Amount: number;
+	CreatedAt: string;
+	CreatedBy: string;
+};
+
+export type PurchaseCarrier = "Self" | "CounterNote" | "Plan" | "None";
+
+/** Cobertura de um Documento de Entrada. */
+export type PurchaseCoverageInvoice = {
+	Enabled: boolean;
+	Carrier: PurchaseCarrier;
+	/** Por que o documento não carrega cobertura (Carrier None com a chave ligada); "" sem recusa. */
+	Refusal: string;
+	CounterNoteKey: string;
+	CounterNoteNumber: string;
+	Lines: PurchaseCoverageLine[];
+	Links: PurchaseCoverageLink[];
+	Plans: PurchaseCoveragePlan[];
+};
+
+/** Contrato que a linha pode cobrir. */
+export type PurchaseCoverageContractOption = {
+	PurchaseContractKey: string;
+	Code: string;
+	ItemCode: string;
+	/** É o contrato informado na linha da NF. */
+	IsLineContract: boolean;
+};
+
+/** Entrega (romaneio) num contrato de compra, em kg. */
+export type PurchaseCoverageDelivery = {
+	StorageTransactionKey: string;
+	Code: string;
+	/** ISO; "" sem data. */
+	Date: string;
+	TypeName: string;
+	AllocatedQuantity: number;
+	CoveredQuantity: number;
+	PendingQuantity: number;
+	BalanceQuantity: number;
+	/** "número-série" das NFs que cobrem a entrega, separados por ", ". */
+	InvoiceNumbers: string;
+};
+
+/** Visão do contrato de compra. R$ nulo = contrato sem preço em R$ (só kg). */
+export type PurchaseContractCoverage = {
+	PurchaseContractKey: string;
+	ContractedQuantity: number;
+	DeliveredQuantity: number;
+	CoveredQuantity: number;
+	PendingQuantity: number;
+	BalanceQuantity: number;
+	ContractOnlyQuantity: number;
+	PricePerKg: number;
+	DeliveredAmount: number;
+	CoveredAmount: number;
+	PendingAmount: number;
+	BalanceAmount: number;
+	Deliveries: PurchaseCoverageDelivery[];
+	Links: PurchaseCoverageLink[];
+};
+
+const CARRIERS: string[] = ["Self", "CounterNote", "Plan", "None"];
+const STATUSES = ["Pending", "Active", "Reversed"];
+const ORIGINS = ["System", "Manual"];
+
+/** Texto anulável do servidor (Guid ou string): nulo/ausente vira "". */
+function nullableText(value: unknown): string {
+	return toText(value);
+}
+
+/** Nulo continua nulo (linha sem contrato). */
+function nullableKeepText(value: unknown): string {
+	return value === null || value === undefined ? null : toText(value);
+}
+
+function oneOf(value: unknown, allowed: string[], fallback: string): string {
+	return typeof value === "string" && allowed.includes(value) ? value : fallback;
+}
+
+function normalizeLine(raw: unknown): PurchaseCoverageLine {
+	const pick = reader(raw);
+	return {
+		PurchaseInvoiceItemKey: toText(pick("PurchaseInvoiceItemKey")),
+		ItemCode: toText(pick("ItemCode")),
+		ItemName: toText(pick("ItemName")),
+		UnitOfMeasureCode: toText(pick("UnitOfMeasureCode")),
+		QuantityKg: toNullableNumber(pick("QuantityKg")),
+		Amount: toNumber(pick("Amount")),
+		LinkedQuantity: toNumber(pick("LinkedQuantity")),
+		LinkedAmount: toNumber(pick("LinkedAmount")),
+		AvailableQuantity: toNumber(pick("AvailableQuantity")),
+		AvailableAmount: toNumber(pick("AvailableAmount")),
+		PurchaseContractKey: nullableKeepText(pick("PurchaseContractKey")),
+		ContractCode: nullableKeepText(pick("ContractCode")),
+	};
+}
+
+function normalizeLink(raw: unknown): PurchaseCoverageLink {
+	const pick = reader(raw);
+	return {
+		Key: toText(pick("Key")),
+		PurchaseInvoiceItemKey: toText(pick("PurchaseInvoiceItemKey")),
+		PurchaseInvoiceKey: toText(pick("PurchaseInvoiceKey")),
+		InvoiceNumber: toText(pick("InvoiceNumber")),
+		TaxDocument: toText(pick("TaxDocument")),
+		InvoiceType: toText(pick("InvoiceType")),
+		PurchaseContractKey: toText(pick("PurchaseContractKey")),
+		ContractCode: toText(pick("ContractCode")),
+		StorageTransactionKey: nullableText(pick("StorageTransactionKey")),
+		StorageTransactionCode: nullableText(pick("StorageTransactionCode")),
+		Quantity: toNumber(pick("Quantity")),
+		Amount: toNumber(pick("Amount")),
+		Status: oneOf(pick("Status"), STATUSES, "Pending"),
+		Origin: oneOf(pick("Origin"), ORIGINS, "System"),
+		CreatedAt: toText(pick("CreatedAt")),
+		CreatedBy: toText(pick("CreatedBy")),
+		ReversedAt: nullableText(pick("ReversedAt")),
+		ReversedBy: nullableText(pick("ReversedBy")),
+		ReversalReason: nullableText(pick("ReversalReason")),
+		ReplacesLinkKey: nullableText(pick("ReplacesLinkKey")),
+		FirmDocumentCode: nullableText(pick("FirmDocumentCode")),
+	};
+}
+
+function normalizePlan(raw: unknown): PurchaseCoveragePlan {
+	const pick = reader(raw);
+	return {
+		Key: toText(pick("Key")),
+		PurchaseInvoiceItemKey: toText(pick("PurchaseInvoiceItemKey")),
+		PurchaseContractKey: toText(pick("PurchaseContractKey")),
+		ContractCode: toText(pick("ContractCode")),
+		StorageTransactionKey: nullableText(pick("StorageTransactionKey")),
+		StorageTransactionCode: nullableText(pick("StorageTransactionCode")),
+		Quantity: toNumber(pick("Quantity")),
+		Amount: toNumber(pick("Amount")),
+		CreatedAt: toText(pick("CreatedAt")),
+		CreatedBy: toText(pick("CreatedBy")),
+	};
+}
+
+function normalizeDelivery(raw: unknown): PurchaseCoverageDelivery {
+	const pick = reader(raw);
+	return {
+		StorageTransactionKey: toText(pick("StorageTransactionKey")),
+		Code: toText(pick("Code")),
+		Date: nullableText(pick("Date")),
+		TypeName: toText(pick("TypeName")),
+		AllocatedQuantity: toNumber(pick("AllocatedQuantity")),
+		CoveredQuantity: toNumber(pick("CoveredQuantity")),
+		PendingQuantity: toNumber(pick("PendingQuantity")),
+		BalanceQuantity: toNumber(pick("BalanceQuantity")),
+		InvoiceNumbers: toText(pick("InvoiceNumbers")),
+	};
+}
+
+/** Coleção do OData: lista pura ou embrulhada em `value`. */
+function unwrapList(raw: unknown): unknown[] {
+	if (Array.isArray(raw)) return raw;
+	const inner = raw && typeof raw === "object" ? (raw as { value?: unknown }).value : undefined;
+	return Array.isArray(inner) ? inner : [];
+}
+
+/** Resposta de PurchaseCoverageForInvoice, em PascalCase ou camelCase. Vazio = cobertura desligada. */
+export function normalizePurchaseCoverage(raw: unknown): PurchaseCoverageInvoice {
+	const pick = reader(raw);
+	return {
+		Enabled: pick("Enabled") === true,
+		Carrier: oneOf(pick("Carrier"), CARRIERS, "None") as PurchaseCarrier,
+		Refusal: nullableText(pick("Refusal")),
+		CounterNoteKey: nullableText(pick("CounterNoteKey")),
+		CounterNoteNumber: nullableText(pick("CounterNoteNumber")),
+		Lines: toList(pick("Lines"), normalizeLine),
+		Links: toList(pick("Links"), normalizeLink),
+		Plans: toList(pick("Plans"), normalizePlan),
+	};
+}
+
+/** Resposta de PurchaseCoverageForContract. R$ nulo continua nulo (zero diria "nada", não "sem preço"). */
+export function normalizePurchaseContractCoverage(raw: unknown): PurchaseContractCoverage {
+	const pick = reader(raw);
+	return {
+		PurchaseContractKey: toText(pick("PurchaseContractKey")),
+		ContractedQuantity: toNumber(pick("ContractedQuantity")),
+		DeliveredQuantity: toNumber(pick("DeliveredQuantity")),
+		CoveredQuantity: toNumber(pick("CoveredQuantity")),
+		PendingQuantity: toNumber(pick("PendingQuantity")),
+		BalanceQuantity: toNumber(pick("BalanceQuantity")),
+		ContractOnlyQuantity: toNumber(pick("ContractOnlyQuantity")),
+		PricePerKg: toNullableNumber(pick("PricePerKg")),
+		DeliveredAmount: toNullableNumber(pick("DeliveredAmount")),
+		CoveredAmount: toNumber(pick("CoveredAmount")),
+		PendingAmount: toNumber(pick("PendingAmount")),
+		BalanceAmount: toNullableNumber(pick("BalanceAmount")),
+		Deliveries: toList(pick("Deliveries"), normalizeDelivery),
+		Links: toList(pick("Links"), normalizeLink),
+	};
+}
+
+/** Resposta de PurchaseCoverageLinkableDeliveries (coleção). */
+export function normalizePurchaseCoverageDeliveries(raw: unknown): PurchaseCoverageDelivery[] {
+	return unwrapList(raw).map(normalizeDelivery);
+}
+
+/** Resposta de PurchaseCoverageLinkableContracts (coleção). */
+export function normalizePurchaseCoverageContractOptions(raw: unknown): PurchaseCoverageContractOption[] {
+	return unwrapList(raw).map(row => {
+		const pick = reader(row);
+		return {
+			PurchaseContractKey: toText(pick("PurchaseContractKey")),
+			Code: toText(pick("Code")),
+			ItemCode: toText(pick("ItemCode")),
+			IsLineContract: pick("IsLineContract") === true,
+		};
+	});
+}
+
+/** Quem carrega a cobertura da NF, para a seção explicar. Vazio quando a própria NF carrega ou não há o que explicar. */
+export function purchaseCarrierText(c: PurchaseCoverageInvoice): string {
+	switch (c?.Carrier) {
+		case "CounterNote": return `A cobertura desta NF fica na contra-nota ${c.CounterNoteNumber}.`;
+		case "Plan": return "NF de produtor sem contra-nota: a escolha fica como plano e vira vínculo ao gerar a contra-nota.";
+		default: return "";
+	}
+}
+
+/**
+ * Limites do vínculo da linha da NF de compra: só o saldo da linha (a falta da entrega não é conhecida aqui, então
+ * LackQuantity/LackAmount são nulos). Serve à `validateLink` e à `proportionalLinkAmount` da cobertura de venda.
+ */
+export function purchaseLinkLimits(line: PurchaseCoverageLine): CoverageLinkLimits {
+	const quantity = Math.max(0, Number(line?.AvailableQuantity ?? 0));
+	const amount = Math.max(0, Number(line?.AvailableAmount ?? 0));
+	return {
+		LineQuantity: quantity,
+		LineAmount: amount,
+		LackQuantity: null,
+		LackAmount: null,
+		MaxQuantity: quantity,
+		MaxAmount: amount,
+		Restores: false,
+		RestoreQuantity: 0,
+		RestoreAmount: 0,
+	};
+}
+
+/** Folga de kg do servidor (3 casas). */
+const QUANTITY_TOLERANCE = 0.001;
+
+/** Listas paralelas da ação PurchaseCoverageDistribute, na ordem das linhas; descarta vazias, zero e inválidas. */
+export function purchaseDistributionPayload(
+	rows: { StorageTransactionKey: string; Quantity: string }[]): { StorageTransactionKeys: string[]; Quantities: number[] } {
+	const keys: string[] = [];
+	const quantities: number[] = [];
+	for (const row of rows ?? []) {
+		const quantity = parseBrNumber(row.Quantity);
+		if (quantity === null || Number.isNaN(quantity) || !(quantity > 0)) continue;
+		keys.push(row.StorageTransactionKey);
+		quantities.push(quantity);
+	}
+	return { StorageTransactionKeys: keys, Quantities: quantities };
+}
+
+/** "" quando a distribuição cabe no vínculo; senão a mensagem. Pode distribuir só parte do kg. */
+export function validatePurchaseDistribution(totalQuantity: number, rows: { Quantity: string }[]): string {
+	let sum = 0;
+	for (const row of rows ?? []) {
+		const quantity = parseBrNumber(row.Quantity);
+		if (Number.isNaN(quantity)) return "Número inválido: use o formato 1.234,56.";
+		if (quantity !== null && quantity > 0) sum += quantity;
+	}
+	if (!(sum > 0)) return "Informe ao menos uma entrega com kg maior que zero.";
+	if (Math.round(sum * 1000) / 1000 > Math.round(Number(totalQuantity) * 1000) / 1000 + QUANTITY_TOLERANCE / 2) {
+		return `A distribuição passa dos ${formatKg(totalQuantity)} kg do vínculo.`;
+	}
+	return "";
+}
+
+/**
+ * Quadro do contrato de compra: Contratado, Entregue, Coberto por NF, Pendente e Saldo. Sem preço em R$ (PricePerKg nulo)
+ * nenhuma linha leva R$ e o Saldo explica por quê.
+ */
+export function purchaseContractBoard(c: PurchaseContractCoverage): CoverageBoardRow[] {
+	const priced = c?.PricePerKg !== null && c?.PricePerKg !== undefined;
+	const money = (value: number): number => (priced ? value : null);
+	return [
+		{ Label: "Contratado", Quantity: c.ContractedQuantity, Amount: null, State: "None", Note: "" },
+		{ Label: "Entregue", Quantity: c.DeliveredQuantity, Amount: money(c.DeliveredAmount), State: "None", Note: "" },
+		{ Label: "Coberto por NF", Quantity: c.CoveredQuantity, Amount: money(c.CoveredAmount), State: "None", Note: "" },
+		{ Label: "Pendente", Quantity: c.PendingQuantity, Amount: money(c.PendingAmount), State: "None", Note: "" },
+		{
+			Label: "Saldo", Quantity: c.BalanceQuantity, Amount: money(c.BalanceAmount), State: "None",
+			Note: priced ? "" : "Contrato sem preço em R$: saldo só em kg.",
+		},
+	];
+}
