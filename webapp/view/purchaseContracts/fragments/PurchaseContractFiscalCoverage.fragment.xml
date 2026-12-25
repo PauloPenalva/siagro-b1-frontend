@@ -1,0 +1,90 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{ Float: 'sap/ui/model/type/Float' }">
+	<!-- Cobertura fiscal do contrato de compra (GAC-1226 A1): quadro e NFs vigentes do contrato, lidos de
+	     PurchaseCoverageForContract para o JSONModel `coverage` pela FiscalCoverageSection. Só aparece com a cobertura de
+	     compra ligada (coverage>/Enabled); desligada, nenhuma requisição é feita. Antes da resposta, ou depois de uma
+	     falha, as tabelas não aparecem: nada de zeros que pareçam reais. -->
+	<VBox
+		visible="{= ${coverage>/Enabled} === true }"
+		busy="{coverage>/Loading}"
+		busyIndicatorDelay="0"
+		class="sapUiSmallMarginBottom">
+		<MessageStrip
+			type="Error"
+			showIcon="true"
+			text="{coverage>/Error}"
+			visible="{= !!${coverage>/Error} }"
+			class="sapUiSmallMarginBottom"/>
+		<Table
+			id="purchaseContractCoverageBoardTable"
+			items="{coverage>/Board}"
+			visible="{= ${coverage>/Loaded} === true }"
+			width="48rem"
+			class="sapUiSizeCondensed">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="Cobertura fiscal" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text=""/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End" visible="{= ${coverage>/HasPrice} === true }"><Text text="R$"/></Column>
+				<Column><Text text=""/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>Label}"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							state="{coverage>State}"
+							number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<Text text="{coverage>Note}"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<!-- O servidor não devolve a chave de acesso da NF-e: a coluna "Documento fiscal" mostra número-série. -->
+		<Table
+			id="purchaseContractCoverageLinksTable"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/Links}"
+			visible="{= ${coverage>/Loaded} === true }"
+			noDataText="Nenhuma NF cobre este contrato.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title text="NFs do contrato" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="7rem"><Text text="NF"/></Column>
+				<Column width="9rem"><Text text="Documento fiscal"/></Column>
+				<Column width="9rem"><Text text="Tipo"/></Column>
+				<Column width="8rem"><Text text="Romaneio"/></Column>
+				<Column width="7rem"><Text text="Situação"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>InvoiceNumber}"/>
+						<Text text="{coverage>TaxDocument}"/>
+						<Text text="{coverage>TypeText}"/>
+						<Text text="{coverage>StorageTransactionCode}"/>
+						<ObjectStatus text="{coverage>StatusText}" state="{= ${coverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

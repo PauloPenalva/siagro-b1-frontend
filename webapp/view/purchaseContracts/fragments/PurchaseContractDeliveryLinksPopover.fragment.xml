@@ -1,0 +1,33 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{ Float: 'sap/ui/model/type/Float' }">
+	<!-- NFs de uma entrega do contrato de compra (modelo `deliveryCoverage`, montado ao abrir; só leitura). -->
+	<Popover
+		title="NFs do romaneio {deliveryCoverage>/Code}"
+		placement="Auto"
+		contentWidth="38rem">
+		<Table items="{deliveryCoverage>/Links}" noDataText="Nenhuma NF cobre este romaneio." class="sapUiSizeCondensed">
+			<columns>
+				<Column width="6rem"><Text text="NF"/></Column>
+				<Column width="8rem"><Text text="Documento fiscal"/></Column>
+				<Column width="7rem"><Text text="Situação"/></Column>
+				<Column hAlign="End"><Text text="kg"/></Column>
+				<Column hAlign="End"><Text text="R$"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{deliveryCoverage>InvoiceNumber}"/>
+						<Text text="{deliveryCoverage>TaxDocument}"/>
+						<ObjectStatus text="{deliveryCoverage>StatusText}" state="{= ${deliveryCoverage>Status} === 'Active' ? 'Success' : 'Warning' }"/>
+						<ObjectNumber
+							number="{ path: 'deliveryCoverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber
+							number="{ path: 'deliveryCoverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</Popover>
+</core:FragmentDefinition>

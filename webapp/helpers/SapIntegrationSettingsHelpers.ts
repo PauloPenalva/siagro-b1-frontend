@@ -11,6 +11,10 @@ export type SapIntegrationSettings = {
   FiscalCoverageEnabled: boolean;
   /** Data pura `yyyy-MM-dd` (sem hora, para o fuso não mudar o dia); null = ainda não definida (strictNullChecks está desligado). */
   FiscalCoverageStartDate: string;
+  /** Cobertura fiscal da compra (GAC-1226); exige a cobertura da venda ligada e uma data de início. */
+  PurchaseCoverageEnabled: boolean;
+  /** Data pura `yyyy-MM-dd`; null = ainda não definida. */
+  PurchaseCoverageStartDate: string;
   AdvanceBillingEnabled: boolean;
   /** Ajustes fiscais de venda (complemento e devolução fiscal); exige a cobertura ligada. */
   FiscalAdjustmentsEnabled: boolean;
@@ -47,6 +51,7 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
     return Number.isFinite(value) ? value : fallback;
   };
   const startDate = pick("FiscalCoverageStartDate");
+  const purchaseStartDate = pick("PurchaseCoverageStartDate");
   const warningText = pick("NfeCancellationWarningText");
 
   return {
@@ -57,6 +62,8 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
     FiscalCoverageEnabled: pick("FiscalCoverageEnabled") === true,
     // O servidor devolve DateTime ("2026-12-01T00:00:00"): só o dia interessa.
     FiscalCoverageStartDate: typeof startDate === "string" && startDate ? startDate.slice(0, 10) : null,
+    PurchaseCoverageEnabled: pick("PurchaseCoverageEnabled") === true,
+    PurchaseCoverageStartDate: typeof purchaseStartDate === "string" && purchaseStartDate ? purchaseStartDate.slice(0, 10) : null,
     AdvanceBillingEnabled: pick("AdvanceBillingEnabled") === true,
     FiscalAdjustmentsEnabled: pick("FiscalAdjustmentsEnabled") === true,
     CoverageRequireSameItem: pick("CoverageRequireSameItem") !== false,
@@ -68,11 +75,12 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
 }
 
 /**
- * Estado depois de mexer na chave da cobertura: desligá-la desliga o que depende dela (ajustes fiscais), que na tela
+ * Estado depois de mexer na chave da cobertura: desligá-la desliga o que depende dela (ajustes fiscais e cobertura de compra), que na tela
  * fica desabilitado enquanto a cobertura está desligada. Único lugar dessa regra; o save envia o estado como está.
  */
 export function applyCoverageSwitch(settings: SapIntegrationSettings, coverageEnabled: boolean): SapIntegrationSettings {
-  return { ...settings, FiscalCoverageEnabled: coverageEnabled, FiscalAdjustmentsEnabled: coverageEnabled && settings.FiscalAdjustmentsEnabled };
+  return { ...settings, FiscalCoverageEnabled: coverageEnabled, FiscalAdjustmentsEnabled: coverageEnabled && settings.FiscalAdjustmentsEnabled,
+    PurchaseCoverageEnabled: coverageEnabled && settings.PurchaseCoverageEnabled };
 }
 
 /** O intervalo vale de 1 a 1440 minutos e é inteiro (mesma regra do servidor). */
@@ -114,6 +122,12 @@ export function validateCoverageSettings(settings: SapIntegrationSettings): stri
   }
   if (settings.FiscalAdjustmentsEnabled && !settings.FiscalCoverageEnabled) {
     return "Os ajustes fiscais exigem a cobertura fiscal ligada.";
+  }
+  if (settings.PurchaseCoverageEnabled && !settings.PurchaseCoverageStartDate) {
+    return "Informe a data de início da cobertura fiscal de compra.";
+  }
+  if (settings.PurchaseCoverageEnabled && !settings.FiscalCoverageEnabled) {
+    return "A cobertura fiscal de compra exige a cobertura fiscal ligada.";
   }
   if (Number(settings.CoverageToleranceQuantity) < 0 || Number(settings.CoverageToleranceAmount) < 0) {
     return "A tolerância não pode ser negativa.";

@@ -80,6 +80,7 @@ export default class Main extends CommonController {
     const next = applyCoverageSwitch(this.model().getData() as ScreenState, ev.getParameter("state") === true);
     this.model().setProperty("/FiscalCoverageEnabled", next.FiscalCoverageEnabled);
     this.model().setProperty("/FiscalAdjustmentsEnabled", next.FiscalAdjustmentsEnabled);
+    this.model().setProperty("/PurchaseCoverageEnabled", next.PurchaseCoverageEnabled);
   }
 
   async onSave(): Promise<void> {
@@ -104,6 +105,8 @@ export default class Main extends CommonController {
         FiscalCoverageEnabled: state.FiscalCoverageEnabled === true,
         // Data pura yyyy-MM-dd (o DatePicker já a entrega assim): nada de toISOString, que é UTC.
         FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
+        PurchaseCoverageEnabled: state.PurchaseCoverageEnabled === true,
+        PurchaseCoverageStartDate: state.PurchaseCoverageStartDate || null,
         AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
         // Desligar a cobertura já zera esta chave no estado (onCoverageSwitchChange).
         FiscalAdjustmentsEnabled: state.FiscalAdjustmentsEnabled === true,

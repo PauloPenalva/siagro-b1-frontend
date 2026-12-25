@@ -8,7 +8,7 @@ import formatter from "siagrob1/model/formatter";
 QUnit.module("SapIntegrationSettingsHelpers");
 
 const COVERAGE_DEFAULTS = {
-	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, AdvanceBillingEnabled: false, FiscalAdjustmentsEnabled: false,
+	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, PurchaseCoverageEnabled: false, PurchaseCoverageStartDate: null as string, AdvanceBillingEnabled: false, FiscalAdjustmentsEnabled: false,
 	CoverageRequireSameItem: true, CoverageToleranceQuantity: 0, CoverageToleranceAmount: 0,
 	NfeCancellationDeadlineHours: 24, NfeCancellationWarningText: DEFAULT_CANCELLATION_WARNING_TEXT,
 };
@@ -16,18 +16,18 @@ const COVERAGE_DEFAULTS = {
 QUnit.test("normaliza PascalCase e camelCase", function (assert) {
 	const expected = {
 		InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
-		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
+		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 		CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
 		NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa",
 	};
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
-			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
+			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15T00:00:00", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 			CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
 			NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa" }), expected, "Pascal");
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ invoiceSyncEnabled: true, invoiceSyncIntervalMinutes: 30, invoiceSyncLastRunAt: "2026-11-16T10:00:00Z", ruralProducerGroupCodes: "112,113",
-			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", advanceBillingEnabled: true, fiscalAdjustmentsEnabled: true,
+			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", purchaseCoverageEnabled: true, purchaseCoverageStartDate: "2026-12-15", advanceBillingEnabled: true, fiscalAdjustmentsEnabled: true,
 			coverageRequireSameItem: false, coverageToleranceQuantity: 0.5, coverageToleranceAmount: 1.25,
 			nfeCancellationDeadlineHours: 48, nfeCancellationWarningText: "Aviso da casa" }), expected, "camel");
 });
@@ -156,4 +156,17 @@ QUnit.test("applyCoverageSwitch: desligar a cobertura desliga os ajustes; ligar 
 	assert.strictEqual(validateCoverageSettings(off), "", "salvável sem passar pela frase de recusa");
 	assert.strictEqual(applyCoverageSwitch(off, true).FiscalAdjustmentsEnabled, false);
 	assert.strictEqual(applyCoverageSwitch(on, true).FiscalAdjustmentsEnabled, true);
+});
+
+QUnit.test("cobertura de compra: validação na ordem do servidor e chave desligada com a cobertura", function (assert) {
+	const base = { ...validCoverage(), FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01" };
+	assert.strictEqual(validateCoverageSettings({ ...base, PurchaseCoverageEnabled: true }),
+		"Informe a data de início da cobertura fiscal de compra.");
+	assert.strictEqual(validateCoverageSettings({ ...base, PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15" }), "");
+	assert.strictEqual(validateCoverageSettings({ ...validCoverage(), PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15" }),
+		"A cobertura fiscal de compra exige a cobertura fiscal ligada.");
+	const on = { ...base, PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15" };
+	assert.strictEqual(applyCoverageSwitch(on, false).PurchaseCoverageEnabled, false, "desligar a cobertura desliga a compra");
+	assert.strictEqual(applyCoverageSwitch(on, true).PurchaseCoverageEnabled, true);
+	assert.strictEqual(normalizeSapIntegrationSettings({ PurchaseCoverageStartDate: null }).PurchaseCoverageStartDate, null);
 });

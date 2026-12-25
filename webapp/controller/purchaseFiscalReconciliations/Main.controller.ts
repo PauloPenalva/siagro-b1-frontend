@@ -1,5 +1,6 @@
 import JSONModel from "sap/ui/model/json/JSONModel";
 import MessageBox from "sap/m/MessageBox";
+import MessageToast from "sap/m/MessageToast";
 import Table from "sap/ui/table/Table";
 import { Route$PatternMatchedEvent } from "sap/ui/core/routing/Route";
 import Dialog from "sap/m/Dialog";
@@ -9,7 +10,10 @@ import { Link$PressEvent } from "sap/m/Link";
 import Spreadsheet from "sap/ui/export/Spreadsheet";
 import { EdmType } from "sap/ui/export/library";
 import CommonController from "../common/CommonController";
+import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import { FetchResult, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
+import { formatBrl, formatKg } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { reconciliationShowsCoverage } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import {
   FiscalReconciliationInvoiceLine, FiscalReconciliationLink, FiscalReconciliationPair, FiscalReconciliationTransaction,
 } from "siagrob1/types/PurchaseFiscalReconciliation";
@@ -32,9 +36,15 @@ const odataString = (value: string): string =>
 export default class Main extends CommonController {
   private _linkDialog: Dialog;
   private _linksDialog: Dialog;
+  /** Diálogo de motivo do estorno: o mesmo da cobertura de venda (modelo `coverageReverse`). */
+  private _reverseDialog?: Dialog;
+  private _reverseKey = "";
+  /** Um estorno por vez: o segundo clique em "Estornar vínculo" não envia outra requisição. */
+  private _reverseInFlight = false;
 
   onInit(): void {
     this.createFilterModel(Main.defaultFilter());
+    this.getView().setModel(new JSONModel({}), "coverageReverse");
     this.getView().setModel(new JSONModel(Main.emptyData()), "fiscal");
 
     this.getRouter().getRoute("purchaseFiscalReconciliations")
@@ -207,13 +217,65 @@ export default class Main extends CommonController {
   async onOpenLinks(ev: Button$PressEvent): Promise<void> {
     const transaction = ev.getSource().getBindingContext("fiscal").getObject() as FiscalReconciliationTransaction;
     this._linksDialog ??= await this.dialog("LinksDialog");
-    this.getView().setModel(new JSONModel({ transaction, links: transaction.Links, busy: false }), "links");
+    this.getView().setModel(new JSONModel(Main.linksData(transaction)), "links");
     this._linksDialog.open();
   }
 
+  /** Dados do diálogo de vínculos; R$/Situação/Contrato aparecem só com a cobertura de compra ligada (Amount não nulo). */
+  private static linksData(transaction: FiscalReconciliationTransaction) {
+    return {
+      transaction, links: transaction.Links, busy: false,
+      showCoverage: reconciliationShowsCoverage(transaction.Links),
+    };
+  }
+
+  /** Chave desligada: "Desvincular" como sempre. Ligada (R$ não nulo): "Estornar", com motivo obrigatório. */
   async onRemoveLink(ev: Button$PressEvent): Promise<void> {
     const link = ev.getSource().getBindingContext("links").getObject() as FiscalReconciliationLink;
-    await this.runOnLinks(() => sendJson("POST", this.api.purchaseFiscalReconciliationRemove, { Key: link.Key }));
+    if (link.Amount === null || link.Amount === undefined) {
+      await this.runOnLinks(() => sendJson("POST", this.api.purchaseFiscalReconciliationRemove, { Key: link.Key }));
+      return;
+    }
+
+    this._reverseKey = link.Key;
+    (this.getModel("coverageReverse") as JSONModel).setData({
+      Reason: "", Touched: false, Busy: false,
+      Description: `Contrato ${link.ContractCode || "-"}, NF ${link.TaxDocument || "-"}: ${formatKg(link.Quantity)} kg e ${formatBrl(link.Amount)}.`,
+    });
+    this._reverseDialog ??= await DialogHelper.createDialog(
+      this, "siagrob1.view.salesInvoices.fragments.CoverageReverseDialog");
+    this._reverseDialog.open();
+  }
+
+  async onCoverageReverseConfirm(): Promise<void> {
+    const model = this.getModel("coverageReverse") as JSONModel;
+    const reason = ((model.getProperty("/Reason") as string) ?? "").trim();
+    if (!reason) {
+      model.setProperty("/Reason", "");
+      model.setProperty("/Touched", true);
+      MessageToast.show("Informe o motivo do estorno do vínculo.");
+      return;
+    }
+    if (this._reverseInFlight) return;
+
+    this._reverseInFlight = true;
+    model.setProperty("/Busy", true);
+    try {
+      // 403 sem FISCAL_COVERAGE_MANAGE: a mensagem do servidor sai em MessageBox e o diálogo continua aberto.
+      const done = await this.runOnLinks(() =>
+        sendJson("POST", this.api.fiscalCoverageReverseLink, { Key: this._reverseKey, Reason: reason }));
+      if (done) {
+        this._reverseDialog.close();
+        MessageToast.show("Vínculo estornado.");
+      }
+    } finally {
+      model.setProperty("/Busy", false);
+      this._reverseInFlight = false;
+    }
+  }
+
+  onCoverageReverseClose(): void {
+    this._reverseDialog?.close();
   }
 
   /** Abre o título firme do vínculo (spec 2026-10-13, títulos firmes). */
@@ -244,7 +306,7 @@ export default class Main extends CommonController {
   }
 
   /** Executa a ação, recarrega a tela e mostra o romaneio atualizado (ou fecha, se ele saiu do recorte). */
-  private async runOnLinks(action: () => Promise<FetchResult>): Promise<void> {
+  private async runOnLinks(action: () => Promise<FetchResult>): Promise<boolean> {
     const model = this.getModel("links") as JSONModel;
     const key = this.linksTransaction().Key;
 
@@ -253,7 +315,7 @@ export default class Main extends CommonController {
     model.setProperty("/busy", false);
     if (!result.ok) {
       MessageBox.error(result.message);
-      return;
+      return false;
     }
 
     await this.load();
@@ -261,9 +323,10 @@ export default class Main extends CommonController {
     const fresh = all.find(t => t.Key === key);
     if (!fresh) {
       this._linksDialog.close();
-      return;
+      return true;
     }
-    model.setData({ transaction: fresh, links: fresh.Links, busy: false });
+    model.setData(Main.linksData(fresh));
+    return true;
   }
 
   onExport(): void {

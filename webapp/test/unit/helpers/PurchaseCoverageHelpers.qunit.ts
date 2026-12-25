@@ -2,6 +2,7 @@ import {
 	normalizePurchaseCoverage, normalizePurchaseContractCoverage, normalizePurchaseCoverageDeliveries,
 	normalizePurchaseCoverageContractOptions, purchaseCarrierText, purchaseLinkLimits, purchaseDistributionPayload,
 	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine, purchaseCoverageView, purchaseLinkSeed,
+	normalizePurchaseContractSummary, purchaseContractCoverageView, purchaseDeliveryLinks, reconciliationShowsCoverage,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { normalizeCoverageOptions, proportionalLinkAmount, validateLink } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -301,4 +302,63 @@ QUnit.test("diálogo: sem marca IsLineContract usa a chave da linha; sem nenhum 
 	assert.strictEqual(none.Title, "Planejar cobertura");
 	assert.strictEqual(none.ConfirmText, "Planejar");
 	assert.strictEqual(purchaseLinkSeed(line(), [], "Self").ContractKey, "");
+});
+
+QUnit.module("PurchaseCoverageHelpers - contrato: painel e lista de NFs");
+
+const DELIVERY_A = "aaaaaaaa-0000-0000-0000-00000000000a";
+const DELIVERY_B = "bbbbbbbb-0000-0000-0000-00000000000b";
+
+const contractRaw = (priced: boolean) => ({
+	ContractedQuantity: 50000, DeliveredQuantity: 30000, CoveredQuantity: 20000, PendingQuantity: 5000, BalanceQuantity: 10000,
+	PricePerKg: priced ? 2 : null, DeliveredAmount: priced ? 60000 : null, CoveredAmount: 40000, PendingAmount: 10000, BalanceAmount: priced ? 20000 : null,
+	Deliveries: [{ StorageTransactionKey: DELIVERY_A, Code: "R-1", InvoiceNumbers: "10-1" }],
+	Links: [
+		{ Key: "l1", InvoiceNumber: "10", TaxDocument: "10-1", InvoiceType: "Normal", Status: "Active", Quantity: 1000, Amount: 2000, StorageTransactionKey: DELIVERY_A },
+		{ Key: "l2", InvoiceNumber: "11", TaxDocument: "11-1", InvoiceType: "Return", Status: "Pending", Quantity: 500, Amount: 1000, StorageTransactionKey: DELIVERY_B },
+		{ Key: "l3", InvoiceNumber: "12", TaxDocument: "12-1", InvoiceType: "Normal", Status: "Reversed", Quantity: 500, Amount: 1000, StorageTransactionKey: DELIVERY_A },
+		{ Key: "l4", InvoiceNumber: "13", TaxDocument: "13-1", InvoiceType: "Normal", Status: "Active", Quantity: 300, Amount: 600, StorageTransactionKey: null },
+	],
+});
+
+QUnit.test("resumo do contrato: a seção liga pelas opções, não pelo corpo", function (assert) {
+	assert.strictEqual(normalizePurchaseContractSummary(contractRaw(true)).Enabled, true);
+	assert.strictEqual(normalizePurchaseContractSummary(null).Enabled, true);
+	assert.strictEqual(normalizePurchaseContractSummary(contractRaw(true)).Links.length, 4);
+});
+
+QUnit.test("painel do contrato: quadro, NFs vigentes (sem estornadas) e se há R$", function (assert) {
+	const priced = purchaseContractCoverageView(normalizePurchaseContractSummary(contractRaw(true)));
+	assert.strictEqual(priced.Board.length, 5);
+	assert.strictEqual(priced.HasPrice, true);
+	assert.deepEqual(priced.Links.map(l => l.Key), ["l1", "l2", "l4"]);
+	assert.strictEqual(priced.Links[0].StatusText, "Ativo");
+	assert.strictEqual(priced.Links[1].StatusText, "Pendente");
+	assert.deepEqual([priced.Links[0].TypeText, priced.Links[1].TypeText], ["Normal", "Devolução"]);
+	assert.strictEqual(priced.Deliveries.length, 1);
+
+	const unpriced = purchaseContractCoverageView(normalizePurchaseContractSummary(contractRaw(false)));
+	assert.strictEqual(unpriced.HasPrice, false);
+
+	const empty = purchaseContractCoverageView(null);
+	assert.deepEqual([empty.Board, empty.Links, empty.Deliveries, empty.HasPrice], [[], [], [], false]);
+});
+
+QUnit.test("NFs de uma entrega: só as vigentes daquele romaneio", function (assert) {
+	const links = purchaseContractCoverageView(normalizePurchaseContractSummary(contractRaw(true))).Links;
+	assert.deepEqual(purchaseDeliveryLinks(links, DELIVERY_A).map(l => l.Key), ["l1"], "o estornado fica de fora");
+	assert.deepEqual(purchaseDeliveryLinks(links, DELIVERY_B).map(l => l.Key), ["l2"]);
+	assert.deepEqual(purchaseDeliveryLinks(links, ""), [], "sem chave nada casa (nem o vínculo sem romaneio)");
+	assert.deepEqual(purchaseDeliveryLinks(links, "cccccccc-0000-0000-0000-00000000000c"), []);
+});
+
+QUnit.module("PurchaseCoverageHelpers - conciliação");
+
+QUnit.test("colunas R$/Situação/Contrato só quando o vínculo traz R$ (chave ligada)", function (assert) {
+	assert.strictEqual(reconciliationShowsCoverage([{ Amount: null }, { Amount: null }]), false, "chave desligada");
+	assert.strictEqual(reconciliationShowsCoverage([{ Amount: 0 }]), true, "zero é valor");
+	assert.strictEqual(reconciliationShowsCoverage([{ Amount: null }, { Amount: 10 }]), true);
+	assert.strictEqual(reconciliationShowsCoverage([]), false);
+	assert.strictEqual(reconciliationShowsCoverage(undefined), false);
+	assert.strictEqual(reconciliationShowsCoverage([{ Amount: undefined }]), false);
 });

@@ -168,6 +168,13 @@
             state="{= ${allocationModel>FiscalStatus} === 'Conciliado' ? 'Success' : ${allocationModel>FiscalStatus} === 'Parcial' ? 'Warning' : 'None' }" />
         </t:template>
       </t:Column>
+      <!-- GAC-1226: só com a cobertura de compra ligada (modelo `coverage` da Detail); desligada a tabela é a de sempre. -->
+      <t:Column label="NFs de cobertura" tooltip="NFs que cobrem o romaneio" width="9rem" visible="{= ${coverage>/Enabled} === true }">
+        <t:template>
+          <Button text="NFs" icon="sap-icon://list" type="Transparent" tooltip="Ver as NFs que cobrem este romaneio"
+            enabled="{= !!${allocationModel>StorageTransactionKey} }" press=".onOpenDeliveryCoverageLinks" />
+        </t:template>
+      </t:Column>
     </t:columns>
   </t:Table>
 </core:FragmentDefinition>

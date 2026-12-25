@@ -21,6 +21,12 @@ export type FiscalReconciliationLink = {
   FirmDocumentCode: string;
   /** "Solto" | "Composto" | "Cancelado". */
   FirmSituation: string;
+  /** Cobertura de compra (GAC-1226 A1): R$ do vínculo; null com a chave desligada (a tela fica como sempre foi). */
+  Amount: number;
+  /** "Pendente" | "Ativo" (já é texto de tela); null com a chave desligada. */
+  Status: string;
+  /** Contrato do vínculo; null com a chave desligada. */
+  ContractCode: string;
 };
 
 export type FiscalReconciliationTransaction = {

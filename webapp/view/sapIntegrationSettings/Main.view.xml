@@ -57,6 +57,15 @@
 									enabled="{= ${sap>/SapMode} === true }"
 									placeholder="Obrigatória para ligar a cobertura" />
 							</f:FormElement>
+							<f:FormElement label="Cobertura fiscal de compra">
+								<!-- Só com a cobertura fiscal ligada. Ao gravar ligada, o servidor converte a conciliação antiga e pode demorar. -->
+								<Switch state="{sap>/PurchaseCoverageEnabled}" enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }" />
+							</f:FormElement>
+							<f:FormElement label="Início da cobertura de compra">
+								<DatePicker value="{sap>/PurchaseCoverageStartDate}" valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy"
+									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }"
+									placeholder="Obrigatória para ligar a cobertura de compra" />
+							</f:FormElement>
 							<f:FormElement label="Emitir NF antes da expedição">
 								<Switch state="{sap>/AdvanceBillingEnabled}" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>

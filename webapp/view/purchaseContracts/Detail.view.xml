@@ -320,6 +320,8 @@
 				<uxap:subSections>
 					<uxap:ObjectPageSubSection>
             <uxap:blocks>
+              <!-- GAC-1226: painel "Cobertura fiscal" acima da tabela; só aparece com a cobertura de compra ligada. -->
+              <core:Fragment fragmentName="siagrob1.view.purchaseContracts.fragments.PurchaseContractFiscalCoverage" type="XML" />
               <core:Fragment fragmentName="siagrob1.view.purchaseContracts.fragments.PurchaseContractAllocations" type="XML" />
             </uxap:blocks>
 					</uxap:ObjectPageSubSection>

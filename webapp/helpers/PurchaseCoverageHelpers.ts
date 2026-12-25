@@ -1,5 +1,5 @@
 import {
-	CoverageBoardRow, CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
+	CoverageBoardRow, CoverageLinkLimits, formatBrl, formatKg, linkStatusText, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 
 /**
@@ -473,4 +473,53 @@ export function purchaseLinkSeed(
 		LoadError: "",
 		Busy: false,
 	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Contrato de compra: painel "Cobertura fiscal" e NFs por entrega     */
+/* ------------------------------------------------------------------ */
+
+/** Resumo do contrato para a FiscalCoverageSection: o corpo não traz `Enabled` (quem liga a seção são as opções). */
+export type PurchaseContractCoverageSummary = PurchaseContractCoverage & { Enabled: boolean };
+
+export function normalizePurchaseContractSummary(raw: unknown): PurchaseContractCoverageSummary {
+	return { ...normalizePurchaseContractCoverage(raw), Enabled: true };
+}
+
+export type PurchaseContractLinkView = PurchaseCoverageLink & { StatusText: string; TypeText: string };
+
+const INVOICE_TYPE_TEXTS: Record<string, string> = { Normal: "Normal", Return: "Devolução", ValueComplement: "Complemento de valor" };
+
+export type PurchaseContractCoverageView = {
+	Board: CoverageBoardRow[];
+	Deliveries: PurchaseCoverageDelivery[];
+	/** NFs vigentes do contrato (pendentes e ativas); as estornadas não contam para a cobertura. */
+	Links: PurchaseContractLinkView[];
+	/** Há R$ no quadro (contrato com preço): sem ele a coluna R$ não aparece. */
+	HasPrice: boolean;
+};
+
+export function purchaseContractCoverageView(c: PurchaseContractCoverage): PurchaseContractCoverageView {
+	if (!c) return { Board: [], Deliveries: [], Links: [], HasPrice: false };
+	const board = purchaseContractBoard(c);
+	return {
+		Board: board,
+		Deliveries: c.Deliveries,
+		Links: c.Links.filter(l => l.Status !== "Reversed").map(l => ({ ...l, StatusText: linkStatusText(l.Status), TypeText: INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType })),
+		HasPrice: board.some(r => r.Amount !== null && r.Amount !== undefined),
+	};
+}
+
+/** NFs vigentes de uma entrega (romaneio). Sem chave nada casa: vínculo sem romaneio não é de entrega alguma. */
+export function purchaseDeliveryLinks<T extends { StorageTransactionKey: string }>(links: T[], storageTransactionKey: string): T[] {
+	if (!storageTransactionKey) return [];
+	return (links ?? []).filter(l => l.StorageTransactionKey === storageTransactionKey);
+}
+
+/**
+ * Conciliação Fiscal de Compras: o diálogo de vínculos mostra R$, Situação e Contrato só quando os vínculos vêm da
+ * cobertura (chave ligada: `Amount` não nulo). Chave desligada, tudo vem nulo e a tela fica como sempre foi.
+ */
+export function reconciliationShowsCoverage(links: { Amount?: number }[]): boolean {
+	return (links ?? []).some(l => l.Amount !== null && l.Amount !== undefined);
 }

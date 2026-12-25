@@ -1,4 +1,4 @@
-<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core">
+<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core" core:require="{ Float: 'sap/ui/model/type/Float' }">
   <Dialog id="fiscalLinksDialog" title="Romaneio {links>/transaction/Code} — NFs vinculadas" contentWidth="48rem" busyIndicatorDelay="0" busy="{links>/busy}">
     <content>
       <ObjectHeader
@@ -14,7 +14,10 @@
           <Column hAlign="End"><Text text="Quantidade (KG)"/></Column>
           <Column><Text text="Título"/></Column>
           <Column><Text text="Situação do título"/></Column>
-          <Column width="4rem"/>
+          <Column hAlign="End" visible="{links>/showCoverage}"><Text text="R$"/></Column>
+          <Column visible="{links>/showCoverage}"><Text text="Situação"/></Column>
+          <Column visible="{links>/showCoverage}"><Text text="Contrato"/></Column>
+          <Column width="{= ${links>/showCoverage} ? '7rem' : '4rem' }"/>
         </columns>
         <items>
           <ColumnListItem>
@@ -25,7 +28,16 @@
             <ObjectStatus
               text="{links>FirmSituation}"
               state="{= ${links>FirmSituation} === 'Composto' ? 'Success' : ${links>FirmSituation} === 'Cancelado' ? 'Error' : 'Warning' }"/>
-            <Button icon="sap-icon://broken-link" type="Transparent" tooltip="Desvincular" press=".onRemoveLink"/>
+            <ObjectNumber number="{ path: 'links>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+            <ObjectStatus text="{links>Status}" state="{= ${links>Status} === 'Ativo' ? 'Success' : 'Warning' }"/>
+            <Text text="{links>ContractCode}"/>
+            <!-- Chave de cobertura ligada (R$ não nulo): estorna com motivo; desligada, desvincula como sempre. -->
+            <Button
+              icon="sap-icon://broken-link"
+              type="Transparent"
+              text="{= ${links>Amount} !== null &amp;&amp; ${links>Amount} !== undefined ? 'Estornar' : '' }"
+              tooltip="{= ${links>Amount} !== null &amp;&amp; ${links>Amount} !== undefined ? 'Estornar o vínculo' : 'Desvincular' }"
+              press=".onRemoveLink"/>
           </ColumnListItem>
         </items>
       </Table>

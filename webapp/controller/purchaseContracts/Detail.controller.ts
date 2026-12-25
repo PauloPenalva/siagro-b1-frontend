@@ -13,6 +13,14 @@ import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { FinancialDocumentByContract } from "siagrob1/types/FinancialDocumentByContract";
 import { contractFinancialSummary, visibleContractFinancialRows } from "siagrob1/helpers/ContractFinancialSummaryHelpers";
 import ContractMarketSection from "siagrob1/helpers/ContractMarketSection";
+import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
+import {
+  normalizePurchaseContractSummary, purchaseContractCoverageView, purchaseDeliveryLinks, PurchaseContractCoverageView,
+} from "siagrob1/helpers/PurchaseCoverageHelpers";
+import ServerRoutes from "siagrob1/model/ServerRoutes";
+import DialogHelper from "siagrob1/dialogs/DialogHelper";
+import { Button$PressEvent } from "sap/m/Button";
+import Popover from "sap/m/Popover";
 
 type DetailRouteArgs = { id: string; "?query"?: { readonly?: string } };
 
@@ -26,7 +34,15 @@ export default class Detail extends PurchaseContractsBaseController {
   /** Contrato cuja seção Financeiro a tela mostra; descarta resposta atrasada de outro contrato. */
   private _financialContractKey: string;
 
+  /** Cobertura fiscal da compra (GAC-1226 A1): modelo `coverage`; desligada, só as opções da sessão (nenhuma requisição). */
+  private _coverage: FiscalCoverageSection<PurchaseContractCoverageView, ReturnType<typeof normalizePurchaseContractSummary>>;
+  private _deliveryLinksPopover?: Popover;
+
 	onInit(): void  {	
+    this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.purchaseCoverageForContract, purchaseContractCoverageView,
+      "Não foi possível ler a cobertura fiscal do contrato", normalizePurchaseContractSummary,
+      (options) => ({ ...options, Enabled: options.PurchaseEnabled }));
+    this.getView().setModel(new JSONModel({ Code: "", Links: [] }), "deliveryCoverage");
 		this.getView().setModel(new JSONModel({ rows: [], summary: contractFinancialSummary([]) }), "contractFinancial");
 		this.initContractDrafts();
     this.marketSection = new ContractMarketSection(this.getView(), this.getRouter(), "purchaseContractsDetail");
@@ -36,6 +52,22 @@ export default class Detail extends PurchaseContractsBaseController {
       this.marketSection.whenReady(() => this.detailRouteMatched(args));
     });
 	}
+
+  /** Botão de linha da entrega: lista as NFs vigentes do romaneio (vínculos do resumo do contrato). */
+  async onOpenDeliveryCoverageLinks(ev: Button$PressEvent): Promise<void> {
+    const button = ev.getSource();
+    const row = button.getBindingContext("allocationModel")?.getObject() as { StorageTransactionKey?: string; StorageTransactionCode?: string };
+    if (!row?.StorageTransactionKey) return;
+
+    const summary = (this.getView().getModel("coverage") as JSONModel).getProperty("/Links") as { StorageTransactionKey: string }[];
+    (this.getView().getModel("deliveryCoverage") as JSONModel).setData({
+      Code: row.StorageTransactionCode ?? "",
+      Links: purchaseDeliveryLinks(summary ?? [], row.StorageTransactionKey),
+    });
+    this._deliveryLinksPopover ??= await DialogHelper.createDialog(
+      this, "siagrob1.view.purchaseContracts.fragments.PurchaseContractDeliveryLinksPopover") as unknown as Popover;
+    this._deliveryLinksPopover.openBy(button);
+  }
 
 	private detailRouteMatched(args: DetailRouteArgs) {
     this.resetDocNumberMode();
@@ -60,6 +92,7 @@ export default class Detail extends PurchaseContractsBaseController {
 			this.bindElement(sPath);
 
       this.getAllocations(id);
+      void this._coverage.open(id);
       this.getAttachments(id);
       void this.reloadContractDrafts(id);
 
