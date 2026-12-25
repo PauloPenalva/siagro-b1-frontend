@@ -108,8 +108,7 @@
 											textAlign="End"
 											placeholder="0,000"
 											valueLiveUpdate="true"
-											liveChange=".onPurchaseCoverageQuantityChange"
-											change=".onPurchaseCoverageQuantityChange"/>
+											liveChange=".onPurchaseCoverageQuantityChange"/>
 									</f:fields>
 								</f:FormElement>
 							</f:formElements>

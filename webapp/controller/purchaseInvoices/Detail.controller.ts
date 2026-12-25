@@ -44,6 +44,7 @@ import { openDanfeViewer, openSapDanfeViewer, openNfeCorrectionViewer } from "si
 import { openNfeCorrectionDialog } from "siagrob1/dialogs/NfeCorrectionDialog";
 import { Button$PressEvent } from "sap/m/Button";
 import { Link$PressEvent } from "sap/m/Link";
+import LatestRequest from "siagrob1/helpers/LatestRequest";
 import FiscalCoverageSection from "siagrob1/helpers/FiscalCoverageSection";
 import {
   CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, proportionalLinkAmount, validateLink,
@@ -109,7 +110,8 @@ export default class Detail extends BaseController {
   private _coverageLine?: PurchaseCoverageLine;
   private _coverageLimits?: CoverageLinkLimits;
   /** Carregamentos do diálogo (entregas): só a última resposta vale. */
-  private _coverageDeliveriesSequence = 0;
+  private readonly _coverageDeliveries = new LatestRequest();
+  private readonly _coverageDistributeLoad = new LatestRequest();
   private _coverageDistributeLink?: PurchaseCoverageLink;
   private _coverageReverseKey = "";
 
@@ -1490,7 +1492,7 @@ export default class Detail extends BaseController {
     const carrier = this.coverageModel("coverage").getProperty("/Carrier") as PurchaseCoverageInvoice["Carrier"];
     this._coverageLine = line;
     this._coverageLimits = purchaseLinkLimits(line);
-    this._coverageDeliveriesSequence++;
+    this._coverageDeliveries.skip();
     const model = this.coverageModel("purchaseCoverageLink");
     // Sem contratos e sem escolha até a lista chegar: o Select com a chave antes dos itens abre vazio.
     model.setData({ ...purchaseLinkSeed(line, [], carrier), Busy: true });
@@ -1521,23 +1523,29 @@ export default class Detail extends BaseController {
     const model = this.coverageModel("purchaseCoverageLink");
     const line = this._coverageLine;
     const contractKey = model.getProperty("/ContractKey") as string;
-    const sequence = ++this._coverageDeliveriesSequence;
     model.setProperty("/Deliveries", []);
     model.setProperty("/LoadError", "");
     this.linkDialogTable()?.removeSelections(true);
-    if (!line || !contractKey || model.getProperty("/ContractOnly") === true) return;
+    if (!line || !contractKey || model.getProperty("/ContractOnly") === true) {
+      // Pulou a leitura: cancela a que estiver em voo e solta o ocupado (a resposta velha é descartada).
+      this._coverageDeliveries.skip();
+      model.setProperty("/Busy", false);
+      return;
+    }
 
+    const token = this._coverageDeliveries.start();
     model.setProperty("/Busy", true);
+    const result = await sendJson("GET", ServerRoutes.purchaseCoverageLinkableDeliveries(line.PurchaseInvoiceItemKey, contractKey));
+    // Velha: a leitura que a substituiu é dona do ocupado.
+    if (!this._coverageDeliveries.finish(token)) return;
     try {
-      const result = await sendJson("GET", ServerRoutes.purchaseCoverageLinkableDeliveries(line.PurchaseInvoiceItemKey, contractKey));
-      if (sequence !== this._coverageDeliveriesSequence) return;
       if (!result.ok) {
         model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
         return;
       }
       model.setProperty("/Deliveries", normalizePurchaseCoverageDeliveries(result.data));
     } finally {
-      if (sequence === this._coverageDeliveriesSequence) model.setProperty("/Busy", false);
+      model.setProperty("/Busy", false);
     }
   }
 
@@ -1621,7 +1629,7 @@ export default class Detail extends BaseController {
 
   onPurchaseCoverageLinkClose(): void {
     this._coverageLine = null;
-    this._coverageDeliveriesSequence++;
+    this._coverageDeliveries.skip();
     this._coverageLinkDialog?.close();
   }
 
@@ -1644,9 +1652,11 @@ export default class Detail extends BaseController {
     this._coverageDistributeDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_DISTRIBUTE_DIALOG);
     this._coverageDistributeDialog.open();
 
+    const token = this._coverageDistributeLoad.start();
     const result = await sendJson("GET",
       ServerRoutes.purchaseCoverageLinkableDeliveries(link.PurchaseInvoiceItemKey, link.PurchaseContractKey));
-    if (this._coverageDistributeLink !== link) return;
+    // Velha (fechou ou reabriu): quem a substituiu é dono do ocupado.
+    if (!this._coverageDistributeLoad.finish(token)) return;
 
     if (!result.ok) {
       model.setProperty("/LoadError", `Não foi possível listar as entregas: ${result.message}`);
@@ -1706,6 +1716,7 @@ export default class Detail extends BaseController {
   }
 
   onPurchaseCoverageDistributeClose(): void {
+    this._coverageDistributeLoad.skip();
     this._coverageDistributeLink = null;
     this._coverageDistributeDialog?.close();
   }
