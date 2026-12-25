@@ -523,3 +523,10 @@ export function purchaseDeliveryLinks<T extends { StorageTransactionKey: string 
 export function reconciliationShowsCoverage(links: { Amount?: number }[]): boolean {
 	return (links ?? []).some(l => l.Amount !== null && l.Amount !== undefined);
 }
+
+/** Texto do diálogo de estorno de um vínculo de compra; vínculo só do contrato não tem romaneio. */
+export function purchaseReverseDescription(
+	link: { ContractCode: string; StorageTransactionCode: string; Quantity: number; Amount: number }): string {
+	const delivery = link.StorageTransactionCode ? `romaneio ${link.StorageTransactionCode}` : "sem romaneio";
+	return `Contrato ${link.ContractCode || "-"}, ${delivery}: ${formatKg(link.Quantity)} kg e ${formatBrl(link.Amount)}.`;
+}

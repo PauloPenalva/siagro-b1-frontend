@@ -52,7 +52,8 @@ import {
 import {
   PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
   normalizePurchaseCoverage, normalizePurchaseCoverageContractOptions, normalizePurchaseCoverageDeliveries,
-  purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, validatePurchaseDistribution,
+  purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, purchaseReverseDescription,
+  validatePurchaseDistribution,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { BaseController } from "./BaseController";
 
@@ -751,11 +752,7 @@ export default class Detail extends BaseController {
         MessageBox.error(message.text);
       }
     } finally {
-      try {
-        await ctx.requestRefresh();
-      } catch {
-        // a releitura falhar não pode deixar a tela ocupada
-      }
+      await this.requestRefreshQuietly(ctx);
       void this.refreshDetailNfe(false);
       this.setBusy(false);
     }
@@ -1257,12 +1254,19 @@ export default class Detail extends BaseController {
     }
   }
 
-  /** Relê o documento; a releitura falhar não pode deixar a tela ocupada nem esconder o erro original. */
+  /**
+   * Relê o documento; a releitura falhar não pode deixar a tela ocupada nem esconder o erro original. É o ponto único
+   * da releitura depois de uma ação do documento: a "Cobertura fiscal" é relida junto (confirmar, estornar, cancelar,
+   * emitir NF-e mudam os vínculos), na falha também, que o servidor pode ter mudado o estado. Sem a chave ligada a
+   * seção não faz nada.
+   */
   private async requestRefreshQuietly(ctx: Context): Promise<void> {
     try {
       await ctx.requestRefresh();
     } catch {
       // segue com o que já está na tela
+    } finally {
+      void this._coverage.refresh();
     }
   }
 
@@ -1733,8 +1737,7 @@ export default class Detail extends BaseController {
       Reason: "",
       Touched: false,
       Busy: false,
-      Description: `Contrato ${link.ContractCode || "-"}, romaneio ${link.StorageTransactionCode || "-"}: `
-        + `${formatKg(link.Quantity)} kg e ${formatBrl(link.Amount)}.`,
+      Description: purchaseReverseDescription(link),
     });
     this._coverageReverseDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_REVERSE_DIALOG);
     this._coverageReverseDialog.open();

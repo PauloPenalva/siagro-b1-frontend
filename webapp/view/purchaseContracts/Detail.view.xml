@@ -318,10 +318,15 @@
       </uxap:ObjectPageSection>
       <uxap:ObjectPageSection titleUppercase="false" title="Entregas">
 				<uxap:subSections>
+					<!-- GAC-1226: painel "Cobertura fiscal" acima da tabela, em subseção própria: os blocos de uma mesma
+					     subseção ficam lado a lado em colunas. Desligada, a subseção some e não ocupa espaço. -->
+					<uxap:ObjectPageSubSection visible="{= ${coverage>/Enabled} === true }">
+            <uxap:blocks>
+              <core:Fragment fragmentName="siagrob1.view.purchaseContracts.fragments.PurchaseContractFiscalCoverage" type="XML" />
+            </uxap:blocks>
+					</uxap:ObjectPageSubSection>
 					<uxap:ObjectPageSubSection>
             <uxap:blocks>
-              <!-- GAC-1226: painel "Cobertura fiscal" acima da tabela; só aparece com a cobertura de compra ligada. -->
-              <core:Fragment fragmentName="siagrob1.view.purchaseContracts.fragments.PurchaseContractFiscalCoverage" type="XML" />
               <core:Fragment fragmentName="siagrob1.view.purchaseContracts.fragments.PurchaseContractAllocations" type="XML" />
             </uxap:blocks>
 					</uxap:ObjectPageSubSection>

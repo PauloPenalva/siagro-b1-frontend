@@ -2,7 +2,7 @@ import {
 	normalizePurchaseCoverage, normalizePurchaseContractCoverage, normalizePurchaseCoverageDeliveries,
 	normalizePurchaseCoverageContractOptions, purchaseCarrierText, purchaseLinkLimits, purchaseDistributionPayload,
 	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine, purchaseCoverageView, purchaseLinkSeed,
-	normalizePurchaseContractSummary, purchaseContractCoverageView, purchaseDeliveryLinks, reconciliationShowsCoverage,
+	normalizePurchaseContractSummary, purchaseContractCoverageView, purchaseReverseDescription, purchaseDeliveryLinks, reconciliationShowsCoverage,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { normalizeCoverageOptions, proportionalLinkAmount, validateLink } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -361,4 +361,14 @@ QUnit.test("colunas R$/Situação/Contrato só quando o vínculo traz R$ (chave 
 	assert.strictEqual(reconciliationShowsCoverage([]), false);
 	assert.strictEqual(reconciliationShowsCoverage(undefined), false);
 	assert.strictEqual(reconciliationShowsCoverage([{ Amount: undefined }]), false);
+});
+
+QUnit.module("PurchaseCoverageHelpers - estorno");
+
+QUnit.test("descrição do estorno: vínculo sem romaneio diz 'sem romaneio'", function (assert) {
+	assert.strictEqual(purchaseReverseDescription({ ContractCode: "00003697", StorageTransactionCode: "", Quantity: 1000, Amount: 2000 }),
+		"Contrato 00003697, sem romaneio: 1.000 kg e R$ 2.000,00.");
+	assert.strictEqual(purchaseReverseDescription({ ContractCode: "C-1", StorageTransactionCode: "R-9", Quantity: 500, Amount: 10 }),
+		"Contrato C-1, romaneio R-9: 500 kg e R$ 10,00.");
+	assert.ok(purchaseReverseDescription({ ContractCode: "", StorageTransactionCode: null, Quantity: 1, Amount: 1 }).startsWith("Contrato -, sem romaneio:"));
 });
