@@ -7,15 +7,14 @@ import Sorter from "sap/ui/model/Sorter";
 import Context from "sap/ui/model/odata/v4/Context";
 import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import Spreadsheet from "sap/ui/export/Spreadsheet";
-import { Column as ExportColumn, EdmType } from "sap/ui/export/library";
 import CommonController from "siagrob1/controller/common/CommonController";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataValue, readErrorMessage, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
   canEnter, coverageGate, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
-  sapEntryStep, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
-  syncNowOutcome, syncStatusView,
+  sapEntryStep, sapReceivedDfeExportColumns, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter,
+  SAP_RECEIVED_DFE_LIST_SELECT, syncNowOutcome, syncStatusView,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -73,7 +72,13 @@ export default class Main extends CommonController {
     return this.table().getBinding("rows") as ODataListBinding;
   }
 
+  /**
+   * Na volta à tela o UI5 recria o binding da visita anterior ao pôr a view no container, antes deste evento. Soltar as
+   * linhas já, antes de qualquer `await`, impede que ele consulte o servidor enquanto a configuração é lida.
+   */
   private async routeMatched(): Promise<void> {
+    this.table().unbindRows();
+
     const options = await requestFiscalCoverageOptions();
     this.canManage = options.CanManage;
     // Falha na leitura não guarda as opções: é o que a separa de "desligada".
@@ -83,7 +88,7 @@ export default class Main extends CommonController {
     this.viewModel().setProperty("/readFailed", gate.readFailed);
 
     if (!gate.enabled) {
-      this.table().unbindRows();
+      this.table().unbindRows(); // "Pesquisar" durante a leitura acima pode ter ligado de novo
       this.table().clearSelection();
       this.viewModel().setProperty("/status", "");
       this.viewModel().setProperty("/unmapped", "");
@@ -307,6 +312,8 @@ export default class Main extends CommonController {
         return;
       }
       this.navTo("purchaseInvoicesDetail", { id });
+    } catch (error) {
+      MessageBox.error((error as Error)?.message || "Não foi possível localizar o Documento de Entrada.");
     } finally {
       this.setBusy(false);
     }
@@ -322,27 +329,13 @@ export default class Main extends CommonController {
       return;
     }
 
-    const columns: ExportColumn[] = [
-      { label: "Emissão", property: "IssueDate", type: EdmType.Date, format: "dd/mm/yyyy" },
-      { label: "CNPJ", property: "IssuerTaxId", type: EdmType.String },
-      { label: "Emitente", property: "IssuerName", type: EdmType.String },
-      { label: "Número", property: "Number", type: EdmType.Number },
-      { label: "Série", property: "Series", type: EdmType.String },
-      { label: "Valor", property: "TotalValue", type: EdmType.Number, scale: 2, delimiter: true },
-      { label: "CFOP", property: "Cfop", type: EdmType.String },
-      { label: "Lançada no SAP", property: "SapPosting", type: EdmType.String },
-      { label: "Situação do vínculo", property: "CoverageText", type: EdmType.String },
-      { label: "Situação da NF-e", property: "SituationText", type: EdmType.String },
-      { label: "Chave de acesso", property: "AccessKey", type: EdmType.String },
-    ];
-
     this.setBusy(true);
     try {
       const contexts = await binding.requestContexts(0, Infinity);
       const sheet = new Spreadsheet({
         dataSource: sapReceivedDfeExportRows(contexts.map(c => c.getObject() as Record<string, unknown>)),
         fileName: "NF-e recebidas.xlsx",
-        workbook: { columns, context: { sheetName: "NF-e" } },
+        workbook: { columns: sapReceivedDfeExportColumns(), context: { sheetName: "NF-e" } },
       });
       await sheet.build().finally(() => sheet.destroy());
     } catch (error) {

@@ -1,7 +1,12 @@
+import MessageBox from "sap/m/MessageBox";
 import XMLView from "sap/ui/core/mvc/XMLView";
+import { EdmType } from "sap/ui/export/library";
+import Table from "sap/ui/table/Table";
+import Main from "siagrob1/controller/sapReceivedDfes/Main.controller";
+import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
 	canEnter, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
-	sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
+	sapReceivedDfeExportColumns, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
 	syncNowOutcome, syncStatusText, syncStatusView, unmappedCompaniesText, coverageGate, sapEntryStep,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 
@@ -150,6 +155,16 @@ QUnit.test("linhas do Excel saem com os textos da tela", function (assert) {
 	assert.strictEqual(row.IssuerName, "Fulano");
 });
 
+// O Spreadsheet descarta `utc` em EdmType.Date e usa o dia em UTC: nota emitida depois das 21h sairia no dia seguinte.
+QUnit.test("Excel: a emissao sai no dia local, como na tela", function (assert) {
+	const columns = sapReceivedDfeExportColumns();
+
+	assert.deepEqual(columns.filter(c => c.property === "IssueDate"),
+		[{ label: "Emissão", property: "IssueDate", type: EdmType.DateTime, utc: false, format: "dd/mm/yyyy" }]);
+	assert.notOk(columns.some(c => c.type === EdmType.Date), "nenhuma coluna de data em UTC");
+	assert.strictEqual(columns.length, 11);
+});
+
 QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert) {
 	const done = assert.async();
 	const url = sap.ui.require.toUrl("siagrob1/view/sapReceivedDfes/Main.view.xml");
@@ -158,12 +173,58 @@ QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert
 		.then(xml => XMLView.create({ definition: xml.replace(/controllerName="[^"]*"/, "") }))
 		.then(view => {
 			assert.ok(view.byId("sapReceivedDfesTable"), "tabela");
+			assert.notOk((view.byId("sapReceivedDfesTable") as Table).isBound("rows"), "linhas ligadas so pelo controller");
 			assert.ok(view.byId("sapReceivedDfesFb"), "filterbar");
 			view.destroy();
 			done();
 		})
 		.catch((error: unknown) => {
 			assert.ok(false, (error as Error)?.message ?? "falha");
+			done();
+		});
+});
+
+type MainInternals = { routeMatched(): Promise<void>; onOpenEntry(ev: unknown): Promise<void> };
+
+const main = Main.prototype as unknown as MainInternals;
+const messageBox = MessageBox as unknown as Record<string, unknown>;
+
+QUnit.module("sapReceivedDfes/Main - controller", {
+	beforeEach(this: { fetch: typeof window.fetch; error: unknown }) {
+		this.fetch = window.fetch;
+		this.error = messageBox.error;
+	},
+	afterEach(this: { fetch: typeof window.fetch; error: unknown }) {
+		window.fetch = this.fetch;
+		messageBox.error = this.error;
+		invalidateFiscalCoverageOptions();
+	},
+});
+
+QUnit.test("volta a rota: solta as linhas da visita anterior antes de qualquer espera", function (assert) {
+	invalidateFiscalCoverageOptions();
+	window.fetch = () => new Promise<Response>(() => undefined); // a configuracao nao responde
+	const calls: string[] = [];
+
+	void main.routeMatched.call({ table: () => ({ unbindRows: () => calls.push("unbindRows") }) });
+
+	assert.deepEqual(calls, ["unbindRows"]);
+});
+
+QUnit.test("Ver entrada: falha de rede vira mensagem e libera a tela", function (assert) {
+	const done = assert.async();
+	window.fetch = () => Promise.reject(new Error("Failed to fetch"));
+	const messages: unknown[] = [];
+	messageBox.error = (message: unknown) => { messages.push(message); };
+	const busy: boolean[] = [];
+
+	void main.onOpenEntry.call(
+		{ api: { purchaseInvoicesLookup: "/x" }, setBusy: (value: boolean) => busy.push(value) },
+		{ getSource: () => ({ getBindingContext: () => ({ getProperty: () => 10 }) }) })
+		.catch(() => assert.ok(false, "a falha escapou da tela"))
+		.then(() => {
+			assert.deepEqual(messages, ["Failed to fetch"]);
+			assert.deepEqual(busy, [true, false]);
 			done();
 		});
 });

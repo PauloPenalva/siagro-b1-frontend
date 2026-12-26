@@ -1,3 +1,4 @@
+import { Column as ExportColumn, EdmType } from "sap/ui/export/library";
 import { FetchResult, odataProp, odataValue } from "siagrob1/helpers/FetchHelpers";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -163,6 +164,26 @@ type ExportSource = {
 	Situation?: string;
 	[key: string]: unknown;
 };
+
+/**
+ * Colunas do Excel, na ordem da planilha. `IssueDate` carrega a hora: `EdmType.Date` usa o dia em UTC (e o Spreadsheet
+ * descarta o `utc` dele), e a nota emitida depois das 21h saía no dia seguinte. `DateTime` com `utc: false` é o dia da tela.
+ */
+export function sapReceivedDfeExportColumns(): ExportColumn[] {
+	return [
+		{ label: "Emissão", property: "IssueDate", type: EdmType.DateTime, utc: false, format: "dd/mm/yyyy" },
+		{ label: "CNPJ", property: "IssuerTaxId", type: EdmType.String },
+		{ label: "Emitente", property: "IssuerName", type: EdmType.String },
+		{ label: "Número", property: "Number", type: EdmType.Number },
+		{ label: "Série", property: "Series", type: EdmType.String },
+		{ label: "Valor", property: "TotalValue", type: EdmType.Number, scale: 2, delimiter: true },
+		{ label: "CFOP", property: "Cfop", type: EdmType.String },
+		{ label: "Lançada no SAP", property: "SapPosting", type: EdmType.String },
+		{ label: "Situação do vínculo", property: "CoverageText", type: EdmType.String },
+		{ label: "Situação da NF-e", property: "SituationText", type: EdmType.String },
+		{ label: "Chave de acesso", property: "AccessKey", type: EdmType.String },
+	];
+}
 
 /** Linhas do Excel: as colunas calculadas (lançamento, vínculo, cancelamento) saem com os textos da tela. */
 export function sapReceivedDfeExportRows(rows: ExportSource[]): Record<string, unknown>[] {
