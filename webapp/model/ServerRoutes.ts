@@ -554,6 +554,9 @@ export default {
   receivedDfesSync: '/odata/ReceivedDfesSync',
   receivedDfesManifest: '/odata/ReceivedDfesManifest',
   receivedDfesXml: '/odata/ReceivedDfesXml',
+  // Caixa "NF-e recebidas" do SAPB1 (GAC-1226); o XML sai da mesma receivedDfesXml.
+  sapReceivedDfesSyncStatus: '/odata/SapReceivedDfesSyncStatus()',
+  sapReceivedDfesSyncNow: '/odata/SapReceivedDfesSyncNow',
   branchDfeSyncStates: '/odata/BranchDfeSyncStates',
   branchDfeSyncStatesSetSchedule: '/odata/BranchDfeSyncStatesSetSchedule',
   purchaseInvoicesLookup: '/odata/PurchaseInvoices',

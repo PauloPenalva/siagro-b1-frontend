@@ -654,6 +654,11 @@
           "target": "receivedDfes"
         },
         {
+          "pattern": "sap-received-dfes",
+          "name": "sapReceivedDfes",
+          "target": "sapReceivedDfes"
+        },
+        {
           "pattern": "warehouse-reconciliations/new",
           "name": "warehouseReconciliationsNew",
           "target": "warehouseReconciliationsNew"
@@ -2348,6 +2353,12 @@
           "id": "receivedDfes",
           "level": 1,
           "name": "siagrob1.view.receivedDfes.Main",
+          "clearControlAggregation": true
+        },
+        "sapReceivedDfes": {
+          "id": "sapReceivedDfes",
+          "level": 1,
+          "name": "siagrob1.view.sapReceivedDfes.Main",
           "clearControlAggregation": true
         },
         "warehouseReconciliationsNew": {

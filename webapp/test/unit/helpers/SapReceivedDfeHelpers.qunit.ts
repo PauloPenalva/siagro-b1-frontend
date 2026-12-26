@@ -1,0 +1,150 @@
+import XMLView from "sap/ui/core/mvc/XMLView";
+import {
+	canEnter, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
+	sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
+	syncError, syncStatusText, syncStatusView, unmappedCompaniesText,
+} from "siagrob1/helpers/SapReceivedDfeHelpers";
+
+const filter = (overrides: Partial<SapReceivedDfeFilter> = {}): SapReceivedDfeFilter => ({
+	BranchCode: "01", DateFrom: "", DateTo: "", Issuer: "", Number: "", AccessKey: "",
+	CoverageSituations: [], Posted: "", IncludeCancelled: false, ...overrides,
+});
+
+const DEFAULT_FILTER = "BranchCode eq '01' and Situation ne 'Cancelled'";
+
+QUnit.module("SapReceivedDfeHelpers - NF-e recebidas do SAP");
+
+QUnit.test("filial sempre no filtro e canceladas fora por padrao", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter()), DEFAULT_FILTER);
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ BranchCode: "" })),
+		"BranchCode eq '' and Situation ne 'Cancelled'", "sem filial a lista fica vazia, nunca de todas as filiais");
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ IncludeCancelled: true })), "BranchCode eq '01'");
+});
+
+QUnit.test("lancada no SAP: sim e nao (rascunho conta como nao)", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Posted: "yes" })),
+		`${DEFAULT_FILTER} and SapDocEntry ne null and SapIsDraft eq false`);
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Posted: "no" })),
+		`${DEFAULT_FILTER} and (SapDocEntry eq null or SapIsDraft eq true)`);
+});
+
+QUnit.test("varias situacoes do vinculo viram um grupo de or", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ CoverageSituations: ["None", "Partial"] })),
+		`${DEFAULT_FILTER} and (CoverageSituation eq 'None' or CoverageSituation eq 'Partial')`);
+});
+
+QUnit.test("fornecedor busca em nome, CNPJ e codigo, com aspas dobradas", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Issuer: " D'Avila " })),
+		`${DEFAULT_FILTER} and (contains(IssuerName,'D''Avila') or contains(IssuerTaxId,'D''Avila') or contains(CardCode,'D''Avila'))`);
+});
+
+QUnit.test("CNPJ digitado com mascara procura o CNPJ so por digitos", function (assert) {
+	assert.ok(sapReceivedDfeListFilter(filter({ Issuer: "12.345.678/0001-90" }))
+		.includes("contains(IssuerTaxId,'12345678000190')"));
+	assert.ok(sapReceivedDfeListFilter(filter({ Issuer: "F000123" }))
+		.includes("contains(IssuerTaxId,'F000123')"), "codigo com letra nao vira busca de CNPJ por digitos");
+});
+
+QUnit.test("periodo usa a meia-noite local e inclui o ultimo dia inteiro", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ DateFrom: "2026-03-01", DateTo: "2026-03-31" })),
+		`${DEFAULT_FILTER} and IssueDate ge ${new Date(2026, 2, 1).toISOString()}`
+		+ ` and IssueDate lt ${new Date(2026, 3, 1).toISOString()}`);
+});
+
+QUnit.test("numero e chave de acesso", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Number: " 000123 ", AccessKey: "3526 1212" })),
+		`${DEFAULT_FILTER} and Number eq 123 and contains(AccessKey,'35261212')`);
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Number: "abc" })), DEFAULT_FILTER);
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ Number: "9999999999" })), DEFAULT_FILTER, "estoura o Int32");
+	assert.strictEqual(isIgnoredSapReceivedDfeNumber("abc"), true);
+	assert.strictEqual(isIgnoredSapReceivedDfeNumber("9999999999"), true);
+	assert.strictEqual(isIgnoredSapReceivedDfeNumber("123"), false);
+	assert.strictEqual(isIgnoredSapReceivedDfeNumber(""), false);
+});
+
+QUnit.test("texto e estado da situacao do vinculo", function (assert) {
+	assert.deepEqual(["None", "Partial", "Complete"].map(coverageSituationText), ["Sem vínculo", "Parcial", "Concluído"]);
+	assert.deepEqual(["None", "Partial", "Complete"].map(coverageSituationState), ["Warning", "Information", "Success"]);
+	assert.strictEqual(coverageSituationText(undefined), "");
+	assert.strictEqual(coverageSituationState(undefined), "None");
+});
+
+QUnit.test("lancamento no SAP", function (assert) {
+	assert.strictEqual(sapPostingText(null, false), "");
+	assert.strictEqual(sapPostingText(undefined, undefined), "");
+	assert.strictEqual(sapPostingText(10, false), "Lançada");
+	assert.strictEqual(sapPostingText(10, true), "Rascunho");
+});
+
+QUnit.test("texto da ultima atualizacao, com e sem falha", function (assert) {
+	assert.strictEqual(syncStatusText({ LastSuccessAt: "2026-12-26T14:05:00" }), "Última atualização em 26/12/2026 14:05");
+	assert.strictEqual(syncStatusText({ LastSuccessAt: "2026-12-26T14:05:00", LastError: "sem conexão" }),
+		"Última atualização em 26/12/2026 14:05 — falhou: sem conexão");
+	assert.strictEqual(syncStatusText({}), "Ainda sem atualização");
+	assert.strictEqual(syncStatusText({ LastError: "sem conexão" }), "Ainda sem atualização — falhou: sem conexão");
+});
+
+QUnit.test("aviso de empresas do add-on sem filial", function (assert) {
+	assert.strictEqual(unmappedCompaniesText(0), "");
+	assert.strictEqual(unmappedCompaniesText(undefined), "");
+	assert.strictEqual(unmappedCompaniesText(2),
+		"Há 2 empresa(s) do add-on fiscal sem filial correspondente no Siagro. As notas delas não entram na caixa.");
+});
+
+QUnit.test("estado e erro da copia lidos em PascalCase e camelCase", function (assert) {
+	const expected = {
+		status: "Última atualização em 26/12/2026 14:05 — falhou: x",
+		unmapped: "Há 1 empresa(s) do add-on fiscal sem filial correspondente no Siagro. As notas delas não entram na caixa.",
+	};
+	assert.deepEqual(syncStatusView({ LastSuccessAt: "2026-12-26T14:05:00", LastError: "x", UnmappedCompanies: 1 }), expected);
+	assert.deepEqual(syncStatusView({ lastSuccessAt: "2026-12-26T14:05:00", lastError: "x", unmappedCompanies: 1 }), expected);
+	assert.strictEqual(syncError({ Error: "falhou" }), "falhou");
+	assert.strictEqual(syncError({ error: "falhou" }), "falhou");
+	assert.strictEqual(syncError({ newDocuments: 1, error: null }), "");
+});
+
+QUnit.test("Dar entrada exige linha, permissao, NF nao cancelada e sem entrada", function (assert) {
+	const row = { Situation: "Authorized", PurchaseInvoiceDocEntry: null as number };
+	assert.strictEqual(canEnter(row, true), true);
+	assert.strictEqual(canEnter(null, true), false, "sem linha");
+	assert.strictEqual(canEnter({ ...row, Situation: "Cancelled" }, true), false, "cancelada");
+	assert.strictEqual(canEnter({ ...row, PurchaseInvoiceDocEntry: 7 }, true), false, "ja com entrada");
+	assert.strictEqual(canEnter(row, false), false, "sem permissao");
+});
+
+QUnit.test("$select pede o que o controller le da linha e o Excel exporta", function (assert) {
+	const selected = SAP_RECEIVED_DFE_LIST_SELECT.split(",");
+	["Id", "Situation", "PurchaseInvoiceDocEntry", "AccessKey", "SapDocEntry", "SapIsDraft"]
+		.forEach(name => assert.ok(selected.includes(name), name));
+});
+
+QUnit.test("linhas do Excel saem com os textos da tela", function (assert) {
+	const [row] = sapReceivedDfeExportRows([{
+		IssueDate: "2026-12-01T00:00:00-03:00", IssuerName: "Fulano", SapDocEntry: 5, SapIsDraft: true,
+		CoverageSituation: "Partial", Situation: "Cancelled", TotalValue: "10.50",
+	}]);
+	assert.strictEqual(row.SapPosting, "Rascunho");
+	assert.strictEqual(row.CoverageText, "Parcial");
+	assert.strictEqual(row.SituationText, "Cancelada");
+	assert.strictEqual(row.TotalValue, 10.5);
+	assert.strictEqual((row.IssueDate as Date).getTime(), new Date("2026-12-01T00:00:00-03:00").getTime());
+	assert.strictEqual(row.IssuerName, "Fulano");
+});
+
+QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert) {
+	const done = assert.async();
+	const url = sap.ui.require.toUrl("siagrob1/view/sapReceivedDfes/Main.view.xml");
+	void fetch(url)
+		.then(response => response.text())
+		.then(xml => XMLView.create({ definition: xml.replace(/controllerName="[^"]*"/, "") }))
+		.then(view => {
+			assert.ok(view.byId("sapReceivedDfesTable"), "tabela");
+			assert.ok(view.byId("sapReceivedDfesFb"), "filterbar");
+			view.destroy();
+			done();
+		})
+		.catch((error: unknown) => {
+			assert.ok(false, (error as Error)?.message ?? "falha");
+			done();
+		});
+});

@@ -1,0 +1,170 @@
+import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
+import formatter from "siagrob1/model/formatter";
+
+/**
+ * Regras de tela da caixa "NF-e recebidas" do SAPB1 (GAC-1226), puras para teste.
+ */
+
+export interface SapReceivedDfeFilter {
+	BranchCode: string;
+	DateFrom: string;
+	DateTo: string;
+	Issuer: string;
+	Number: string;
+	AccessKey: string;
+	CoverageSituations: string[];
+	Posted: "" | "yes" | "no";
+	IncludeCancelled: boolean;
+}
+
+/**
+ * `$select` explícito da lista. `Id`, `Situation`, `BranchCode` e `CardCode` não têm coluna: sem estar aqui, o
+ * controller leria `undefined` da linha (ou dispararia uma late property).
+ */
+export const SAP_RECEIVED_DFE_LIST_SELECT = "Id,BranchCode,CardCode,AccessKey,IssuerTaxId,IssuerName,IssueDate,Number,"
+	+ "Series,TotalValue,Cfop,Situation,SapDocEntry,SapIsDraft,CoverageSituation,PurchaseInvoiceDocEntry";
+
+/** `Number` é Edm.Int32 no servidor. */
+const MAX_INT32 = 2147483647;
+
+const esc = (value: string): string => value.replace(/'/g, "''");
+
+const parseNumber = (value: string): number => {
+	const text = (value ?? "").trim();
+	const number = Number(text);
+	return /^\d+$/.test(text) && number <= MAX_INT32 ? number : null;
+};
+
+/** Número digitado que o filtro ignora (a tela avisa o usuário). */
+export function isIgnoredSapReceivedDfeNumber(value: string): boolean {
+	return !!value?.trim() && parseNumber(value) === null;
+}
+
+/** Meia-noite local do dia `yyyy-MM-dd`, deslocada em `days`. */
+const localMidnight = (date: string, days = 0): string => {
+	const [y, m, d] = date.split("-").map(Number);
+	return new Date(y, m - 1, d + days).toISOString();
+};
+
+/**
+ * `$filter` cru da lista. A filial entra SEMPRE (o servidor não filtra por filial; sem ela a lista fica vazia).
+ * Enums vão como `eq 'valor'`. "Emissão até" inclui o dia inteiro: `lt` à meia-noite do dia seguinte.
+ */
+export function sapReceivedDfeListFilter(f: SapReceivedDfeFilter): string {
+	const filters: string[] = [`BranchCode eq '${esc((f.BranchCode ?? "").trim())}'`];
+
+	if (!f.IncludeCancelled) {
+		filters.push("Situation ne 'Cancelled'");
+	}
+	if (f.DateFrom) {
+		filters.push(`IssueDate ge ${localMidnight(f.DateFrom)}`);
+	}
+	if (f.DateTo) {
+		filters.push(`IssueDate lt ${localMidnight(f.DateTo, 1)}`);
+	}
+
+	const issuer = f.Issuer?.trim();
+	if (issuer) {
+		// Só dígitos e pontuação = CNPJ/CPF digitado com máscara; o banco guarda só os dígitos.
+		const digits = /^[\d./\- ]+$/.test(issuer) ? issuer.replace(/\D/g, "") : "";
+		const text = esc(issuer);
+		filters.push(`(contains(IssuerName,'${text}') or contains(IssuerTaxId,'${digits || text}')`
+			+ ` or contains(CardCode,'${text}'))`);
+	}
+
+	const number = parseNumber(f.Number);
+	if (number !== null) {
+		filters.push(`Number eq ${number}`);
+	}
+
+	const accessKey = (f.AccessKey ?? "").replace(/\s/g, "");
+	if (accessKey) {
+		filters.push(`contains(AccessKey,'${esc(accessKey)}')`);
+	}
+
+	const coverage = anyOfFilter("CoverageSituation", f.CoverageSituations);
+	if (coverage) {
+		filters.push(coverage);
+	}
+
+	if (f.Posted === "yes") {
+		filters.push("SapDocEntry ne null and SapIsDraft eq false");
+	} else if (f.Posted === "no") {
+		filters.push("(SapDocEntry eq null or SapIsDraft eq true)");
+	}
+
+	return filters.join(" and ");
+}
+
+const COVERAGE_TEXT: Record<string, string> = { None: "Sem vínculo", Partial: "Parcial", Complete: "Concluído" };
+const COVERAGE_STATE: Record<string, string> = { None: "Warning", Partial: "Information", Complete: "Success" };
+
+export const coverageSituationText = (v: string): string => COVERAGE_TEXT[v] ?? v ?? "";
+export const coverageSituationState = (v: string): string => COVERAGE_STATE[v] ?? "None";
+
+export function sapPostingText(docEntry: number, isDraft: boolean): string {
+	if (docEntry === null || docEntry === undefined) {
+		return "";
+	}
+	return isDraft ? "Rascunho" : "Lançada";
+}
+
+export function syncStatusText(s: { LastSuccessAt?: string; LastError?: string }): string {
+	const last = s.LastSuccessAt
+		? `Última atualização em ${formatter.formatDateTime(s.LastSuccessAt)}`
+		: "Ainda sem atualização";
+	return s.LastError ? `${last} — falhou: ${s.LastError}` : last;
+}
+
+export function unmappedCompaniesText(n: number): string {
+	return n > 0
+		? `Há ${n} empresa(s) do add-on fiscal sem filial correspondente no Siagro. As notas delas não entram na caixa.`
+		: "";
+}
+
+/** Lê uma propriedade de resposta crua do OData, que pode vir em PascalCase ou camelCase. */
+const prop = <T>(obj: unknown, name: string): T => {
+	const o = (obj ?? {}) as Record<string, unknown>;
+	return (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) as T;
+};
+
+/** Textos da barra e do aviso a partir da resposta de `SapReceivedDfesSyncStatus()`. */
+export function syncStatusView(raw: unknown): { status: string; unmapped: string } {
+	return {
+		status: syncStatusText({
+			LastSuccessAt: prop<string>(raw, "LastSuccessAt"),
+			LastError: prop<string>(raw, "LastError"),
+		}),
+		unmapped: unmappedCompaniesText(prop<number>(raw, "UnmappedCompanies")),
+	};
+}
+
+/** `Error` do resultado de `SapReceivedDfesSyncNow`; vazio quando a cópia rodou sem falha. */
+export const syncError = (raw: unknown): string => prop<string>(raw, "Error") ?? "";
+
+export function canEnter(
+	row: { Situation: string; PurchaseInvoiceDocEntry: number }, canManage: boolean): boolean {
+	return !!row && canManage === true && row.Situation !== "Cancelled" && (row.PurchaseInvoiceDocEntry ?? null) === null;
+}
+
+type ExportSource = {
+	IssueDate?: string;
+	TotalValue?: number | string;
+	SapDocEntry?: number;
+	SapIsDraft?: boolean;
+	CoverageSituation?: string;
+	Situation?: string;
+	[key: string]: unknown;
+};
+
+/** Linhas do Excel: as colunas calculadas (lançamento, vínculo, cancelamento) saem com os textos da tela. */
+export function sapReceivedDfeExportRows(rows: ExportSource[]): Record<string, unknown>[] {
+	return rows.map(row => ({
+		...row,
+		IssueDate: row.IssueDate ? new Date(row.IssueDate) : null,
+		TotalValue: row.TotalValue === null || row.TotalValue === undefined ? null : Number(row.TotalValue),
+		SapPosting: sapPostingText(row.SapDocEntry, row.SapIsDraft),
+		CoverageText: coverageSituationText(row.CoverageSituation),
+		SituationText: row.Situation === "Cancelled" ? "Cancelada" : row.Situation === "Denied" ? "Denegada" : "Autorizada",
+	}));
+}

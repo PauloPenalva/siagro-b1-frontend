@@ -94,3 +94,4 @@ import "./helpers/PurchaseCoverageHelpers.qunit";
 import "./helpers/LatestRequest.qunit";
 import "./helpers/CustomerReturnDialog.qunit";
 import "./helpers/AccountingAdjustmentDialog.qunit";
+import "./helpers/SapReceivedDfeHelpers.qunit";
