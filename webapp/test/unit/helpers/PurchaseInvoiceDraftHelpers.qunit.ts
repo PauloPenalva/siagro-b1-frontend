@@ -2,7 +2,7 @@ import {
 	blankItemRow, complementedItemLabel, complementedItemLabels, complementLineFrom, draftItemRows, formatComplementedItem,
 	formatContractCode, inheritedContracts, isLineContractEditable, isOtherPurchaseDocument, isOtherPurchaseEligible,
 	missingUnitOfMeasureMessage, suggestedUnitOfMeasure, toNumber,
-	unitSuggestionToApply, withEntry
+	unitSuggestionToApply, withEntry, entryDraftBranch, entryOriginRoute
 } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
 import { PurchaseInvoiceComplementCandidate } from "siagrob1/types/PurchaseInvoiceComplementCandidate";
 
@@ -222,4 +222,20 @@ QUnit.test("contrato da linha do complemento de valor trava na natureza de outra
 	const eligible = isOtherPurchaseEligible("ValueComplement", false);
 	assert.strictEqual(isLineContractEditable(true, false, null, {}, 7, otherUsages, eligible), false, "outra compra");
 	assert.strictEqual(isLineContractEditable(true, false, null, {}, 3, otherUsages, eligible), true, "natureza de contrato");
+});
+
+QUnit.module("PurchaseInvoiceDraftHelpers - origem da entrada (GAC-1226 A2)");
+
+QUnit.test("cancelar volta para a tela de onde a entrada veio", function (assert) {
+	assert.strictEqual(entryOriginRoute(undefined, undefined), "purchaseInvoices", "lista, como sempre");
+	assert.strictEqual(entryOriginRoute("7", undefined), "receivedDfes", "Manifestacao, como sempre");
+	assert.strictEqual(entryOriginRoute("7", "sap"), "sapReceivedDfes");
+	assert.strictEqual(entryOriginRoute("7", "outro"), "receivedDfes");
+});
+
+QUnit.test("filial da linha da caixa so na entrada vinda do SAP", function (assert) {
+	assert.strictEqual(entryDraftBranch("sap", "02", "01"), "02");
+	assert.strictEqual(entryDraftBranch("sap", "", "01"), "01");
+	assert.strictEqual(entryDraftBranch("sap", undefined, "01"), "01");
+	assert.strictEqual(entryDraftBranch(undefined, "02", "01"), "01", "STANDALONE segue com a filial da sessao");
 });

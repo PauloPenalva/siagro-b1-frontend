@@ -107,12 +107,20 @@
 						<MessageStrip class="sapUiTinyMargin" showIcon="true" type="Warning"
 							visible="{view>/disabled}"
 							text="A cobertura fiscal de compra está desligada na Integração SAP."/>
+						<MessageStrip class="sapUiTinyMargin" showIcon="true" type="Error"
+							visible="{view>/readFailed}"
+							text="Não foi possível ler a configuração da cobertura fiscal. Recarregue a tela."/>
 						<MessageStrip class="sapUiTinyMargin" showIcon="true" type="Warning"
 							visible="{= ${view>/unmapped} !== '' }"
 							text="{view>/unmapped}"/>
 						<OverflowToolbar>
 							<Title id="sapReceivedDfesTitle" text="NF-e recebidas do SAP"/>
-							<Text text="{view>/status}" wrapping="false"/>
+							<!-- Largura fixa: um erro longo da cópia não pode empurrar os botões para o overflow. -->
+							<Text text="{view>/status}" tooltip="{view>/status}" wrapping="false" width="22rem">
+								<layoutData>
+									<OverflowToolbarLayoutData shrinkable="true" minWidth="6rem"/>
+								</layoutData>
+							</Text>
 							<ToolbarSpacer/>
 							<Button type="Emphasized" icon="sap-icon://synchronize" text="Atualizar agora" enabled="{view>/enabled}" press=".onSyncNow"/>
 							<ToolbarSeparator/>

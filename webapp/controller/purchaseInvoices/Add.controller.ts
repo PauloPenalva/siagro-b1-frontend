@@ -8,9 +8,9 @@ import Table from "sap/ui/table/Table";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import formatter from "siagrob1/model/formatter";
 import { isComplementType, missingUsageMessage } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
-import { blankItemRow, draftItemRows, ImportedInvoiceItem, remittanceNumbersByItem, toNumber } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
+import { blankItemRow, draftItemRows, entryDraftBranch, entryOriginRoute, ImportedInvoiceItem, remittanceNumbersByItem, toNumber } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
 import { Route$PatternMatchedEvent } from "sap/ui/core/routing/Route";
-import { odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
+import { odataProp, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { BaseController } from "./BaseController";
 
@@ -58,8 +58,8 @@ export default class Add extends BaseController {
   /** Série Automático padrão de PurchaseInvoice, pré-selecionada em todo rascunho novo. */
   private defaultDocNumberKey: string;
 
-  /** Verdadeiro quando a inclusão veio da Manifestação do Destinatário (`?dfe=`): o cancelar volta para lá. */
-  private openedFromReceivedDfe = false;
+  /** Para onde o "Cancelar" volta: a lista, a Manifestação do Destinatário (`?dfe=`) ou a caixa do SAPB1 (`from=sap`). */
+  private originRoute = "purchaseInvoices";
 
   onInit(): void {
     this.bindTransportGroupVisibility();
@@ -69,21 +69,23 @@ export default class Add extends BaseController {
 
   /**
    * Com `?dfe=<Id>` (vindo da Manifestação do Destinatário) o rascunho nasce do XML do DF-e, pelo mesmo
-   * caminho do Importar XML. Sem o parâmetro nada muda.
+   * caminho do Importar XML. Sem o parâmetro nada muda. Com `from=sap` (caixa "NF-e recebidas" do SAPB1) o rascunho fica
+   * na filial da linha da caixa e o cancelar volta para ela.
    */
   private async newRouteMatched(ev: Route$PatternMatchedEvent) {
-    const query = (ev.getParameter("arguments") as { "?query"?: { dfe?: string } })["?query"];
-    this.openedFromReceivedDfe = !!query?.dfe;
+    const query = (ev.getParameter("arguments") as { "?query"?: { dfe?: string; from?: string } })["?query"];
+    this.originRoute = entryOriginRoute(query?.dfe, query?.from);
     await this.prepareNewDraft();
 
     if (query?.dfe) {
-      await this.importFromReceivedDfe(query.dfe);
+      await this.importFromReceivedDfe(query.dfe, query.from);
     }
   }
 
-  private async importFromReceivedDfe(dfeId: string) {
+  private async importFromReceivedDfe(dfeId: string, from?: string) {
     let xmlContent: string;
     let fileName: string;
+    let dfeBranch: string;
 
     this.setBusy(true);
     try {
@@ -96,11 +98,12 @@ export default class Add extends BaseController {
       const data = odataValue<Record<string, string>>(result.data);
       xmlContent = data.XmlContent ?? data.xmlContent;
       fileName = data.FileName ?? data.fileName;
+      dfeBranch = odataProp<string>(data, "BranchCode");
     } finally {
       this.setBusy(false);
     }
 
-    await this.applyImportedXml(xmlContent, fileName);
+    await this.applyImportedXml(xmlContent, fileName, from, dfeBranch);
   }
 
   private async prepareNewDraft() {
@@ -162,7 +165,7 @@ export default class Add extends BaseController {
     input.click();
   }
 
-  private async applyImportedXml(xmlContent: string, fileName: string) {
+  private async applyImportedXml(xmlContent: string, fileName: string, from?: string, dfeBranch?: string) {
     const oModel = this.getModel() as ODataModel;
 
     try {
@@ -176,10 +179,10 @@ export default class Add extends BaseController {
 
       const draft = action.getBoundContext()?.getObject() as ImportedInvoice;
 
-      // O rascunho do XML também recebe a filial da sessão.
+      // O rascunho do XML também recebe a filial da sessão (na entrada vinda da caixa do SAPB1, a da linha).
       const branchInfo = await this.getBranchInfo();
       this.startDocNumberCreate();
-      this.createDraft(draft, xmlContent, branchInfo?.code);
+      this.createDraft(draft, xmlContent, entryDraftBranch(from, dfeBranch, branchInfo?.code));
       await this.refreshNfeMode();
 
       MessageToast.show(
@@ -420,7 +423,7 @@ export default class Add extends BaseController {
       oModel.resetChanges(oModel.getUpdateGroupId());
     }
 
-    this.navTo(this.openedFromReceivedDfe ? "receivedDfes" : "purchaseInvoices");
+    this.navTo(this.originRoute);
   }
 
   /**

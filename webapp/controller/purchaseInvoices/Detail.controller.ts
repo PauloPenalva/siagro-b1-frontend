@@ -20,7 +20,7 @@ import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { openNfeIssueDialog } from "siagrob1/dialogs/NfeIssueDialog";
 import formatter from "siagrob1/model/formatter";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
-import { sendJson, odataValue, odataCollection, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
+import { sendJson, odataProp, odataValue, odataCollection, readErrorMessage } from "siagrob1/helpers/FetchHelpers";
 import { nfeOutcomeMessage, NfeOutcome, canCancelNfe, canSendNfeCorrection, pickNfeCorrectionPrefill, FailedNfeCorrection } from "siagrob1/helpers/NfeHelpers";
 import { openNfeCancelDialog } from "siagrob1/dialogs/NfeCancelDialog";
 import { runNfeVoidNumber } from "siagrob1/dialogs/NfeVoidNumberAction";
@@ -29,7 +29,7 @@ import { ReturnableRow, prefillNfeReturnRows, hasReturnableBalance, buildNfeRetu
 import {
   PURCHASE_ITEM_SELECT, PurchaseNfeState, buildPurchaseItemNumbers, canCreateCounterNote, canIssuePurchaseNfe,
   allUsagesAllowCounterNote, canReturnPurchase, canReturnThirdPartyPurchase, counterNoteText, isValidCounterNote, PurchaseReturnItemRow,
-  canRefreshPurchaseSapStatus, hasSapPurchaseNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
+  canConfirmWithCounterNote, canRefreshPurchaseSapStatus, hasSapPurchaseNote, isAdoptedSapNote, normalizePurchaseSapStatus, purchaseCancelledMessage,
   purchaseConfirmedMessage, purchaseConfirmQuestion, purchaseReversedMessage, purchaseSapRefreshMessage,
   sapPurchaseErrorText, sapPurchaseNoteText, sapPurchasePendingWarning, shouldReadPurchaseSapLastError, purchaseReverseQuestion,
   purchaseCancelQuestion, actionErrorMessageToShow, CounterNoteSapFields, canCreateSapCounterNote, canEditSapWithholding,
@@ -104,6 +104,8 @@ export default class Detail extends BaseController {
   /** Cobertura fiscal da compra (GAC-1226): modelo `coverage`; ligada por `PurchaseEnabled`, desligada não faz leitura. */
   private _coverage: FiscalCoverageSection<PurchaseCoverageView, PurchaseCoverageInvoice>;
   private _coverageInFlight = false;
+  /** Última leitura da cobertura: o "Confirmar e gerar contra-nota" depende de `Carrier` e `CanManage` dela. */
+  private _coverageRead: Promise<unknown> = Promise.resolve();
   private _coverageLinkDialog?: Dialog;
   private _coverageDistributeDialog?: Dialog;
   private _coverageReverseDialog?: Dialog;
@@ -148,6 +150,7 @@ export default class Detail extends BaseController {
     uiModel.setProperty("/canIssueNfe", false);
     uiModel.setProperty("/canReturn", false);
     uiModel.setProperty("/canCreateCounterNote", false);
+    uiModel.setProperty("/canConfirmWithCounterNote", false);
     uiModel.setProperty("/withholdingsRecalculable", false);
     this.resetSapCounterNote();
     this.generatedTitlesInvoiceKey = id;
@@ -185,7 +188,7 @@ export default class Detail extends BaseController {
     this.nfeEmail.reset();
     void this.nfeEmail.loadHistory(id);
     void this.refreshDetailNfe();
-    void this._coverage.open(id);
+    this._coverageRead = this._coverage.open(id);
   }
 
   /**
@@ -245,10 +248,84 @@ export default class Detail extends BaseController {
     uiModel.setProperty("/canCreateCounterNote", !!state && (sapMode === true ? sapCanCreate :
       canCreateCounterNote(state, taxLocked, hasValidNote, links?.allUsagesAllow === true)));
     await this.refreshSapCounterNote(oContext, sapDoc, sapMode);
+    await this.refreshConfirmWithCounterNote(oContext, state, sapMode);
 
     if (oContext) {
       await this.loadStorageReturn(oContext);
     }
+  }
+
+  /**
+   * "Confirmar e gerar contra-nota" (SAPB1, GAC-1226 A2). Quem sabe que a NF é de produtor rural é o servidor: a cobertura
+   * fiscal dela responde `Carrier = Plan` (fica no Siagro e ainda não tem contra-nota). A marca da filial só é lida quando
+   * o resto já permite.
+   */
+  private async refreshConfirmWithCounterNote(ctx: Context, state: PurchaseNfeState, sapMode: boolean): Promise<void> {
+    await this._coverageRead;
+    if (this.getView().getBindingContext() !== ctx) {
+      return;
+    }
+
+    const coverage = this.coverageModel("coverage");
+    const isProducer = coverage.getProperty("/Carrier") === "Plan";
+    const canManage = coverage.getProperty("/CanManage") === true;
+    const doc = { ...state, TaxDocumentKind: state?.TaxDocumentKind };
+    const allowed = !!state && canConfirmWithCounterNote(doc, sapMode, true, isProducer, canManage) &&
+      canConfirmWithCounterNote(doc, sapMode, await this.readBranchEmitsCounterNote(ctx), isProducer, canManage);
+
+    if (this.getView().getBindingContext() === ctx) {
+      (this.getModel("ui") as JSONModel).setProperty("/canConfirmWithCounterNote", allowed);
+    }
+  }
+
+  /**
+   * Confirma o documento só no Siagro e gera a contra-nota na mesma ação. Contra-nota recusada depois da confirmação não a
+   * desfaz: o servidor diz o motivo em `Message` e o documento é relido (inclusive no erro, que ele pode ter confirmado).
+   */
+  async onConfirmWithCounterNote(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    const uiModel = this.getModel("ui") as JSONModel;
+    if (!ctx || uiModel.getProperty("/confirmingWithCounterNote") === true) {
+      return;
+    }
+
+    uiModel.setProperty("/confirmingWithCounterNote", true);
+    try {
+      if (!await confirmDialog("Confirmar este documento e gerar a contra-nota ?", "Confirmar e gerar contra-nota")) {
+        return;
+      }
+
+      this.setBusy(true);
+      try {
+        const result = await sendJson("POST", ServerRoutes.purchaseInvoicesConfirmWithCounterNote,
+          { Key: ctx.getProperty("Key") as string });
+        const data = result.ok ? odataValue<unknown>(result.data) : undefined;
+        const counterNoteKey = odataProp<string>(data, "CounterNoteKey");
+
+        if (counterNoteKey) {
+          MessageToast.show("Contra-nota criada. Confira o transporte e os pesos e emita a NF-e.",
+            { closeOnBrowserNavigation: false });
+          this.navTo("purchaseInvoicesDetail", { id: counterNoteKey });
+          return;
+        }
+
+        if (result.ok) {
+          MessageBox.warning(odataProp<string>(data, "Message"));
+        } else {
+          MessageBox.error(result.message);
+        }
+        await this.requestRefreshQuietly(ctx);
+        void this.refreshDetailNfe(false);
+      } finally {
+        this.setBusy(false);
+      }
+    } finally {
+      uiModel.setProperty("/confirmingWithCounterNote", false);
+    }
+  }
+
+  isAdoptedNoteVisible(sapAdopted: boolean, sapDocEntry: number): boolean {
+    return isAdoptedSapNote({ SapAdopted: sapAdopted, SapDocEntry: sapDocEntry });
   }
 
   /**
@@ -772,6 +849,7 @@ export default class Detail extends BaseController {
       SapDocEntry: ctx?.getProperty("SapDocEntry") as number,
       SapDocNum: ctx?.getProperty("SapDocNum") as number,
       SapPendingReason: ctx?.getProperty("SapPendingReason") as string,
+      SapAdopted: ctx?.getProperty("SapAdopted") as boolean,
       ProducerInvoiceKey: ctx?.getProperty("ProducerInvoiceKey") as string,
       IsNfeReturn: ctx?.getProperty("IsNfeReturn") as boolean,
       NfeStatus: ctx?.getProperty("NfeStatus") as string,
@@ -1266,7 +1344,7 @@ export default class Detail extends BaseController {
     } catch {
       // segue com o que já está na tela
     } finally {
-      void this._coverage.refresh();
+      this._coverageRead = this._coverage.refresh();
     }
   }
 

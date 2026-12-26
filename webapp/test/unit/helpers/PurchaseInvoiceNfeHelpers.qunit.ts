@@ -9,7 +9,8 @@ import {
 	actionErrorMessageToShow, CounterNoteSapFields, isSapCounterNote, canEditSapWithholding, sapWithholdingText,
 	toSapWithholdingCodes, parseSapWithholdingCodes, counterNoteNfeBanner, canCreateSapCounterNote, canIssueSapCounterNote,
 	canRefreshSapCounterNote, isCounterNoteLockedBySap, isSapPurchaseReturn, isSapOwnPurchaseNote, canReturnSapPurchase,
-	sapOwnNoteNfeBanner, isSapOwnNoteLocked, sapNetPayable, sapMoneyText, sapNetPayableText
+	sapOwnNoteNfeBanner, isSapOwnNoteLocked, sapNetPayable, sapMoneyText, sapNetPayableText,
+	canConfirmWithCounterNote, isAdoptedSapNote
 } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 
 QUnit.module("PurchaseInvoiceNfeHelpers - NF-e do documento de entrada");
@@ -731,4 +732,38 @@ QUnit.test("cabeçalho e faixa de erro do SAP incluem a devolução", function (
 	assert.strictEqual(shouldReadPurchaseSapLastError({ ...purchaseReturn, InvoiceStatus: "Cancelled" }, true), false);
 	assert.strictEqual(shouldReadPurchaseSapLastError(purchaseReturn, false), false);
 	assert.strictEqual(shouldReadPurchaseSapLastError(purchaseReturn, undefined), false);
+});
+
+QUnit.module("PurchaseInvoiceNfeHelpers - produtor e documento adotado (GAC-1226 A2)");
+
+const producerDoc = { InvoiceStatus: "Pending", IssuerType: "ThirdParty", InvoiceType: "Normal", TaxDocumentKind: "Nfe" };
+
+QUnit.test("confirmar e gerar contra-nota: todas as condicoes", function (assert) {
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, true, true, true, true), true);
+	assert.strictEqual(canConfirmWithCounterNote({ ...producerDoc, InvoiceStatus: "Confirmed" }, true, true, true, true), false);
+	assert.strictEqual(canConfirmWithCounterNote({ ...producerDoc, IssuerType: "Own" }, true, true, true, true), false);
+	assert.strictEqual(canConfirmWithCounterNote({ ...producerDoc, InvoiceType: "Return" }, true, true, true, true), false);
+	assert.strictEqual(canConfirmWithCounterNote({ ...producerDoc, TaxDocumentKind: "Cte" }, true, true, true, true), false);
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, false, true, true, true), false, "STANDALONE");
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, undefined, true, true, true), false, "modo desconhecido");
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, true, false, true, true), false, "filial sem contra-nota");
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, true, true, false, true), false, "nao e produtor");
+	assert.strictEqual(canConfirmWithCounterNote(producerDoc, true, true, true, false), false, "sem permissao");
+	assert.strictEqual(canConfirmWithCounterNote(undefined, true, true, true, true), false, "sem documento");
+});
+
+QUnit.test("nota adotada: marca e nota gravada", function (assert) {
+	assert.strictEqual(isAdoptedSapNote({ SapAdopted: true, SapDocEntry: 10 }), true);
+	assert.strictEqual(isAdoptedSapNote({ SapAdopted: false, SapDocEntry: 10 }), false);
+	assert.strictEqual(isAdoptedSapNote({ SapAdopted: true, SapDocEntry: null }), false);
+	assert.strictEqual(isAdoptedSapNote({ SapDocEntry: 10 }), false);
+	assert.strictEqual(isAdoptedSapNote(undefined), false);
+});
+
+QUnit.test("nota adotada: o Siagro nao cancela no SAP, entao o Estornar nao diz que cancela", function (assert) {
+	const adopted = { ...booked, SapAdopted: true };
+
+	assert.strictEqual(hasSapPurchaseNote(adopted, true), false);
+	assert.strictEqual(purchaseReverseQuestion(adopted, true),
+		"Estornar a confirmação ? O documento volta a pendente e pode ser alterado.");
 });

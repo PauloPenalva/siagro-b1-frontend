@@ -9,11 +9,12 @@ import ODataListBinding from "sap/ui/model/odata/v4/ODataListBinding";
 import Spreadsheet from "sap/ui/export/Spreadsheet";
 import { Column as ExportColumn, EdmType } from "sap/ui/export/library";
 import CommonController from "siagrob1/controller/common/CommonController";
+import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import { odataValue, readErrorMessage, sendJson } from "siagrob1/helpers/FetchHelpers";
-import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
-  canEnter, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
-  sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
+  canEnter, coverageGate, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
+  sapEntryStep, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
   syncError, syncStatusView,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 import formatter from "siagrob1/model/formatter";
@@ -45,13 +46,16 @@ export default class Main extends CommonController {
 
   private canManage = false;
 
+  /** "Dar entrada" em andamento (inclusive com a pergunta aberta): não começa outro. */
+  private entering = false;
+
   onInit(): void {
     this.createFilterModel({
       BranchCode: "", DateFrom: "", DateTo: "", Issuer: "", Number: "", AccessKey: "",
       CoverageSituations: [] as string[], Posted: "", IncludeCancelled: false,
     });
     this.getView().setModel(new JSONModel({
-      enabled: false, disabled: false, hasSelection: false, canEnter: false, status: "", unmapped: "",
+      enabled: false, disabled: false, readFailed: false, hasSelection: false, canEnter: false, status: "", unmapped: "",
     }), "view");
 
     this.getRouter().getRoute("sapReceivedDfes").attachPatternMatched(() => void this.routeMatched());
@@ -72,10 +76,13 @@ export default class Main extends CommonController {
   private async routeMatched(): Promise<void> {
     const options = await requestFiscalCoverageOptions();
     this.canManage = options.CanManage;
-    this.viewModel().setProperty("/enabled", options.PurchaseEnabled);
-    this.viewModel().setProperty("/disabled", !options.PurchaseEnabled);
+    // Falha na leitura não guarda as opções: é o que a separa de "desligada".
+    const gate = coverageGate(options.PurchaseEnabled, !!cachedFiscalCoverageOptions());
+    this.viewModel().setProperty("/enabled", gate.enabled);
+    this.viewModel().setProperty("/disabled", gate.disabled);
+    this.viewModel().setProperty("/readFailed", gate.readFailed);
 
-    if (!options.PurchaseEnabled) {
+    if (!gate.enabled) {
       this.table().unbindRows();
       this.table().clearSelection();
       this.viewModel().setProperty("/status", "");
@@ -214,8 +221,71 @@ export default class Main extends CommonController {
     }
   }
 
-  onEnter(): void {
-    MessageToast.show("Em construção.");
+  /**
+   * "Dar entrada": a prévia do servidor decide. Nota já lançada no SAP é adotada (com confirmação); não lançada abre a
+   * inclusão do documento de entrada a partir do XML; o resto só mostra o motivo.
+   */
+  async onEnter(): Promise<void> {
+    const row = this.selectedRow();
+    if (!row || this.entering) {
+      return;
+    }
+
+    this.entering = true;
+    try {
+      await this.enter(row.Id);
+    } finally {
+      this.entering = false;
+    }
+  }
+
+  private async enter(id: number): Promise<void> {
+    const preview = await this.busyRequest("GET", `${this.api.receivedDfesEntryPreview}(Id=${id})`);
+    if (!preview.ok) {
+      this.refuseEntry(preview.message);
+      return;
+    }
+
+    const step = sapEntryStep(odataValue<unknown>(preview.data));
+    if (step.kind === "blocked") {
+      this.refuseEntry(step.message);
+      return;
+    }
+
+    if (step.kind === "form") {
+      if (step.warning && !await confirmDialog(step.warning, "Dar entrada")) {
+        return;
+      }
+      this.navTo("purchaseInvoicesAdd", { "?query": { dfe: id, from: "sap" } });
+      return;
+    }
+
+    if (!await confirmDialog(step.question, "Dar entrada")) {
+      return;
+    }
+
+    const adopted = await this.busyRequest("POST", this.api.receivedDfesAdopt, { Id: id });
+    if (!adopted.ok) {
+      this.refuseEntry(adopted.message);
+      return;
+    }
+
+    this.navTo("purchaseInvoicesDetail", { id: odataValue<string>(adopted.data) });
+  }
+
+  private async busyRequest(method: "GET" | "POST", url: string, payload?: object) {
+    this.setBusy(true);
+    try {
+      return await sendJson(method, url, payload);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  /** Recusa: mostra o motivo e relê a lista (a prévia pode ter atualizado a linha). */
+  private refuseEntry(message: string): void {
+    MessageBox.error(message);
+    this.loadRows();
   }
 
   /** `PurchaseInvoiceDocEntry` guarda o RowId do documento; a rota de detalhe usa a chave Guid. */

@@ -2,7 +2,7 @@ import XMLView from "sap/ui/core/mvc/XMLView";
 import {
 	canEnter, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
 	sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
-	syncError, syncStatusText, syncStatusView, unmappedCompaniesText,
+	syncError, syncStatusText, syncStatusView, unmappedCompaniesText, coverageGate, sapEntryStep,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 
 const filter = (overrides: Partial<SapReceivedDfeFilter> = {}): SapReceivedDfeFilter => ({
@@ -147,4 +147,43 @@ QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert
 			assert.ok(false, (error as Error)?.message ?? "falha");
 			done();
 		});
+});
+
+QUnit.module("SapReceivedDfeHelpers - dar entrada");
+
+QUnit.test("previa bloqueada mostra a mensagem do servidor", function (assert) {
+	const expected = { kind: "blocked" as const, message: "Esta NF-e foi cancelada na SEFAZ." };
+
+	assert.deepEqual(sapEntryStep({ Mode: "Blocked", Message: "Esta NF-e foi cancelada na SEFAZ." }), expected);
+	assert.deepEqual(sapEntryStep({ mode: "Blocked", message: "Esta NF-e foi cancelada na SEFAZ." }), expected);
+});
+
+QUnit.test("previa de adocao pergunta com o numero da nota do SAP", function (assert) {
+	const expected = {
+		kind: "adopt" as const,
+		question: "Esta NF-e já está lançada no SAP (nota 139120). O Siagro vai criar o documento de entrada com as linhas "
+			+ "da nota do SAP, sem lançar outra. Continuar?",
+	};
+
+	assert.deepEqual(sapEntryStep({ Mode: "Adopt", SapDocNum: 139120 }), expected);
+	assert.deepEqual(sapEntryStep({ mode: "Adopt", sapDocNum: 139120 }), expected);
+});
+
+QUnit.test("lancar e produtor abrem a inclusao, com o aviso quando houver", function (assert) {
+	assert.deepEqual(sapEntryStep({ Mode: "Post" }), { kind: "form", warning: "" });
+	assert.deepEqual(sapEntryStep({ Mode: "Producer", Warning: "rascunho" }), { kind: "form", warning: "rascunho" });
+	assert.deepEqual(sapEntryStep({ mode: "Post", warning: null }), { kind: "form", warning: "" });
+});
+
+QUnit.test("resposta sem modo conhecido nunca segue adiante", function (assert) {
+	const expected = { kind: "blocked" as const, message: "Não foi possível dar entrada nesta NF-e." };
+
+	assert.deepEqual(sapEntryStep(undefined), expected);
+	assert.deepEqual(sapEntryStep({ Mode: "Outro" }), expected);
+});
+
+QUnit.test("falha na leitura da configuracao nao e cobertura desligada", function (assert) {
+	assert.deepEqual(coverageGate(true, true), { enabled: true, disabled: false, readFailed: false });
+	assert.deepEqual(coverageGate(false, true), { enabled: false, disabled: true, readFailed: false });
+	assert.deepEqual(coverageGate(false, false), { enabled: false, disabled: false, readFailed: true });
 });

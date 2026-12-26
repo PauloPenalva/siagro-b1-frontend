@@ -1,3 +1,4 @@
+import { odataProp } from "siagrob1/helpers/FetchHelpers";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -122,25 +123,19 @@ export function unmappedCompaniesText(n: number): string {
 		: "";
 }
 
-/** Lê uma propriedade de resposta crua do OData, que pode vir em PascalCase ou camelCase. */
-const prop = <T>(obj: unknown, name: string): T => {
-	const o = (obj ?? {}) as Record<string, unknown>;
-	return (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) as T;
-};
-
 /** Textos da barra e do aviso a partir da resposta de `SapReceivedDfesSyncStatus()`. */
 export function syncStatusView(raw: unknown): { status: string; unmapped: string } {
 	return {
 		status: syncStatusText({
-			LastSuccessAt: prop<string>(raw, "LastSuccessAt"),
-			LastError: prop<string>(raw, "LastError"),
+			LastSuccessAt: odataProp<string>(raw, "LastSuccessAt"),
+			LastError: odataProp<string>(raw, "LastError"),
 		}),
-		unmapped: unmappedCompaniesText(prop<number>(raw, "UnmappedCompanies")),
+		unmapped: unmappedCompaniesText(odataProp<number>(raw, "UnmappedCompanies")),
 	};
 }
 
 /** `Error` do resultado de `SapReceivedDfesSyncNow`; vazio quando a cópia rodou sem falha. */
-export const syncError = (raw: unknown): string => prop<string>(raw, "Error") ?? "";
+export const syncError = (raw: unknown): string => odataProp<string>(raw, "Error") ?? "";
 
 export function canEnter(
 	row: { Situation: string; PurchaseInvoiceDocEntry: number }, canManage: boolean): boolean {
@@ -167,4 +162,37 @@ export function sapReceivedDfeExportRows(rows: ExportSource[]): Record<string, u
 		CoverageText: coverageSituationText(row.CoverageSituation),
 		SituationText: row.Situation === "Cancelled" ? "Cancelada" : row.Situation === "Denied" ? "Denegada" : "Autorizada",
 	}));
+}
+
+/** O que o "Dar entrada" faz com a resposta de `ReceivedDfesEntryPreview`. */
+export type SapEntryStep =
+	| { kind: "blocked"; message: string }
+	| { kind: "adopt"; question: string }
+	| { kind: "form"; warning: string };
+
+/** `Adopt` adota a nota do SAP; `Post`/`Producer` abrem a inclusão; o resto (inclusive modo desconhecido) para aqui. */
+export function sapEntryStep(preview: unknown): SapEntryStep {
+	switch (odataProp<string>(preview, "Mode")) {
+		case "Adopt":
+			return {
+				kind: "adopt",
+				question: `Esta NF-e já está lançada no SAP (nota ${odataProp<number>(preview, "SapDocNum")}). O Siagro vai criar `
+					+ "o documento de entrada com as linhas da nota do SAP, sem lançar outra. Continuar?",
+			};
+		case "Post":
+		case "Producer":
+			return { kind: "form", warning: odataProp<string>(preview, "Warning") ?? "" };
+		default:
+			return {
+				kind: "blocked",
+				message: odataProp<string>(preview, "Message") || "Não foi possível dar entrada nesta NF-e.",
+			};
+	}
+}
+
+/** Estado da tela conforme a configuração: falha na leitura (`loaded` falso) não é o mesmo que cobertura desligada. */
+export function coverageGate(
+	purchaseEnabled: boolean, loaded: boolean): { enabled: boolean; disabled: boolean; readFailed: boolean } {
+	const enabled = loaded && purchaseEnabled === true;
+	return { enabled, disabled: loaded && !enabled, readFailed: !loaded };
 }

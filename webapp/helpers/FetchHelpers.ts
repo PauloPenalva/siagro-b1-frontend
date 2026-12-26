@@ -94,3 +94,9 @@ export function odataCollection<T>(data: unknown): T[] {
 
   return Array.isArray(value) ? (value as T[]) : [];
 }
+
+/** Lê uma propriedade de resposta crua do OData, que pode vir em PascalCase ou camelCase. */
+export function odataProp<T>(data: unknown, name: string): T {
+  const o = (data ?? {}) as Record<string, unknown>;
+  return (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) as T;
+}

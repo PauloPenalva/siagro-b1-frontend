@@ -557,6 +557,9 @@ export default {
   // Caixa "NF-e recebidas" do SAPB1 (GAC-1226); o XML sai da mesma receivedDfesXml.
   sapReceivedDfesSyncStatus: '/odata/SapReceivedDfesSyncStatus()',
   sapReceivedDfesSyncNow: '/odata/SapReceivedDfesSyncNow',
+  receivedDfesEntryPreview: '/odata/ReceivedDfesEntryPreview',
+  receivedDfesAdopt: '/odata/ReceivedDfesAdopt',
+  purchaseInvoicesConfirmWithCounterNote: '/odata/PurchaseInvoicesConfirmWithCounterNote',
   branchDfeSyncStates: '/odata/BranchDfeSyncStates',
   branchDfeSyncStatesSetSchedule: '/odata/BranchDfeSyncStatesSetSchedule',
   purchaseInvoicesLookup: '/odata/PurchaseInvoices',

@@ -328,3 +328,22 @@ export function formatContractCode(navigationCode: string, key: string, codes: R
 export function withEntry(map: Record<string, string>, key: string, value: string): Record<string, string> {
   return key ? { ...(map ?? {}), [key]: value ?? "" } : { ...(map ?? {}) };
 }
+
+/**
+ * Para onde o "Cancelar" da inclusão volta: a lista, a Manifestação do Destinatário (`?dfe=`) ou a caixa "NF-e
+ * recebidas" do SAPB1 (`?dfe=&from=sap`, GAC-1226).
+ */
+export function entryOriginRoute(dfe: string, from: string): string {
+	if (from === "sap") {
+		return "sapReceivedDfes";
+	}
+	return dfe ? "receivedDfes" : "purchaseInvoices";
+}
+
+/**
+ * Filial do rascunho que nasce de um DF-e: a da linha da caixa do SAPB1 quando vier (o vínculo com a caixa é por filial
+ * + chave). Fora dela, a da sessão, como sempre.
+ */
+export function entryDraftBranch(from: string, dfeBranch: string, sessionBranch: string): string {
+	return from === "sap" && dfeBranch ? dfeBranch : sessionBranch;
+}

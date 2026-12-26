@@ -249,7 +249,7 @@ export const PURCHASE_ITEM_SELECT =
  */
 export type PurchaseSapFields = {
 	InvoiceStatus?: string; IssuerType?: string; InvoiceType?: string; TaxDocumentKind?: string;
-	SapDocEntry?: number; SapDocNum?: number; SapPendingReason?: string;
+	SapDocEntry?: number; SapDocNum?: number; SapPendingReason?: string; SapAdopted?: boolean;
 };
 
 /** Desfecho do "Atualizar situação" (`PurchaseInvoiceSapStatusDto`), já com os nomes do OData. */
@@ -268,10 +268,12 @@ export function isSapTrackedPurchase(doc: PurchaseSapFields, sapMode?: boolean):
 
 /**
  * O Estornar/Cancelar cancela a nota no SAP: documento acompanhado, Confirmado e com `SapDocEntry` (o servidor só
- * cancela nesse caso; um Pendente com DocEntry não toca o SAP).
+ * cancela nesse caso; um Pendente com DocEntry não toca o SAP). Nota adotada (lançada pelo fiscal) o Siagro nunca
+ * cancela: estornar só desfaz no Siagro.
  */
 export function hasSapPurchaseNote(doc: PurchaseSapFields, sapMode?: boolean): boolean {
-	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus === "Confirmed" && present(doc.SapDocEntry);
+	return isSapTrackedPurchase(doc, sapMode) && doc.InvoiceStatus === "Confirmed" && present(doc.SapDocEntry) &&
+		doc.SapAdopted !== true;
 }
 
 /**
@@ -614,4 +616,26 @@ export function sapMoneyText(value?: number): string {
 /** "Líquido a pagar" para o campo somente leitura: total menos retido no SAP, já em reais. */
 export function sapNetPayableText(total?: number, withheld?: number): string {
 	return present(total) ? sapMoneyText(sapNetPayable(Number(total), present(withheld) ? Number(withheld) : 0)) : "";
+}
+
+/* ------------------------------------------------------------------ */
+/* Produtor rural e nota adotada (GAC-1226 A2, SAPB1)                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * "Confirmar e gerar contra-nota": entrada Pendente do produtor rural na filial que emite contra-nota. `canManage` é a
+ * permissão da cobertura fiscal; o servidor confere tudo de novo.
+ */
+export function canConfirmWithCounterNote(
+	doc: { InvoiceStatus: string; IssuerType: string; InvoiceType: string; TaxDocumentKind: string },
+	sapMode: boolean, branchIssuesCounterNote: boolean, isRuralProducer: boolean, canManage: boolean
+): boolean {
+	return sapMode === true && doc?.InvoiceStatus === "Pending" && doc.IssuerType === "ThirdParty" &&
+		doc.InvoiceType === "Normal" && doc.TaxDocumentKind === "Nfe" && branchIssuesCounterNote === true &&
+		isRuralProducer === true && canManage === true;
+}
+
+/** Documento criado a partir da nota que o fiscal lançou no SAP: o Siagro não a cancela. */
+export function isAdoptedSapNote(doc: { SapAdopted?: boolean; SapDocEntry?: number }): boolean {
+	return doc?.SapAdopted === true && present(doc.SapDocEntry);
 }

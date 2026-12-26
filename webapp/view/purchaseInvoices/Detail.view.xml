@@ -70,6 +70,12 @@
             { path: 'IsNfeReturn', targetType: 'any' },
             { path: 'ui>/sapMode', targetType: 'any' }
           ], formatter: '.isSapNoteVisible' }" />
+        <!-- Nota que o fiscal lançou no SAP e o Siagro só adotou (GAC-1226 A2): o Siagro não a cancela. -->
+        <ObjectStatus class="sapUiSmallMarginBegin" state="Information" text="Lançada pelo fiscal"
+          visible="{ parts: [
+            { path: 'SapAdopted', targetType: 'any' },
+            { path: 'SapDocEntry', targetType: 'any' }
+          ], formatter: '.isAdoptedNoteVisible' }" />
       </HBox>
     </uxap:headerContent>
 
@@ -273,6 +279,13 @@
         <Button text="Reconciliar romaneios" icon="sap-icon://accept" visible="{storageReturn>/canReconcile}" press=".onOpenReconcileDialog" />
         <Button text="Gerar contra-nota" icon="sap-icon://create-form" visible="{ui>/canCreateCounterNote}" press=".onCreateCounterNote" />
         <Button text="Devolver" icon="sap-icon://undo" visible="{ui>/canReturn}" press=".onNfeReturn" />
+        <!-- SAPB1 (GAC-1226 A2): produtor rural em filial que emite contra-nota. Regra em canConfirmWithCounterNote. -->
+        <Button
+          text="Confirmar e gerar contra-nota"
+          type="Emphasized"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} === 'Pending' &amp;&amp; ${ui>/canConfirmWithCounterNote} === true }"
+          enabled="{= ${ui>/confirmingWithCounterNote} !== true }"
+          press=".onConfirmWithCounterNote" />
         <Button
           text="Editar"
           icon="sap-icon://edit"
@@ -290,7 +303,7 @@
         <Button
           text="Cancelar Documento"
           icon="sap-icon://decline"
-          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true &amp;&amp; ${ui>/canCancelSapNfe} !== true }"
+          visible="{= ${path: 'InvoiceStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Processing' &amp;&amp; ${path: 'NfeStatus', targetType: 'any'} !== 'Cancelled' &amp;&amp; !${ui>/counterNote/key} &amp;&amp; ${ui>/sapCounterLocked} !== true &amp;&amp; ${ui>/canCancelSapNfe} !== true &amp;&amp; ${path: 'SapAdopted', targetType: 'any'} !== true }"
           press=".onCancelInvoice" />
         <Button text="Voltar" press=".onBack" />
       </OverflowToolbar>
