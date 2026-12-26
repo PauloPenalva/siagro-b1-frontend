@@ -2,7 +2,7 @@ import XMLView from "sap/ui/core/mvc/XMLView";
 import {
 	canEnter, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
 	sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
-	syncError, syncStatusText, syncStatusView, unmappedCompaniesText, coverageGate, sapEntryStep,
+	syncNowOutcome, syncStatusText, syncStatusView, unmappedCompaniesText, coverageGate, sapEntryStep,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 
 const filter = (overrides: Partial<SapReceivedDfeFilter> = {}): SapReceivedDfeFilter => ({
@@ -91,16 +91,35 @@ QUnit.test("aviso de empresas do add-on sem filial", function (assert) {
 		"Há 2 empresa(s) do add-on fiscal sem filial correspondente no Siagro. As notas delas não entram na caixa.");
 });
 
-QUnit.test("estado e erro da copia lidos em PascalCase e camelCase", function (assert) {
+QUnit.test("estado da copia lido em PascalCase e camelCase", function (assert) {
 	const expected = {
 		status: "Última atualização em 26/12/2026 14:05 — falhou: x",
 		unmapped: "Há 1 empresa(s) do add-on fiscal sem filial correspondente no Siagro. As notas delas não entram na caixa.",
 	};
 	assert.deepEqual(syncStatusView({ LastSuccessAt: "2026-12-26T14:05:00", LastError: "x", UnmappedCompanies: 1 }), expected);
 	assert.deepEqual(syncStatusView({ lastSuccessAt: "2026-12-26T14:05:00", lastError: "x", unmappedCompanies: 1 }), expected);
-	assert.strictEqual(syncError({ Error: "falhou" }), "falhou");
-	assert.strictEqual(syncError({ error: "falhou" }), "falhou");
-	assert.strictEqual(syncError({ newDocuments: 1, error: null }), "");
+});
+
+QUnit.test("Atualizar agora: erro do servidor ou da chamada", function (assert) {
+	const expected = { kind: "error" as const, text: "falhou" };
+
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { Error: "falhou" } }), expected);
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { error: "falhou", message: "outra" } }), expected, "Error vence");
+	assert.deepEqual(syncNowOutcome({ ok: false, message: "falhou" }), expected);
+});
+
+QUnit.test("Atualizar agora: aviso de atualizacao em andamento nao e sucesso", function (assert) {
+	const expected = { kind: "info" as const, text: "Já existe uma atualização em andamento." };
+
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { Error: null, Message: expected.text } }), expected);
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { error: null, message: expected.text } }), expected);
+});
+
+QUnit.test("Atualizar agora: sucesso", function (assert) {
+	const expected = { kind: "success" as const, text: "Atualização concluída." };
+
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { NewDocuments: 1, Error: null, Message: null } }), expected);
+	assert.deepEqual(syncNowOutcome({ ok: true, data: { newDocuments: 1 } }), expected);
 });
 
 QUnit.test("Dar entrada exige linha, permissao, NF nao cancelada e sem entrada", function (assert) {

@@ -15,7 +15,7 @@ import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagr
 import {
   canEnter, coverageGate, coverageSituationState, coverageSituationText, isIgnoredSapReceivedDfeNumber, sapPostingText,
   sapEntryStep, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter, SAP_RECEIVED_DFE_LIST_SELECT,
-  syncError, syncStatusView,
+  syncNowOutcome, syncStatusView,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -156,11 +156,11 @@ export default class Main extends CommonController {
     this.setBusy(true);
     try {
       const result = await sendJson("POST", this.api.sapReceivedDfesSyncNow);
-      const error = result.ok ? syncError(odataValue<unknown>(result.data)) : result.message;
-      if (error) {
-        MessageBox.error(error);
+      const outcome = syncNowOutcome(result);
+      if (outcome.kind === "error") {
+        MessageBox.error(outcome.text);
       } else {
-        MessageToast.show("Atualização concluída.");
+        MessageToast.show(outcome.text);
       }
     } finally {
       this.loadRows();

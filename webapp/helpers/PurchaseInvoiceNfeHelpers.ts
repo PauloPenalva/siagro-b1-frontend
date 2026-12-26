@@ -627,7 +627,7 @@ export function sapNetPayableText(total?: number, withheld?: number): string {
  * permissão da cobertura fiscal; o servidor confere tudo de novo.
  */
 export function canConfirmWithCounterNote(
-	doc: { InvoiceStatus: string; IssuerType: string; InvoiceType: string; TaxDocumentKind: string },
+	doc: Pick<PurchaseNfeState, "InvoiceStatus" | "IssuerType" | "InvoiceType" | "TaxDocumentKind">,
 	sapMode: boolean, branchIssuesCounterNote: boolean, isRuralProducer: boolean, canManage: boolean
 ): boolean {
 	return sapMode === true && doc?.InvoiceStatus === "Pending" && doc.IssuerType === "ThirdParty" &&

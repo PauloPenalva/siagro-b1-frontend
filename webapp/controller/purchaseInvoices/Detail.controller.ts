@@ -269,9 +269,8 @@ export default class Detail extends BaseController {
     const coverage = this.coverageModel("coverage");
     const isProducer = coverage.getProperty("/Carrier") === "Plan";
     const canManage = coverage.getProperty("/CanManage") === true;
-    const doc = { ...state, TaxDocumentKind: state?.TaxDocumentKind };
-    const allowed = !!state && canConfirmWithCounterNote(doc, sapMode, true, isProducer, canManage) &&
-      canConfirmWithCounterNote(doc, sapMode, await this.readBranchEmitsCounterNote(ctx), isProducer, canManage);
+    const branchIssues = isProducer && await this.readBranchEmitsCounterNote(ctx);
+    const allowed = canConfirmWithCounterNote(state, sapMode, branchIssues, isProducer, canManage);
 
     if (this.getView().getBindingContext() === ctx) {
       (this.getModel("ui") as JSONModel).setProperty("/canConfirmWithCounterNote", allowed);
@@ -309,10 +308,13 @@ export default class Detail extends BaseController {
           return;
         }
 
-        if (result.ok) {
-          MessageBox.warning(odataProp<string>(data, "Message"));
-        } else {
+        const message = odataProp<string>(data, "Message");
+        if (!result.ok) {
           MessageBox.error(result.message);
+        } else if (message) {
+          MessageBox.warning(message);
+        } else {
+          MessageToast.show("Documento confirmado.");
         }
         await this.requestRefreshQuietly(ctx);
         void this.refreshDetailNfe(false);

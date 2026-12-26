@@ -1,4 +1,4 @@
-import { odataProp } from "siagrob1/helpers/FetchHelpers";
+import { FetchResult, odataProp, odataValue } from "siagrob1/helpers/FetchHelpers";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
 import formatter from "siagrob1/model/formatter";
 
@@ -134,8 +134,20 @@ export function syncStatusView(raw: unknown): { status: string; unmapped: string
 	};
 }
 
-/** `Error` do resultado de `SapReceivedDfesSyncNow`; vazio quando a cópia rodou sem falha. */
-export const syncError = (raw: unknown): string => odataProp<string>(raw, "Error") ?? "";
+/**
+ * Desfecho do "Atualizar agora": `Error` é falha ou recusa; `Message` é aviso de que a rodada não rodou (outra em
+ * andamento), que não pode aparecer como concluída.
+ */
+export function syncNowOutcome(result: FetchResult): { kind: "error" | "info" | "success"; text: string } {
+	const data = result.ok ? odataValue<unknown>(result.data) : undefined;
+	const error = result.ok ? odataProp<string>(data, "Error") : result.message;
+	if (error) {
+		return { kind: "error", text: error };
+	}
+
+	const message = odataProp<string>(data, "Message");
+	return message ? { kind: "info", text: message } : { kind: "success", text: "Atualização concluída." };
+}
 
 export function canEnter(
 	row: { Situation: string; PurchaseInvoiceDocEntry: number }, canManage: boolean): boolean {
