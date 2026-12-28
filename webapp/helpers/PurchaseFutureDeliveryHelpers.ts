@@ -105,9 +105,12 @@ export function draftFutureDelivery(
 /* Saldo da NF mãe (detalhe do documento e contrato de compra)          */
 /* ------------------------------------------------------------------ */
 
-type FutureDeliveryLine = {
+type FutureDeliveryAmounts = {
 	InvoicedKg: number; InvoicedAmount: number; RemittedKg: number; RemittedAmount: number; BalanceKg: number; BalanceAmount: number;
 };
+
+/** Linha da NF mãe. */
+export type FutureDeliveryLine = FutureDeliveryAmounts & { ItemCode: string };
 
 /** Remessa da mãe, em qualquer situação; só a Confirmada entra no remetido. */
 export type FutureDeliveryRemittance = { Key: string; Number: string; IssueDate: string; Status: string; Kg: number; Amount: number };
@@ -130,7 +133,8 @@ const LINE_FIELDS = ["InvoicedKg", "InvoicedAmount", "RemittedKg", "RemittedAmou
 
 function normalizeLine(raw: unknown): FutureDeliveryLine {
 	const pick = reader(raw);
-	return Object.fromEntries(LINE_FIELDS.map(name => [name, toNumber(pick(name))])) as FutureDeliveryLine;
+	const amounts = Object.fromEntries(LINE_FIELDS.map(name => [name, toNumber(pick(name))])) as FutureDeliveryAmounts;
+	return { ItemCode: toText(pick("ItemCode")), ...amounts };
 }
 
 function normalizeRemittance(raw: unknown): FutureDeliveryRemittance {
@@ -177,8 +181,19 @@ export function futureDeliverySituationState(situation: string): string {
 	return SITUATIONS[situation]?.state ?? "None";
 }
 
+/** Folga do servidor (`KgTolerance` e `AmountTolerance`): diferença até ela ainda conta como fechada. */
+const KG_TOLERANCE = 0.001;
+const AMOUNT_TOLERANCE = 0.01;
+
+/** Linha remetida a maior: a que deixa a NF mãe pendente de complemento. */
+function isOverRemitted(line: FutureDeliveryLine): boolean {
+	return line.BalanceKg < -KG_TOLERANCE || line.BalanceAmount < -AMOUNT_TOLERANCE;
+}
+
+export type FutureDeliveryLineView = FutureDeliveryLine & { ItemName: string; OverRemitted: boolean; State: string };
+
 /** NF mãe como as telas mostram: os totais das linhas dela e os textos prontos. */
-export type FutureDeliveryView = FutureDeliveryLine & {
+export type FutureDeliveryView = FutureDeliveryAmounts & {
 	MotherKey: string;
 	MotherNumberText: string;
 	MotherText: string;
@@ -188,6 +203,9 @@ export type FutureDeliveryView = FutureDeliveryLine & {
 	ClosedText: string;
 	BalanceText: string;
 	Board: { Label: string; Quantity: number; Amount: number }[];
+	Lines: FutureDeliveryLineView[];
+	/** Mais de uma linha: os totais podem compensar a sobra de uma com a falta de outra, e a situação segue a pior. */
+	ShowLines: boolean;
 	Remittances: (FutureDeliveryRemittance & { NumberText: string })[];
 };
 
@@ -197,14 +215,15 @@ const round = (value: number, places: number): number => Number(value.toFixed(pl
 
 /**
  * A situação vem SEMPRE do servidor: sem fator de kg na unidade ele devolve saldo de 0 kg, que aqui não pode parecer
- * concluída.
+ * concluída. `items`: produtos que a tela já conhece, para o nome ao lado do código.
  */
-export function futureDeliveryView(balance: FutureDeliveryBalance): FutureDeliveryView {
+export function futureDeliveryView(
+	balance: FutureDeliveryBalance, items: { ItemCode: string; ItemName: string }[] = []): FutureDeliveryView {
 	if (!balance) {
 		return null;
 	}
 	const totals = Object.fromEntries(LINE_FIELDS.map(name =>
-		[name, round(balance.Lines.reduce((sum, line) => sum + line[name], 0), name.endsWith("Kg") ? 3 : 2)])) as FutureDeliveryLine;
+		[name, round(balance.Lines.reduce((sum, line) => sum + line[name], 0), name.endsWith("Kg") ? 3 : 2)])) as FutureDeliveryAmounts;
 	const closed = [balance.ClosedBy && `por ${balance.ClosedBy}`, balance.ClosedAt && `em ${formatter.formatDateTime(balance.ClosedAt)}`]
 		.filter(Boolean).join(" ");
 	return {
@@ -222,6 +241,14 @@ export function futureDeliveryView(balance: FutureDeliveryBalance): FutureDelive
 			{ Label: "Remetido", Quantity: totals.RemittedKg, Amount: totals.RemittedAmount },
 			{ Label: "A remeter", Quantity: totals.BalanceKg, Amount: totals.BalanceAmount },
 		],
+		Lines: balance.Lines.map(line => {
+			const over = isOverRemitted(line);
+			return {
+				...line, ItemName: items.find(i => i.ItemCode === line.ItemCode)?.ItemName ?? "",
+				OverRemitted: over, State: over ? futureDeliverySituationState("PendingComplement") : "None",
+			};
+		}),
+		ShowLines: balance.Lines.length > 1,
 		Remittances: balance.Remittances.map(r => ({ ...r, NumberText: r.Number || NO_NUMBER })),
 	};
 }

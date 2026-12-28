@@ -28,6 +28,12 @@
 					text="{purchaseCoverageLink>/LoadError}"
 					visible="{= !!${purchaseCoverageLink>/LoadError} }"
 					class="sapUiSmallMarginBottom"/>
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="{purchaseCoverageLink>/MotherWarning}"
+					visible="{= !!${purchaseCoverageLink>/MotherWarning} }"
+					class="sapUiSmallMarginBottom"/>
 				<f:Form editable="true">
 					<f:layout>
 						<f:ColumnLayout columnsM="2" columnsL="2" columnsXL="2"/>

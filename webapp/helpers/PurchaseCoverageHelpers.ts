@@ -434,7 +434,7 @@ export function purchaseCoverageView(c: PurchaseCoverageInvoice): PurchaseCovera
 			.map(l => ({ ...l, CanDistribute: self && !l.StorageTransactionKey && l.Kind !== MOTHER_LINK, CanReverse: self })),
 		ReversedLinks: links.filter(l => l.Status === "Reversed"),
 		Plans: plans,
-		FutureDelivery: futureDeliveryView(c?.FutureDelivery),
+		FutureDelivery: futureDeliveryView(c?.FutureDelivery, c?.Lines),
 	};
 }
 
@@ -456,6 +456,8 @@ export type PurchaseLinkSeed = {
 	LimitText: string;
 	Message: string;
 	LoadError: string;
+	/** Remessa: a NF mãe não pôde ser lida e a lista de contratos está sem filtro. */
+	MotherWarning: string;
 	Busy: boolean;
 };
 
@@ -492,19 +494,30 @@ export function purchaseLinkSeed(
 		LimitText: `Máximo: ${saldo} (o saldo da linha).`,
 		Message: "",
 		LoadError: "",
+		MotherWarning: "",
 		Busy: false,
 	};
 }
 
 /**
- * Contratos que a REMESSA pode cobrir: só os que a NF mãe dela cobre com vínculo vigente (o servidor recusa os outros). Sem o
- * resumo da mãe a lista fica inteira e quem recusa é o servidor.
+ * Contratos que a REMESSA pode cobrir: só os que a NF mãe dela cobre com vínculo vigente (o servidor recusa os outros).
+ * Documento sem mãe (`motherKey` vazio): todos. Mãe não lida (`mother` null): todos, com aviso.
  */
-export function contractsCoveredByMother(
-	options: PurchaseCoverageContractOption[], mother: PurchaseCoverageInvoice): PurchaseCoverageContractOption[] {
-	if (!mother) return options;
+export function remittanceContracts(options: PurchaseCoverageContractOption[], motherKey: string,
+	mother: PurchaseCoverageInvoice): { Contracts: PurchaseCoverageContractOption[]; Warning: string; Error: string } {
+	if (!motherKey) return { Contracts: options, Warning: "", Error: "" };
+	if (!mother) {
+		return {
+			Contracts: options, Error: "",
+			Warning: "Não foi possível consultar os contratos da NF mãe. O sistema confere o contrato ao gravar.",
+		};
+	}
 	const covered = mother.Links.filter(l => l.Kind === MOTHER_LINK && l.Status !== "Reversed");
-	return options.filter(o => covered.some(l => sameGuid(l.PurchaseContractKey, o.PurchaseContractKey)));
+	const contracts = options.filter(o => covered.some(l => sameGuid(l.PurchaseContractKey, o.PurchaseContractKey)));
+	return {
+		Contracts: contracts, Warning: "",
+		Error: contracts.length ? "" : "A NF mãe desta remessa não cobre nenhum contrato que esta linha possa usar.",
+	};
 }
 
 /* ------------------------------------------------------------------ */
@@ -544,7 +557,7 @@ export function purchaseContractCoverageView(c: PurchaseContractCoverage): Purch
 			TypeText: l.Kind === MOTHER_LINK ? "NF mãe" : INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType,
 		})),
 		HasPrice: board.some(r => r.Amount !== null && r.Amount !== undefined),
-		FutureDeliveries: c.FutureDelivery.map(futureDeliveryView),
+		FutureDeliveries: c.FutureDelivery.map(balance => futureDeliveryView(balance)),
 	};
 }
 

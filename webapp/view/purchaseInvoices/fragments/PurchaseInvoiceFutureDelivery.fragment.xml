@@ -102,6 +102,41 @@
 				</ColumnListItem>
 			</items>
 		</Table>
+		<!-- Saldo por linha da NF mãe, também na remessa: só com mais de uma linha. A remetida a maior fica destacada. -->
+		<Table
+			id="futureDeliveryLinesTable"
+			ariaLabelledBy="futureDeliveryLinesTitle"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/FutureDelivery/Lines}"
+			visible="{= ${coverage>/FutureDelivery/ShowLines} === true }">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title id="futureDeliveryLinesTitle" text="Saldo por produto da NF mãe" level="H4"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="14rem"><Text text="Produto"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg faturado"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg remetido"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg a remeter"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ faturado"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ remetido"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ a remeter"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem highlight="{coverage>State}">
+					<cells>
+						<ObjectIdentifier title="{coverage>ItemCode}" text="{coverage>ItemName}"/>
+						<ObjectNumber number="{ path: 'coverage>InvoicedKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemittedKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber state="{coverage>State}" number="{ path: 'coverage>BalanceKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>InvoicedAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemittedAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber state="{coverage>State}" number="{ path: 'coverage>BalanceAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
 		<Table
 			id="futureDeliveryRemittancesTable"
 			ariaLabelledBy="futureDeliveryRemittancesTitle"

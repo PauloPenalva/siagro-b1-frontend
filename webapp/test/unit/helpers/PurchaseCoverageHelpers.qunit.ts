@@ -2,7 +2,7 @@ import {
 	normalizePurchaseCoverage, normalizePurchaseContractCoverage, normalizePurchaseCoverageDeliveries,
 	normalizePurchaseCoverageContractOptions, purchaseCarrierText, purchaseLinkLimits, purchaseDistributionPayload,
 	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine, purchaseCoverageView, purchaseLinkSeed,
-	normalizePurchaseContractSummary, purchaseContractCoverageView, contractsCoveredByMother, purchaseReverseDescription, purchaseDeliveryLinks, reconciliationShowsCoverage,
+	normalizePurchaseContractSummary, purchaseContractCoverageView, remittanceContracts, purchaseReverseDescription, purchaseDeliveryLinks, reconciliationShowsCoverage,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { normalizeCoverageOptions, proportionalLinkAmount, validateLink } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -382,6 +382,11 @@ QUnit.test("documento: traz o saldo da NF mãe; sem ele, null", function (assert
 	assert.strictEqual(view.FutureDelivery.SituationText, "Pendente de devolução", "também com Carrier None");
 	assert.strictEqual(purchaseCoverageView(normalizePurchaseCoverage({ Enabled: true })).FutureDelivery, null);
 	assert.strictEqual(purchaseCoverageView(null).FutureDelivery, null);
+	const named = purchaseCoverageView(normalizePurchaseCoverage({
+		Enabled: true, Carrier: "Self", Lines: [{ ItemCode: "SOJA", ItemName: "Soja" }],
+		FutureDelivery: { ...BALANCE, Lines: [{ ItemCode: "SOJA" }] },
+	}));
+	assert.strictEqual(named.FutureDelivery.Lines[0].ItemName, "Soja", "nome vem das linhas do próprio documento");
 });
 
 QUnit.test("vínculo da NF mãe não se distribui nas entregas, mas se estorna", function (assert) {
@@ -401,11 +406,22 @@ QUnit.test("diálogo da NF mãe: só o contrato, sem escolha de entrega", functi
 QUnit.test("remessa: só os contratos com vínculo vigente da NF mãe", function (assert) {
 	const mother = (links: object[]) => normalizePurchaseCoverage({ Enabled: true, Carrier: "Self", Links: links });
 	const link = (overrides: object = {}) => ({ Kind: "FutureDeliveryInvoice", Status: "Active", PurchaseContractKey: CONTRACT_KEY.toUpperCase(), ...overrides });
-	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link()])).map(o => o.Code), ["C-2"], "chave sem diferenciar maiúsculas");
-	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link({ Status: "Reversed" })])), [], "estornado não cobre");
-	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link({ Kind: "Invoice" })])), []);
-	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([])), []);
-	assert.deepEqual(contractsCoveredByMother(OPTIONS, null), OPTIONS, "mãe não lida: sem filtro, o servidor recusa");
+	const covered = remittanceContracts(OPTIONS, "m1", mother([link()]));
+	assert.deepEqual(covered.Contracts.map(o => o.Code), ["C-2"], "chave sem diferenciar maiúsculas");
+	assert.deepEqual([covered.Warning, covered.Error], ["", ""]);
+	assert.deepEqual(remittanceContracts(OPTIONS, "m1", mother([link({ Status: "Reversed" })])).Contracts, [], "estornado não cobre");
+	assert.deepEqual(remittanceContracts(OPTIONS, "m1", mother([link({ Kind: "Invoice" })])).Contracts, []);
+});
+
+QUnit.test("remessa: sem mãe, mãe que nada cobre e falha na leitura são casos diferentes", function (assert) {
+	assert.deepEqual(remittanceContracts(OPTIONS, "", null), { Contracts: OPTIONS, Warning: "", Error: "" }, "sem mãe");
+	assert.deepEqual(remittanceContracts(OPTIONS, "m1", normalizePurchaseCoverage({ Enabled: true })), {
+		Contracts: [], Warning: "", Error: "A NF mãe desta remessa não cobre nenhum contrato que esta linha possa usar.",
+	}, "nada coberto");
+	assert.deepEqual(remittanceContracts(OPTIONS, "m1", null), {
+		Contracts: OPTIONS, Error: "",
+		Warning: "Não foi possível consultar os contratos da NF mãe. O sistema confere o contrato ao gravar.",
+	}, "falha: sem filtro, com aviso");
 });
 
 QUnit.test("contrato: mães com os totais das linhas; o quadro não muda e o vínculo da mãe se identifica", function (assert) {

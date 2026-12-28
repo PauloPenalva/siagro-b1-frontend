@@ -138,8 +138,8 @@ const MOTHER = {
 	MotherKey: "m1", MotherNumber: "500", Situation: "InProgress", ClosedManually: false, ClosedAt: null as string,
 	ClosedBy: null as string, ClosedReason: null as string,
 	Lines: [
-		{ ItemKey: "i1", InvoicedKg: 1000.1, InvoicedAmount: 2000.1, RemittedKg: 400, RemittedAmount: 800, BalanceKg: 600.1, BalanceAmount: 1200.1 },
-		{ ItemKey: "i2", InvoicedKg: "500.2", InvoicedAmount: "1000.2", RemittedKg: 0, RemittedAmount: 0, BalanceKg: 500.2, BalanceAmount: 1000.2 },
+		{ ItemKey: "i1", ItemCode: "SOJA", InvoicedKg: 1000.1, InvoicedAmount: 2000.1, RemittedKg: 400, RemittedAmount: 800, BalanceKg: 600.1, BalanceAmount: 1200.1 },
+		{ ItemKey: "i2", ItemCode: "MILHO", InvoicedKg: "500.2", InvoicedAmount: "1000.2", RemittedKg: 0, RemittedAmount: 0, BalanceKg: 500.2, BalanceAmount: 1000.2 },
 	],
 	Remittances: [
 		{ Key: "r1", Number: "501", IssueDate: "2026-12-20T00:00:00", Status: "Confirmed", Kg: 400, Amount: 800 },
@@ -177,6 +177,26 @@ QUnit.test("totais somam as linhas da mãe, sem sobra de ponto flutuante", funct
 	assert.strictEqual(view.MotherText, "NF mãe nº 500");
 	assert.strictEqual(view.BalanceText, "1.100,3 kg e R$ 2.200,30");
 	assert.strictEqual(view.ClosedText, "");
+});
+
+QUnit.test("saldo por linha: guarda o produto, com o nome que a tela já tiver", function (assert) {
+	const balance = normalizeFutureDeliveryBalance(MOTHER);
+	assert.deepEqual(balance.Lines.map(l => l.ItemCode), ["SOJA", "MILHO"]);
+	assert.deepEqual(futureDeliveryView(balance, [{ ItemCode: "SOJA", ItemName: "Soja em grãos" }]).Lines.map(l => [l.ItemCode, l.ItemName, l.BalanceKg]),
+		[["SOJA", "Soja em grãos", 600.1], ["MILHO", "", 500.2]]);
+});
+
+QUnit.test("saldo por linha só aparece na mãe com mais de uma", function (assert) {
+	const shown = (count: number) => futureDeliveryView(normalizeFutureDeliveryBalance({ ...MOTHER, Lines: MOTHER.Lines.slice(0, count) })).ShowLines;
+	assert.deepEqual([shown(0), shown(1), shown(2)], [false, false, true]);
+});
+
+QUnit.test("linha remetida a maior, em kg ou R$, fica no estado da pendência de complemento", function (assert) {
+	const states = (lines: object[]) => futureDeliveryView(normalizeFutureDeliveryBalance({ ...MOTHER, Lines: lines })).Lines.map(l => [l.OverRemitted, l.State]);
+	const alert = [true, futureDeliverySituationState("PendingComplement")];
+	assert.deepEqual(states([{ BalanceKg: 900, BalanceAmount: 1800 }, { BalanceKg: -10, BalanceAmount: 0 }, { BalanceKg: 0, BalanceAmount: -5 }]),
+		[[false, "None"], alert, alert]);
+	assert.deepEqual(states([{ BalanceKg: -0.001, BalanceAmount: -0.01 }]), [[false, "None"]], "a folga do servidor conta como fechada");
 });
 
 QUnit.test("saldo de kg zero não vira concluída: a situação é a do servidor", function (assert) {

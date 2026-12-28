@@ -50,9 +50,9 @@ import {
   CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, proportionalLinkAmount, validateLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
-  contractsCoveredByMother, PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
+  PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
   normalizePurchaseCoverage, normalizePurchaseCoverageContractOptions, normalizePurchaseCoverageDeliveries,
-  purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, purchaseReverseDescription,
+  purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, purchaseReverseDescription, remittanceContracts,
   validatePurchaseDistribution,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { BaseController } from "./BaseController";
@@ -1579,6 +1579,7 @@ export default class Detail extends BaseController {
     const carrier = this.coverageModel("coverage").getProperty("/Carrier") as PurchaseCoverageInvoice["Carrier"];
     const role = (this.getView().getBindingContext() as Context).getProperty("FutureDeliveryRole") as string;
     const isMother = role === "Mother";
+    const motherKey = role === "Remittance" ? this.coverageModel("coverage").getProperty("/FutureDelivery/MotherKey") as string : "";
     this._coverageLine = line;
     this._coverageLimits = purchaseLinkLimits(line);
     this._coverageDeliveries.skip();
@@ -1592,7 +1593,7 @@ export default class Detail extends BaseController {
 
     const [result, mother] = await Promise.all([
       sendJson("GET", ServerRoutes.purchaseCoverageLinkableContracts(line.PurchaseInvoiceItemKey)),
-      role === "Remittance" ? this.readMotherCoverage() : null,
+      motherKey ? this.readMotherCoverage(motherKey) : null,
     ]);
     if (this._coverageLine !== line) return;
 
@@ -1602,22 +1603,21 @@ export default class Detail extends BaseController {
       return;
     }
 
-    const contracts = contractsCoveredByMother(normalizePurchaseCoverageContractOptions(result.data), mother);
-    const seed = purchaseLinkSeed(line, contracts, carrier, isMother);
+    const offered = remittanceContracts(normalizePurchaseCoverageContractOptions(result.data), motherKey, mother);
+    const seed = purchaseLinkSeed(line, offered.Contracts, carrier, isMother);
+    model.setProperty("/MotherWarning", offered.Warning);
     model.setProperty("/Contracts", seed.Contracts);
     // A chave só depois dos itens (Select).
     model.setProperty("/ContractKey", seed.ContractKey);
     model.setProperty("/Busy", false);
     await this.loadPurchaseDeliveries();
-    if (mother && contracts.length === 0 && this._coverageLine === line) {
-      model.setProperty("/LoadError", "A NF mãe desta remessa não cobre nenhum contrato que esta linha possa usar.");
+    if (offered.Error && this._coverageLine === line) {
+      model.setProperty("/LoadError", offered.Error);
     }
   }
 
-  /** Cobertura da NF mãe da remessa, para saber que contratos ela cobre; null sem mãe ou se a leitura falhar. */
-  private async readMotherCoverage(): Promise<PurchaseCoverageInvoice> {
-    const motherKey = this.coverageModel("coverage").getProperty("/FutureDelivery/MotherKey") as string;
-    if (!motherKey) return null;
+  /** Cobertura da NF mãe da remessa, para saber que contratos ela cobre; null se a leitura falhar. */
+  private async readMotherCoverage(motherKey: string): Promise<PurchaseCoverageInvoice> {
     const result = await sendJson("GET", ServerRoutes.purchaseCoverageForInvoice(motherKey));
     const mother = result.ok ? normalizePurchaseCoverage(result.data) : null;
     return mother?.Enabled ? mother : null;

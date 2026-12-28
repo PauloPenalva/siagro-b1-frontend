@@ -55,7 +55,13 @@ xmlTest("bloco do detalhe: botoes, quadro e remessas da mae",
 			assert.ok(button.getAttribute("visible")?.includes("coverage>/CanManage"), button.getAttribute("text"));
 		}
 		const items = elements("Table").map(t => t.getAttribute("items"));
-		assert.deepEqual(items, ["{coverage>/FutureDelivery/Board}", "{coverage>/FutureDelivery/Remittances}"]);
+		assert.deepEqual(items, ["{coverage>/FutureDelivery/Board}", "{coverage>/FutureDelivery/Lines}", "{coverage>/FutureDelivery/Remittances}"]);
+	});
+
+xmlTest("dialogo de vinculo: faixa de aviso quando a NF mae nao pode ser lida",
+	"siagrob1/view/purchaseInvoices/fragments/PurchaseCoverageLinkDialog.fragment.xml", (assert, elements) => {
+		const strip = elements("MessageStrip").find(s => s.getAttribute("text") === "{purchaseCoverageLink>/MotherWarning}");
+		assert.strictEqual(strip?.getAttribute("type"), "Warning");
 	});
 
 xmlTest("dialogo de encerrar remessas pede motivo de ate 500 caracteres",
