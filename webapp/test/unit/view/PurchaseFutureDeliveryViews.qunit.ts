@@ -1,7 +1,9 @@
+import MessageBox from "sap/m/MessageBox";
 import Control from "sap/ui/core/Control";
 import Fragment from "sap/ui/core/Fragment";
 import Controller from "sap/ui/core/mvc/Controller";
 import JSONModel from "sap/ui/model/json/JSONModel";
+import ContractDetail from "siagrob1/controller/purchaseContracts/Detail.controller";
 import Detail from "siagrob1/controller/purchaseInvoices/Detail.controller";
 import { futureDeliveryRoleText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 
@@ -117,6 +119,47 @@ xmlTest("caixa: filtro e coluna Entrega futura so com a cobertura de compra liga
 		assert.strictEqual(filter?.getAttribute("visible"), "{view>/enabled}");
 		assert.strictEqual(column?.getAttribute("visible"), "{view>/enabled}");
 	});
+
+type ContractInternals = { onCloseContract(): Promise<void>; onReopenContract(): Promise<void> };
+
+asyncTest("contrato: encerrar e reabrir releem a cobertura; recusado, nao", async (assert) => {
+	assert.expect(3);
+	const calls: string[] = [];
+	const original = { confirm: MessageBox.confirm.bind(MessageBox),
+		error: MessageBox.error.bind(MessageBox), ajax: jQuery.ajax.bind(jQuery) };
+	let refuse = false;
+	const ctx = { getProperty: () => "c1", refresh: () => calls.push("contrato") };
+	const controller = Object.assign(Object.create(ContractDetail.prototype) as ContractInternals, {
+		getView: () => ({ getBindingContext: () => ctx }),
+		setBusy: (): void => undefined,
+		api: { purchaseContractsClose: "/close", purchaseContractsReopen: "/reopen" },
+		_coverage: { refresh: (key: string) => { calls.push(`cobertura ${key}`); return Promise.resolve(); } },
+	});
+	try {
+		MessageBox.confirm = (_message, options) => (options as { onClose: (action: string) => void }).onClose("YES");
+		MessageBox.error = (): void => undefined;
+		jQuery.ajax = ((settings: { url: string; success: () => void; error: (e: object) => void }) => {
+			if (refuse) {
+				settings.error({});
+			} else {
+				settings.success();
+			}
+			return { done: (): void => undefined };
+		}) as unknown as typeof jQuery.ajax;
+
+		await controller.onCloseContract();
+		assert.deepEqual(calls.splice(0), ["contrato", "cobertura c1"], "encerrar");
+		await controller.onReopenContract();
+		assert.deepEqual(calls.splice(0), ["contrato", "cobertura c1"], "reabrir");
+		refuse = true;
+		await controller.onCloseContract();
+		assert.deepEqual(calls, [], "recusado");
+	} finally {
+		MessageBox.confirm = original.confirm;
+		MessageBox.error = original.error;
+		jQuery.ajax = original.ajax;
+	}
+});
 
 type DetailInternals = { onCloseRemittancesConfirm(): Promise<void> };
 

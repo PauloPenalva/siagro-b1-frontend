@@ -1423,6 +1423,9 @@ export default abstract class PurchaseContractsBaseController extends ContractDr
     }
   }
 
+  /** Depois de encerrar ou reabrir: a tela que mostra dados calculados do contrato os relê aqui. */
+  protected onContractStatusChanged?(key: string): void;
+
   async onCloseContract() {
     const oView = this.getView();
     const oContext = oView.getBindingContext() as Context;
@@ -1444,6 +1447,7 @@ export default abstract class PurchaseContractsBaseController extends ContractDr
         contentType: 'application/json',
         success: () => {
           oContext.refresh();
+          this.onContractStatusChanged?.(key);
         },
         error: err => {
           this.setBusy(false);
@@ -1476,6 +1480,7 @@ export default abstract class PurchaseContractsBaseController extends ContractDr
         contentType: 'application/json',
         success: () => {
           oContext.refresh();
+          this.onContractStatusChanged?.(key);
         },
         error: err => {
           this.setBusy(false);

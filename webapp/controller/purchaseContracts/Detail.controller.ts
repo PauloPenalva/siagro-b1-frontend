@@ -53,6 +53,11 @@ export default class Detail extends PurchaseContractsBaseController {
     });
 	}
 
+  /** Encerrar e reabrir mudam a situação das NFs mãe do contrato: a seção relê o resumo. */
+  protected onContractStatusChanged(key: string): void {
+    void this._coverage.refresh(key);
+  }
+
   /** Botão de linha da entrega: lista as NFs vigentes do romaneio (vínculos do resumo do contrato). */
   async onOpenDeliveryCoverageLinks(ev: Button$PressEvent): Promise<void> {
     const button = ev.getSource();
