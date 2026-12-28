@@ -49,7 +49,7 @@
 											forceSelection="false"
 											items="{purchaseCoverageLink>/Contracts}"
 											selectedKey="{purchaseCoverageLink>/ContractKey}"
-											selectionChange=".onPurchaseCoverageContractChange">
+											change=".onPurchaseCoverageContractChange">
 											<core:Item key="{purchaseCoverageLink>PurchaseContractKey}" text="{purchaseCoverageLink>Code}"/>
 										</Select>
 									</f:fields>

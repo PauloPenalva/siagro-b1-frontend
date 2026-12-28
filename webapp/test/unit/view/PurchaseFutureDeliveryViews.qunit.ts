@@ -102,6 +102,13 @@ asyncTest("fragmentos carregam: controles, propriedades e formatters conhecidos"
 	}
 });
 
+xmlTest("dialogo de vinculo: escolher o contrato dispara o evento do sap.m.Select (change)",
+	"siagrob1/view/purchaseInvoices/fragments/PurchaseCoverageLinkDialog.fragment.xml", (assert, elements) => {
+		const select = elements("Select").find(s => s.getAttribute("id") === "purchaseCoverageContractSelect");
+		assert.strictEqual(select?.getAttribute("change"), ".onPurchaseCoverageContractChange");
+		assert.notOk(select?.hasAttribute("selectionChange"), "evento que o controle nao tem");
+	});
+
 type DetailInternals = { onCloseRemittancesConfirm(): Promise<void> };
 
 /** Detalhe de mentira com os metodos reais: guarda o que foi chamado no modelo OData. */
