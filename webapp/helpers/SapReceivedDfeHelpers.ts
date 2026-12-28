@@ -1,6 +1,7 @@
 import { Column as ExportColumn, EdmType } from "sap/ui/export/library";
 import { FetchResult, odataProp, odataValue } from "siagrob1/helpers/FetchHelpers";
 import { anyOfFilter } from "siagrob1/helpers/FilterHelpers";
+import { futureDeliveryRoleText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import formatter from "siagrob1/model/formatter";
 
 /**
@@ -15,6 +16,7 @@ export interface SapReceivedDfeFilter {
 	Number: string;
 	AccessKey: string;
 	CoverageSituations: string[];
+	FutureDeliveryRoles: string[];
 	Posted: "" | "yes" | "no";
 	IncludeCancelled: boolean;
 }
@@ -24,7 +26,7 @@ export interface SapReceivedDfeFilter {
  * controller leria `undefined` da linha (ou dispararia uma late property).
  */
 export const SAP_RECEIVED_DFE_LIST_SELECT = "Id,BranchCode,CardCode,AccessKey,IssuerTaxId,IssuerName,IssueDate,Number,"
-	+ "Series,TotalValue,Cfop,Situation,SapDocEntry,SapIsDraft,CoverageSituation,PurchaseInvoiceDocEntry";
+	+ "Series,TotalValue,Cfop,Situation,SapDocEntry,SapIsDraft,CoverageSituation,FutureDeliveryRole,PurchaseInvoiceDocEntry";
 
 /** `Number` é Edm.Int32 no servidor. */
 const MAX_INT32 = 2147483647;
@@ -87,6 +89,11 @@ export function sapReceivedDfeListFilter(f: SapReceivedDfeFilter): string {
 	const coverage = anyOfFilter("CoverageSituation", f.CoverageSituations);
 	if (coverage) {
 		filters.push(coverage);
+	}
+
+	const futureDelivery = anyOfFilter("FutureDeliveryRole", f.FutureDeliveryRoles);
+	if (futureDelivery) {
+		filters.push(futureDelivery);
 	}
 
 	if (f.Posted === "yes") {
@@ -161,6 +168,7 @@ type ExportSource = {
 	SapDocEntry?: number;
 	SapIsDraft?: boolean;
 	CoverageSituation?: string;
+	FutureDeliveryRole?: string;
 	Situation?: string;
 	[key: string]: unknown;
 };
@@ -180,6 +188,7 @@ export function sapReceivedDfeExportColumns(): ExportColumn[] {
 		{ label: "CFOP", property: "Cfop", type: EdmType.String },
 		{ label: "Lançada no SAP", property: "SapPosting", type: EdmType.String },
 		{ label: "Situação do vínculo", property: "CoverageText", type: EdmType.String },
+		{ label: "Entrega futura", property: "FutureDeliveryText", type: EdmType.String },
 		{ label: "Situação da NF-e", property: "SituationText", type: EdmType.String },
 		{ label: "Chave de acesso", property: "AccessKey", type: EdmType.String },
 	];
@@ -193,6 +202,7 @@ export function sapReceivedDfeExportRows(rows: ExportSource[]): Record<string, u
 		TotalValue: row.TotalValue === null || row.TotalValue === undefined ? null : Number(row.TotalValue),
 		SapPosting: sapPostingText(row.SapDocEntry, row.SapIsDraft),
 		CoverageText: coverageSituationText(row.CoverageSituation),
+		FutureDeliveryText: futureDeliveryRoleText(row.FutureDeliveryRole),
 		SituationText: row.Situation === "Cancelled" ? "Cancelada" : row.Situation === "Denied" ? "Denegada" : "Autorizada",
 	}));
 }

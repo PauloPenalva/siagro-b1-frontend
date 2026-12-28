@@ -1,10 +1,12 @@
 import ServerRoutes from "siagrob1/model/ServerRoutes";
-import { FiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { FiscalCoverageOptions, formatBrl, formatKg, reader, toList, toNumber, toText } from "siagrob1/helpers/FiscalCoverageHelpers";
 import { odataProp, sendJson } from "siagrob1/helpers/FetchHelpers";
+import formatter from "siagrob1/model/formatter";
 
 /**
  * Entrega futura na compra (GAC-1226 parte B): o papel do documento de entrada (NF mãe ou remessa), a NF mãe da remessa
  * e a utilização padrão de cada papel. As recusas são do servidor; aqui ficam só o que a tela mostra e sugere.
+ * No detalhe, o saldo da NF mãe (calculado no servidor) e quais ações do fiscal aparecem.
  */
 
 /** Nome do enum `PurchaseFutureDeliveryRole` do servidor. */
@@ -97,4 +99,166 @@ export function draftFutureDelivery(
 	const role = enabled ? toRole(draft?.FutureDeliveryRole) : "None";
 	const key = role === "Remittance" ? draft.FutureDeliveryMotherKey ?? null : null;
 	return { role, mother: { key, text: key ? draft.FutureDeliveryMotherNumber ?? "" : "" } };
+}
+
+/* ------------------------------------------------------------------ */
+/* Saldo da NF mãe (detalhe do documento e contrato de compra)          */
+/* ------------------------------------------------------------------ */
+
+type FutureDeliveryLine = {
+	InvoicedKg: number; InvoicedAmount: number; RemittedKg: number; RemittedAmount: number; BalanceKg: number; BalanceAmount: number;
+};
+
+/** Remessa da mãe, em qualquer situação; só a Confirmada entra no remetido. */
+export type FutureDeliveryRemittance = { Key: string; Number: string; IssueDate: string; Status: string; Kg: number; Amount: number };
+
+/** Espelho do `PurchaseFutureDeliveryBalance` do servidor. */
+export type FutureDeliveryBalance = {
+	MotherKey: string;
+	MotherNumber: string;
+	/** Nome do enum `PurchaseFutureDeliverySituation`. */
+	Situation: string;
+	ClosedManually: boolean;
+	ClosedAt: string;
+	ClosedBy: string;
+	ClosedReason: string;
+	Lines: FutureDeliveryLine[];
+	Remittances: FutureDeliveryRemittance[];
+};
+
+const LINE_FIELDS = ["InvoicedKg", "InvoicedAmount", "RemittedKg", "RemittedAmount", "BalanceKg", "BalanceAmount"] as const;
+
+function normalizeLine(raw: unknown): FutureDeliveryLine {
+	const pick = reader(raw);
+	return Object.fromEntries(LINE_FIELDS.map(name => [name, toNumber(pick(name))])) as FutureDeliveryLine;
+}
+
+function normalizeRemittance(raw: unknown): FutureDeliveryRemittance {
+	const pick = reader(raw);
+	return {
+		Key: toText(pick("Key")), Number: toText(pick("Number")), IssueDate: toText(pick("IssueDate")),
+		Status: toText(pick("Status")), Kg: toNumber(pick("Kg")), Amount: toNumber(pick("Amount")),
+	};
+}
+
+/** Saldo da NF mãe num DTO da cobertura; `null` quando o documento não tem entrega futura. */
+export function normalizeFutureDeliveryBalance(raw: unknown): FutureDeliveryBalance {
+	const pick = reader(raw);
+	const motherKey = toText(pick("MotherKey"));
+	if (!motherKey) {
+		return null;
+	}
+	return {
+		MotherKey: motherKey,
+		MotherNumber: toText(pick("MotherNumber")),
+		Situation: toText(pick("Situation")),
+		ClosedManually: pick("ClosedManually") === true,
+		ClosedAt: toText(pick("ClosedAt")),
+		ClosedBy: toText(pick("ClosedBy")),
+		ClosedReason: toText(pick("ClosedReason")),
+		Lines: toList(pick("Lines"), normalizeLine),
+		Remittances: toList(pick("Remittances"), normalizeRemittance),
+	};
+}
+
+const SITUATIONS: Record<string, { text: string; state: string }> = {
+	NoRemittance: { text: "Sem remessa", state: "None" },
+	InProgress: { text: "Em andamento", state: "Information" },
+	Complete: { text: "Concluída", state: "Success" },
+	PendingComplement: { text: "Pendente de complemento", state: "Error" },
+	PendingReturn: { text: "Pendente de devolução", state: "Warning" },
+};
+
+export function futureDeliverySituationText(situation: string): string {
+	return SITUATIONS[situation]?.text ?? situation ?? "";
+}
+
+export function futureDeliverySituationState(situation: string): string {
+	return SITUATIONS[situation]?.state ?? "None";
+}
+
+/** NF mãe como as telas mostram: os totais das linhas dela e os textos prontos. */
+export type FutureDeliveryView = FutureDeliveryLine & {
+	MotherKey: string;
+	MotherNumberText: string;
+	MotherText: string;
+	SituationText: string;
+	SituationState: string;
+	ClosedManually: boolean;
+	ClosedText: string;
+	BalanceText: string;
+	Board: { Label: string; Quantity: number; Amount: number }[];
+	Remittances: (FutureDeliveryRemittance & { NumberText: string })[];
+};
+
+const NO_NUMBER = "(sem número)";
+
+const round = (value: number, places: number): number => Number(value.toFixed(places));
+
+/**
+ * A situação vem SEMPRE do servidor: sem fator de kg na unidade ele devolve saldo de 0 kg, que aqui não pode parecer
+ * concluída.
+ */
+export function futureDeliveryView(balance: FutureDeliveryBalance): FutureDeliveryView {
+	if (!balance) {
+		return null;
+	}
+	const totals = Object.fromEntries(LINE_FIELDS.map(name =>
+		[name, round(balance.Lines.reduce((sum, line) => sum + line[name], 0), name.endsWith("Kg") ? 3 : 2)])) as FutureDeliveryLine;
+	const closed = [balance.ClosedBy && `por ${balance.ClosedBy}`, balance.ClosedAt && `em ${formatter.formatDateTime(balance.ClosedAt)}`]
+		.filter(Boolean).join(" ");
+	return {
+		...totals,
+		MotherKey: balance.MotherKey,
+		MotherNumberText: balance.MotherNumber || NO_NUMBER,
+		MotherText: `NF mãe nº ${balance.MotherNumber || NO_NUMBER}`,
+		SituationText: futureDeliverySituationText(balance.Situation),
+		SituationState: futureDeliverySituationState(balance.Situation),
+		ClosedManually: balance.ClosedManually,
+		ClosedText: balance.ClosedManually ? `Remessas encerradas ${closed}. Motivo: ${balance.ClosedReason}` : "",
+		BalanceText: `${formatKg(totals.BalanceKg)} kg e ${formatBrl(totals.BalanceAmount)}`,
+		Board: [
+			{ Label: "Faturado", Quantity: totals.InvoicedKg, Amount: totals.InvoicedAmount },
+			{ Label: "Remetido", Quantity: totals.RemittedKg, Amount: totals.RemittedAmount },
+			{ Label: "A remeter", Quantity: totals.BalanceKg, Amount: totals.BalanceAmount },
+		],
+		Remittances: balance.Remittances.map(r => ({ ...r, NumberText: r.Number || NO_NUMBER })),
+	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Ações do fiscal no detalhe (formatters posicionais)                  */
+/* ------------------------------------------------------------------ */
+
+// Escondem só o que nunca pode dar certo; o resto o servidor recusa com a mensagem. `enabled` e `canManage` são os da cobertura.
+
+/** "Marcar como NF mãe": NF-e do tipo Normal, confirmada e sem papel. */
+export function canMarkAsMother(enabled: unknown, canManage: unknown, role: unknown, status: unknown, invoiceType: unknown,
+	taxDocumentKind: unknown): boolean {
+	return enabled === true && canManage === true && role === "None" && status === "Confirmed" && invoiceType === "Normal"
+		&& taxDocumentKind === "Nfe";
+}
+
+/** "Encerrar remessas": mãe confirmada com o saldo já lido e não encerrada. O saldo na tela da remessa é o da mãe dela. */
+export function canCloseRemittances(enabled: unknown, canManage: unknown, role: unknown, status: unknown,
+	balance: { ClosedManually: boolean }): boolean {
+	return enabled === true && canManage === true && role === "Mother" && status === "Confirmed" && balance?.ClosedManually === false;
+}
+
+/** "Reabrir remessas": não exige confirmada; a mãe encerrada que voltou a Pendente só se edita depois de reaberta. */
+export function canReopenRemittances(enabled: unknown, canManage: unknown, role: unknown, balance: { ClosedManually: boolean }): boolean {
+	return enabled === true && canManage === true && role === "Mother" && balance?.ClosedManually === true;
+}
+
+/** "Informar NF mãe": a remessa adotada do SAP confirma sem ela; a comum a informa na edição. */
+export function canInformMother(enabled: unknown, canManage: unknown, role: unknown, status: unknown, sapAdopted: unknown,
+	originKey: unknown): boolean {
+	return enabled === true && canManage === true && role === "Remittance" && status === "Confirmed" && sapAdopted === true && !originKey;
+}
+
+/** Bloco "Entrega futura": documento com papel, ou sem papel quando dá para marcar. */
+export function isFutureDeliveryBlockVisible(enabled: unknown, canManage: unknown, role: unknown, status: unknown, invoiceType: unknown,
+	taxDocumentKind: unknown): boolean {
+	return enabled === true
+		&& (toRole(role) !== "None" || canMarkAsMother(enabled, canManage, role, status, invoiceType, taxDocumentKind));
 }

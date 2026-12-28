@@ -86,5 +86,42 @@
 				</ColumnListItem>
 			</items>
 		</Table>
+		<!-- NFs mãe de entrega futura (GAC-1226 parte B). Só informação: não entram no "Coberto por NF" do quadro. -->
+		<Table
+			id="purchaseContractFutureDeliveryTable"
+			ariaLabelledBy="purchaseContractFutureDeliveryTitle"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/FutureDeliveries}"
+			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/FutureDeliveries}.length &gt; 0 }">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title id="purchaseContractFutureDeliveryTitle" text="Entrega futura" level="H3"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="8rem"><Text text="NF mãe"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg faturado"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ faturado"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg remetido"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ remetido"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg a remeter"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$ a remeter"/></Column>
+				<Column width="13rem"><Text text="Situação"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Link text="{coverage>MotherNumberText}" press=".onOpenFutureDeliveryMother"/>
+						<ObjectNumber number="{ path: 'coverage>InvoicedKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>InvoicedAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemittedKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>RemittedAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>BalanceKg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>BalanceAmount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus text="{coverage>SituationText}" state="{coverage>SituationState}"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
 	</VBox>
 </core:FragmentDefinition>

@@ -2,7 +2,7 @@ import {
 	normalizePurchaseCoverage, normalizePurchaseContractCoverage, normalizePurchaseCoverageDeliveries,
 	normalizePurchaseCoverageContractOptions, purchaseCarrierText, purchaseLinkLimits, purchaseDistributionPayload,
 	validatePurchaseDistribution, purchaseContractBoard, PurchaseCoverageLine, purchaseCoverageView, purchaseLinkSeed,
-	normalizePurchaseContractSummary, purchaseContractCoverageView, purchaseReverseDescription, purchaseDeliveryLinks, reconciliationShowsCoverage,
+	normalizePurchaseContractSummary, purchaseContractCoverageView, contractsCoveredByMother, purchaseReverseDescription, purchaseDeliveryLinks, reconciliationShowsCoverage,
 } from "siagrob1/helpers/PurchaseCoverageHelpers";
 import { normalizeCoverageOptions, proportionalLinkAmount, validateLink } from "siagrob1/helpers/FiscalCoverageHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
@@ -371,4 +371,52 @@ QUnit.test("descrição do estorno: vínculo sem romaneio diz 'sem romaneio'", f
 	assert.strictEqual(purchaseReverseDescription({ ContractCode: "C-1", StorageTransactionCode: "R-9", Quantity: 500, Amount: 10 }),
 		"Contrato C-1, romaneio R-9: 500 kg e R$ 10,00.");
 	assert.ok(purchaseReverseDescription({ ContractCode: "", StorageTransactionCode: null, Quantity: 1, Amount: 1 }).startsWith("Contrato -, sem romaneio:"));
+});
+
+QUnit.module("PurchaseCoverageHelpers - entrega futura");
+
+const BALANCE = { MotherKey: "m1", MotherNumber: "500", Situation: "PendingReturn", Lines: [{ InvoicedKg: 10, InvoicedAmount: 20, BalanceKg: 4, BalanceAmount: 8 }] };
+
+QUnit.test("documento: traz o saldo da NF mãe; sem ele, null", function (assert) {
+	const view = purchaseCoverageView(normalizePurchaseCoverage({ Enabled: true, Carrier: "None", FutureDelivery: BALANCE }));
+	assert.strictEqual(view.FutureDelivery.SituationText, "Pendente de devolução", "também com Carrier None");
+	assert.strictEqual(purchaseCoverageView(normalizePurchaseCoverage({ Enabled: true })).FutureDelivery, null);
+	assert.strictEqual(purchaseCoverageView(null).FutureDelivery, null);
+});
+
+QUnit.test("vínculo da NF mãe não se distribui nas entregas, mas se estorna", function (assert) {
+	const [link] = purchaseCoverageView(normalizePurchaseCoverage({
+		Enabled: true, Carrier: "Self", Links: [{ Key: "l1", Status: "Active", Kind: "FutureDeliveryInvoice" }],
+	})).CurrentLinks;
+	assert.deepEqual([link.CanDistribute, link.CanReverse], [false, true]);
+});
+
+QUnit.test("diálogo da NF mãe: só o contrato, sem escolha de entrega", function (assert) {
+	const mother = purchaseLinkSeed(line(), OPTIONS, "Self", true);
+	assert.deepEqual([mother.ContractOnly, mother.ContractOnlyFixed], [true, true]);
+	const common = purchaseLinkSeed(line(), OPTIONS, "Self");
+	assert.deepEqual([common.ContractOnly, common.ContractOnlyFixed], [false, false]);
+});
+
+QUnit.test("remessa: só os contratos com vínculo vigente da NF mãe", function (assert) {
+	const mother = (links: object[]) => normalizePurchaseCoverage({ Enabled: true, Carrier: "Self", Links: links });
+	const link = (overrides: object = {}) => ({ Kind: "FutureDeliveryInvoice", Status: "Active", PurchaseContractKey: CONTRACT_KEY.toUpperCase(), ...overrides });
+	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link()])).map(o => o.Code), ["C-2"], "chave sem diferenciar maiúsculas");
+	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link({ Status: "Reversed" })])), [], "estornado não cobre");
+	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([link({ Kind: "Invoice" })])), []);
+	assert.deepEqual(contractsCoveredByMother(OPTIONS, mother([])), []);
+	assert.deepEqual(contractsCoveredByMother(OPTIONS, null), OPTIONS, "mãe não lida: sem filtro, o servidor recusa");
+});
+
+QUnit.test("contrato: mães com os totais das linhas; o quadro não muda e o vínculo da mãe se identifica", function (assert) {
+	const raw = contractRaw(true);
+	const view = purchaseContractCoverageView(normalizePurchaseContractSummary({
+		...raw, FutureDelivery: [BALANCE],
+		Links: [...raw.Links, { Key: "l5", InvoiceType: "Normal", Status: "Active", Kind: "FutureDeliveryInvoice", Quantity: 10, Amount: 20 }],
+	}));
+	assert.deepEqual(view.FutureDeliveries.map(m => [m.MotherKey, m.MotherNumberText, m.InvoicedKg, m.RemittedKg, m.BalanceKg, m.BalanceAmount]),
+		[["m1", "500", 10, 0, 4, 8]]);
+	assert.deepEqual(view.Board, purchaseContractCoverageView(normalizePurchaseContractSummary(raw)).Board);
+	assert.strictEqual(view.Links.find(l => l.Key === "l5").TypeText, "NF mãe");
+	assert.deepEqual(purchaseContractCoverageView(null).FutureDeliveries, []);
 });

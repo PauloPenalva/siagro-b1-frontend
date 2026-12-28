@@ -52,7 +52,8 @@
 						</f:FormContainer>
 						<f:FormContainer>
 							<f:formElements>
-								<f:FormElement label="">
+								<!-- A NF mãe de entrega futura cobre só o contrato: sem escolha. -->
+								<f:FormElement label="" visible="{= ${purchaseCoverageLink>/ContractOnlyFixed} !== true }">
 									<f:fields>
 										<CheckBox
 											text="Só o contrato (entrega ainda não existe)"

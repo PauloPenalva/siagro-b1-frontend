@@ -50,7 +50,7 @@ import {
   CoverageLinkLimits, formatBrl, formatKg, parseBrNumber, proportionalLinkAmount, validateLink,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
-  PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
+  contractsCoveredByMother, PurchaseCoverageDelivery, PurchaseCoverageInvoice, PurchaseCoverageLine, PurchaseCoverageLink, PurchaseCoverageView,
   normalizePurchaseCoverage, normalizePurchaseCoverageContractOptions, normalizePurchaseCoverageDeliveries,
   purchaseCoverageView, purchaseDistributionPayload, purchaseLinkLimits, purchaseLinkSeed, purchaseReverseDescription,
   validatePurchaseDistribution,
@@ -117,6 +117,7 @@ export default class Detail extends BaseController {
   private readonly _coverageDistributeLoad = new LatestRequest();
   private _coverageDistributeLink?: PurchaseCoverageLink;
   private _coverageReverseKey = "";
+  private _closeRemittancesDialog?: Dialog;
 
   onInit(): void {
     this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.purchaseCoverageForInvoice, purchaseCoverageView,
@@ -125,6 +126,7 @@ export default class Detail extends BaseController {
     this.getView().setModel(new JSONModel({}), "purchaseCoverageLink");
     this.getView().setModel(new JSONModel({}), "purchaseCoverageDistribute");
     this.getView().setModel(new JSONModel({}), "coverageReverse");
+    this.getView().setModel(new JSONModel({}), "closeRemittances");
     this.nfeEmail = new NfeEmailHelper(this.getView(), 2, ServerRoutes.purchaseInvoicesSendNfeEmail);
     this.bindTransportGroupVisibility();
     this.getView().setModel(new JSONModel({
@@ -1534,6 +1536,7 @@ export default class Detail extends BaseController {
   private static readonly COVERAGE_LINK_DIALOG = "siagrob1.view.purchaseInvoices.fragments.PurchaseCoverageLinkDialog";
   private static readonly COVERAGE_DISTRIBUTE_DIALOG = "siagrob1.view.purchaseInvoices.fragments.PurchaseCoverageDistributeDialog";
   private static readonly COVERAGE_REVERSE_DIALOG = "siagrob1.view.salesInvoices.fragments.CoverageReverseDialog";
+  private static readonly CLOSE_REMITTANCES_DIALOG = "siagrob1.view.purchaseInvoices.fragments.CloseRemittancesDialog";
 
   /** "maria em 17/12/2026 10:00": quem e quando criou ou estornou o vínculo. */
   formatPurchaseCoverageWhoWhen(by: string, at: string): string {
@@ -1574,18 +1577,23 @@ export default class Detail extends BaseController {
     if (!line?.PurchaseInvoiceItemKey) return;
 
     const carrier = this.coverageModel("coverage").getProperty("/Carrier") as PurchaseCoverageInvoice["Carrier"];
+    const role = (this.getView().getBindingContext() as Context).getProperty("FutureDeliveryRole") as string;
+    const isMother = role === "Mother";
     this._coverageLine = line;
     this._coverageLimits = purchaseLinkLimits(line);
     this._coverageDeliveries.skip();
     const model = this.coverageModel("purchaseCoverageLink");
     // Sem contratos e sem escolha até a lista chegar: o Select com a chave antes dos itens abre vazio.
-    model.setData({ ...purchaseLinkSeed(line, [], carrier), Busy: true });
+    model.setData({ ...purchaseLinkSeed(line, [], carrier, isMother), Busy: true });
 
     this._coverageLinkDialog ??= await DialogHelper.createDialog(this, Detail.COVERAGE_LINK_DIALOG);
     this.linkDialogTable()?.removeSelections(true);
     this._coverageLinkDialog.open();
 
-    const result = await sendJson("GET", ServerRoutes.purchaseCoverageLinkableContracts(line.PurchaseInvoiceItemKey));
+    const [result, mother] = await Promise.all([
+      sendJson("GET", ServerRoutes.purchaseCoverageLinkableContracts(line.PurchaseInvoiceItemKey)),
+      role === "Remittance" ? this.readMotherCoverage() : null,
+    ]);
     if (this._coverageLine !== line) return;
 
     if (!result.ok) {
@@ -1594,12 +1602,25 @@ export default class Detail extends BaseController {
       return;
     }
 
-    const seed = purchaseLinkSeed(line, normalizePurchaseCoverageContractOptions(result.data), carrier);
+    const contracts = contractsCoveredByMother(normalizePurchaseCoverageContractOptions(result.data), mother);
+    const seed = purchaseLinkSeed(line, contracts, carrier, isMother);
     model.setProperty("/Contracts", seed.Contracts);
     // A chave só depois dos itens (Select).
     model.setProperty("/ContractKey", seed.ContractKey);
     model.setProperty("/Busy", false);
     await this.loadPurchaseDeliveries();
+    if (mother && contracts.length === 0 && this._coverageLine === line) {
+      model.setProperty("/LoadError", "A NF mãe desta remessa não cobre nenhum contrato que esta linha possa usar.");
+    }
+  }
+
+  /** Cobertura da NF mãe da remessa, para saber que contratos ela cobre; null sem mãe ou se a leitura falhar. */
+  private async readMotherCoverage(): Promise<PurchaseCoverageInvoice> {
+    const motherKey = this.coverageModel("coverage").getProperty("/FutureDelivery/MotherKey") as string;
+    if (!motherKey) return null;
+    const result = await sendJson("GET", ServerRoutes.purchaseCoverageForInvoice(motherKey));
+    const mother = result.ok ? normalizePurchaseCoverage(result.data) : null;
+    return mother?.Enabled ? mother : null;
   }
 
   /** Entregas do contrato escolhido; escondidas e vazias com "Só o contrato". */
@@ -1875,5 +1896,112 @@ export default class Detail extends BaseController {
         await this._coverage.refresh();
       }
     });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Entrega futura (GAC-1226 parte B)                                   */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Ação ligada ao documento (`PurchaseInvoices(chave)/Default.X`). Devolve se deu certo. A recusa do servidor já sai no
+   * MessageBox do handler global do OData. Depois, dando certo ou não, relê o documento e a cobertura, de onde vem o saldo.
+   */
+  private async invokeFutureDeliveryAction(
+    path: string, ctx: Context, successText: string, parameters: Record<string, string> = {}): Promise<boolean> {
+    const action = (ctx.getModel() as ODataModel).bindContext(path, ctx);
+    Object.entries(parameters).forEach(([name, value]) => action.setParameter(name, value));
+
+    let done = false;
+    this.setBusy(true);
+    try {
+      await action.invoke();
+      done = true;
+      MessageToast.show(successText);
+    } catch (error) {
+      const message = actionErrorMessageToShow(error);
+      if (message) MessageBox.error(message);
+    }
+
+    try {
+      await this.requestRefreshQuietly(ctx);
+      await this._coverageRead;
+      void this.refreshDetailNfe(false);
+    } finally {
+      this.setBusy(false);
+    }
+    return done;
+  }
+
+  async onMarkAsFutureDeliveryMother(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    await this.runCoverageAction(async () => {
+      if (!await confirmDialog("Marcar este documento como NF mãe de entrega futura ? Os vínculos com o contrato passam a gerar o "
+        + "título a pagar.", "Marcar como NF mãe")) return;
+      await this.invokeFutureDeliveryAction(ServerRoutes.purchaseInvoicesMarkAsFutureDeliveryMother, ctx,
+        "Documento marcado como NF mãe.");
+    });
+  }
+
+  async onCloseRemittancesOpen(): Promise<void> {
+    this.coverageModel("closeRemittances").setData({ Reason: "", Touched: false, Busy: false });
+    this._closeRemittancesDialog ??= await DialogHelper.createDialog(this, Detail.CLOSE_REMITTANCES_DIALOG);
+    this._closeRemittancesDialog.open();
+  }
+
+  async onCloseRemittancesConfirm(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    const model = this.coverageModel("closeRemittances");
+    const reason = ((model.getProperty("/Reason") as string) ?? "").trim();
+    if (!reason) {
+      model.setData({ Reason: "", Touched: true, Busy: false });
+      return;
+    }
+
+    await this.runCoverageAction(async () => {
+      model.setProperty("/Busy", true);
+      try {
+        // Recusado, o diálogo continua aberto com o motivo digitado.
+        if (await this.invokeFutureDeliveryAction(ServerRoutes.purchaseInvoicesCloseFutureDeliveryRemittances, ctx,
+          "Remessas encerradas.", { Reason: reason })) {
+          this._closeRemittancesDialog.close();
+        }
+      } finally {
+        model.setProperty("/Busy", false);
+      }
+    });
+  }
+
+  onCloseRemittancesCancel(): void {
+    this._closeRemittancesDialog?.close();
+  }
+
+  async onReopenRemittances(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    await this.runCoverageAction(async () => {
+      if (!await confirmDialog("Reabrir as remessas desta NF mãe ?", "Reabrir remessas")) return;
+      await this.invokeFutureDeliveryAction(ServerRoutes.purchaseInvoicesReopenFutureDeliveryRemittances, ctx, "Remessas reabertas.");
+    });
+  }
+
+  /** Remessa adotada do SAP sem a NF mãe: escolhe entre as mães confirmadas do mesmo emitente. */
+  async onInformFutureDeliveryMother(): Promise<void> {
+    const ctx = this.getView().getBindingContext() as Context;
+    // A escolha fica fora da guarda: o diálogo fechado pela navegação não responde e a deixaria presa.
+    const mother = await this.selectFutureDeliveryMother(ctx.getProperty("CardCode") as string);
+    if (!mother) return;
+    await this.runCoverageAction(async () => {
+      await this.invokeFutureDeliveryAction(ServerRoutes.purchaseInvoicesSetFutureDeliveryMother, ctx, "NF mãe informada.",
+        { MotherKey: mother.key });
+    });
+  }
+
+  onOpenFutureDeliveryMother(): void {
+    const key = this.coverageModel("coverage").getProperty("/FutureDelivery/MotherKey") as string;
+    if (key) this.navTo("purchaseInvoicesDetail", { id: key });
+  }
+
+  onOpenRemittance(ev: Link$PressEvent): void {
+    const key = ev.getSource().getBindingContext("coverage")?.getProperty("Key") as string;
+    if (key) this.navTo("purchaseInvoicesDetail", { id: key });
   }
 }

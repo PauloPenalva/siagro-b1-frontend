@@ -1,6 +1,8 @@
 import {
-	defaultUsageCode, draftFutureDelivery, futureDeliveryMotherText, futureDeliveryRoleText, isFutureDeliveryMotherVisible,
-	isFutureDeliveryVisible, needsDefaultUsage, requestDefaultUsage, usageDisplayText, withDefaultUsage,
+	canCloseRemittances, canInformMother, canMarkAsMother, canReopenRemittances, defaultUsageCode, draftFutureDelivery,
+	futureDeliveryMotherText, futureDeliveryRoleText, futureDeliverySituationState, futureDeliverySituationText, futureDeliveryView,
+	isFutureDeliveryBlockVisible, isFutureDeliveryMotherVisible, isFutureDeliveryVisible, needsDefaultUsage,
+	normalizeFutureDeliveryBalance, requestDefaultUsage, usageDisplayText, withDefaultUsage,
 } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import { normalizeCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 import { draftItemRows } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
@@ -128,4 +130,116 @@ QUnit.test("texto da utilização na Integração SAP", function (assert) {
 	assert.strictEqual(usageDisplayText(47, "Compra futura"), "47 - Compra futura");
 	assert.strictEqual(usageDisplayText(47, ""), "47", "sem o nome ainda mostra o código gravado");
 	assert.strictEqual(usageDisplayText(null, "x"), "");
+});
+
+QUnit.module("PurchaseFutureDeliveryHelpers - saldo da NF mãe");
+
+const MOTHER = {
+	MotherKey: "m1", MotherNumber: "500", Situation: "InProgress", ClosedManually: false, ClosedAt: null as string,
+	ClosedBy: null as string, ClosedReason: null as string,
+	Lines: [
+		{ ItemKey: "i1", InvoicedKg: 1000.1, InvoicedAmount: 2000.1, RemittedKg: 400, RemittedAmount: 800, BalanceKg: 600.1, BalanceAmount: 1200.1 },
+		{ ItemKey: "i2", InvoicedKg: "500.2", InvoicedAmount: "1000.2", RemittedKg: 0, RemittedAmount: 0, BalanceKg: 500.2, BalanceAmount: 1000.2 },
+	],
+	Remittances: [
+		{ Key: "r1", Number: "501", IssueDate: "2026-12-20T00:00:00", Status: "Confirmed", Kg: 400, Amount: 800 },
+		{ Key: "r2", Number: null, IssueDate: null, Status: "Cancelled", Kg: 10, Amount: 20 },
+	],
+};
+
+QUnit.test("situação: texto e estado; as duas pendências chamam atenção", function (assert) {
+	const names = ["NoRemittance", "InProgress", "Complete", "PendingComplement", "PendingReturn"];
+	assert.deepEqual(names.map(futureDeliverySituationText),
+		["Sem remessa", "Em andamento", "Concluída", "Pendente de complemento", "Pendente de devolução"]);
+	assert.deepEqual(names.map(futureDeliverySituationState), ["None", "Information", "Success", "Error", "Warning"]);
+	assert.strictEqual(futureDeliverySituationText(undefined), "");
+	assert.strictEqual(futureDeliverySituationState("Outra"), "None");
+});
+
+QUnit.test("resposta: sem saldo é null; PascalCase e camelCase valem", function (assert) {
+	assert.strictEqual(normalizeFutureDeliveryBalance(null), null);
+	assert.strictEqual(normalizeFutureDeliveryBalance({}), null);
+	assert.strictEqual(futureDeliveryView(null), null);
+	const camel = normalizeFutureDeliveryBalance({ motherKey: "m1", motherNumber: "500", situation: "Complete", lines: [{ invoicedKg: 5 }] });
+	assert.deepEqual([camel.MotherKey, camel.MotherNumber, camel.Situation, camel.Lines[0].InvoicedKg], ["m1", "500", "Complete", 5]);
+	assert.deepEqual(camel.Remittances, []);
+});
+
+QUnit.test("totais somam as linhas da mãe, sem sobra de ponto flutuante", function (assert) {
+	const view = futureDeliveryView(normalizeFutureDeliveryBalance(MOTHER));
+	assert.deepEqual(view.Board, [
+		{ Label: "Faturado", Quantity: 1500.3, Amount: 3000.3 },
+		{ Label: "Remetido", Quantity: 400, Amount: 800 },
+		{ Label: "A remeter", Quantity: 1100.3, Amount: 2200.3 },
+	]);
+	assert.deepEqual([view.InvoicedKg, view.RemittedKg, view.BalanceKg], [1500.3, 400, 1100.3]);
+	assert.deepEqual([view.InvoicedAmount, view.RemittedAmount, view.BalanceAmount], [3000.3, 800, 2200.3]);
+	assert.strictEqual(view.MotherText, "NF mãe nº 500");
+	assert.strictEqual(view.BalanceText, "1.100,3 kg e R$ 2.200,30");
+	assert.strictEqual(view.ClosedText, "");
+});
+
+QUnit.test("saldo de kg zero não vira concluída: a situação é a do servidor", function (assert) {
+	const view = futureDeliveryView(normalizeFutureDeliveryBalance({
+		...MOTHER, Lines: [{ InvoicedKg: 0, InvoicedAmount: 10, RemittedAmount: 5, BalanceKg: 0, BalanceAmount: 5 }],
+	}));
+	assert.deepEqual([view.BalanceKg, view.SituationText, view.SituationState], [0, "Em andamento", "Information"]);
+});
+
+QUnit.test("remessas: todas as situações, com número para o link; encerramento por extenso", function (assert) {
+	const view = futureDeliveryView(normalizeFutureDeliveryBalance({
+		...MOTHER, ClosedManually: true, ClosedAt: "2026-12-26T14:05:00", ClosedBy: "ana", ClosedReason: "acordo",
+	}));
+	assert.deepEqual(view.Remittances.map(r => [r.Key, r.NumberText, r.Status, r.Kg, r.Amount]),
+		[["r1", "501", "Confirmed", 400, 800], ["r2", "(sem número)", "Cancelled", 10, 20]]);
+	assert.strictEqual(view.ClosedText, "Remessas encerradas por ana em 26/12/2026 14:05. Motivo: acordo");
+});
+
+QUnit.module("PurchaseFutureDeliveryHelpers - ações");
+
+QUnit.test("marcar como NF mãe: NF-e Normal confirmada e sem papel", function (assert) {
+	assert.strictEqual(canMarkAsMother(true, true, "None", "Confirmed", "Normal", "Nfe"), true);
+	assert.strictEqual(canMarkAsMother(false, true, "None", "Confirmed", "Normal", "Nfe"), false, "cobertura desligada");
+	assert.strictEqual(canMarkAsMother(true, false, "None", "Confirmed", "Normal", "Nfe"), false, "sem permissão");
+	assert.strictEqual(canMarkAsMother(true, true, "Mother", "Confirmed", "Normal", "Nfe"), false);
+	assert.strictEqual(canMarkAsMother(true, true, "None", "Pending", "Normal", "Nfe"), false);
+	assert.strictEqual(canMarkAsMother(true, true, "None", "Confirmed", "Return", "Nfe"), false);
+	assert.strictEqual(canMarkAsMother(true, true, "None", "Confirmed", "Normal", "Cte"), false);
+	assert.strictEqual(canMarkAsMother(true, true, undefined, undefined, undefined, undefined), false, "documento ainda não lido");
+});
+
+QUnit.test("encerrar e reabrir remessas", function (assert) {
+	const open = { ClosedManually: false };
+	const closed = { ClosedManually: true };
+	assert.strictEqual(canCloseRemittances(true, true, "Mother", "Confirmed", open), true);
+	assert.strictEqual(canCloseRemittances(true, true, "Mother", "Confirmed", closed), false);
+	assert.strictEqual(canCloseRemittances(true, true, "Mother", "Pending", open), false);
+	assert.strictEqual(canCloseRemittances(true, true, "Remittance", "Confirmed", open), false, "o saldo da remessa é o da mãe");
+	assert.strictEqual(canCloseRemittances(true, false, "Mother", "Confirmed", open), false);
+	assert.strictEqual(canCloseRemittances(true, true, "Mother", "Confirmed", null), false, "saldo ainda não lido");
+
+	assert.strictEqual(canReopenRemittances(true, true, "Mother", closed), true, "também na mãe que voltou a pendente");
+	assert.strictEqual(canReopenRemittances(true, true, "Mother", open), false);
+	assert.strictEqual(canReopenRemittances(true, true, "Remittance", closed), false);
+	assert.strictEqual(canReopenRemittances(true, false, "Mother", closed), false);
+	assert.strictEqual(canReopenRemittances(false, true, "Mother", closed), false);
+	assert.strictEqual(canReopenRemittances(true, true, "Mother", null), false);
+});
+
+QUnit.test("informar NF mãe: remessa adotada, confirmada e sem mãe", function (assert) {
+	assert.strictEqual(canInformMother(true, true, "Remittance", "Confirmed", true, null), true);
+	assert.strictEqual(canInformMother(true, true, "Remittance", "Confirmed", false, null), false);
+	assert.strictEqual(canInformMother(true, true, "Remittance", "Confirmed", true, "m1"), false);
+	assert.strictEqual(canInformMother(true, true, "Remittance", "Pending", true, null), false);
+	assert.strictEqual(canInformMother(true, true, "None", "Confirmed", true, null), false);
+	assert.strictEqual(canInformMother(true, false, "Remittance", "Confirmed", true, null), false);
+	assert.strictEqual(canInformMother(false, true, "Remittance", "Confirmed", true, null), false);
+});
+
+QUnit.test("bloco: com papel, ou quando dá para marcar", function (assert) {
+	assert.strictEqual(isFutureDeliveryBlockVisible(true, false, "Mother", "Confirmed", "Normal", "Nfe"), true);
+	assert.strictEqual(isFutureDeliveryBlockVisible(true, false, "Remittance", "Pending", "Normal", "Nfe"), true);
+	assert.strictEqual(isFutureDeliveryBlockVisible(true, true, "None", "Confirmed", "Normal", "Nfe"), true);
+	assert.strictEqual(isFutureDeliveryBlockVisible(true, false, "None", "Confirmed", "Normal", "Nfe"), false);
+	assert.strictEqual(isFutureDeliveryBlockVisible(false, true, "Mother", "Confirmed", "Normal", "Nfe"), false);
 });

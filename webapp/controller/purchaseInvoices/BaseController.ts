@@ -375,18 +375,25 @@ export abstract class BaseController extends CommonController {
       return;
     }
 
-    const selected = await DialogHelper.openTableSelectDialog(
-      this, "FutureDeliveryMothersSelectDialog", ["TaxDocumentNumber", "InvoiceNumber"],
-      [new Filter("CardCode", FilterOperator.EQ, cardCode)]);
-    if (!selected) {
+    const mother = await this.selectFutureDeliveryMother(cardCode);
+    if (!mother) {
       return;
     }
 
-    const key = selected.getProperty("Key") as string;
     // O número antes da chave: o campo só o mostra quando as duas batem.
-    (this.getModel("ui") as JSONModel).setProperty("/futureDeliveryMother",
-      { key, text: (selected.getProperty("TaxDocumentNumber") || selected.getProperty("InvoiceNumber") || "") as string });
-    void invoice.setProperty("PurchaseInvoiceOriginKey", key);
+    (this.getModel("ui") as JSONModel).setProperty("/futureDeliveryMother", mother);
+    void invoice.setProperty("PurchaseInvoiceOriginKey", mother.key);
+  }
+
+  /** Abre o value help das NFs mãe do emitente; null se o usuário cancelar. */
+  protected async selectFutureDeliveryMother(cardCode: string): Promise<FutureDeliveryMother> {
+    const selected = await DialogHelper.openTableSelectDialog(
+      this, "FutureDeliveryMothersSelectDialog", ["TaxDocumentNumber", "InvoiceNumber"],
+      [new Filter("CardCode", FilterOperator.EQ, cardCode)]);
+    return selected ? {
+      key: selected.getProperty("Key") as string,
+      text: (selected.getProperty("TaxDocumentNumber") || selected.getProperty("InvoiceNumber") || "") as string,
+    } : null;
   }
 
   onClearFutureDeliveryMother(): void {

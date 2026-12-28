@@ -62,7 +62,16 @@
 									</MultiComboBox>
 								</fb:control>
 							</fb:FilterGroupItem>
-							<fb:FilterGroupItem name="posted" label="Lançada no SAP" groupName="G8" visibleInFilterBar="true">
+							<fb:FilterGroupItem name="futureDelivery" label="Entrega futura" groupName="G8" visibleInFilterBar="true">
+								<fb:control>
+									<MultiComboBox selectedKeys="{filter>/FutureDeliveryRoles}">
+										<core:Item key="None" text="Não"/>
+										<core:Item key="Mother" text="NF mãe"/>
+										<core:Item key="Remittance" text="Remessa"/>
+									</MultiComboBox>
+								</fb:control>
+							</fb:FilterGroupItem>
+							<fb:FilterGroupItem name="posted" label="Lançada no SAP" groupName="G9" visibleInFilterBar="true">
 								<fb:control>
 									<Select forceSelection="false" selectedKey="{filter>/Posted}">
 										<core:ListItem key="" text="Todas"/>
@@ -71,7 +80,7 @@
 									</Select>
 								</fb:control>
 							</fb:FilterGroupItem>
-							<fb:FilterGroupItem name="includeCancelled" label="Canceladas" groupName="G9" visibleInFilterBar="true">
+							<fb:FilterGroupItem name="includeCancelled" label="Canceladas" groupName="G10" visibleInFilterBar="true">
 								<fb:control>
 									<CheckBox text="Mostrar canceladas" selected="{filter>/IncludeCancelled}"/>
 								</fb:control>
@@ -186,6 +195,12 @@
 							<ObjectStatus
 								text="{ path: 'CoverageSituation', targetType: 'any', formatter: '.coverageText' }"
 								state="{ path: 'CoverageSituation', targetType: 'any', formatter: '.coverageState' }"/>
+						</t:template>
+					</t:Column>
+					<t:Column width="8rem" hAlign="Center">
+						<Label text="Entrega futura" wrapping="false"/>
+						<t:template>
+							<Text text="{ path: 'FutureDeliveryRole', targetType: 'any', formatter: '.futureDeliveryRoleText' }" wrapping="false"/>
 						</t:template>
 					</t:Column>
 					<t:Column width="8rem" hAlign="Center">

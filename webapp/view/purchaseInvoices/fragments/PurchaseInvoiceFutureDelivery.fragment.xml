@@ -1,0 +1,139 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	core:require="{
+		Float: 'sap/ui/model/type/Float',
+		formatter: 'siagrob1/model/formatter',
+		fd: 'siagrob1/helpers/PurchaseFutureDeliveryHelpers'
+	}">
+	<!-- Entrega futura do documento de entrada (GAC-1226 parte B). O saldo é o da NF mãe (coverage>/FutureDelivery, do mesmo
+	     resumo da cobertura): na mãe, o quadro e as remessas; na remessa, o link para a mãe e o saldo dela. As ações do fiscal
+	     exigem a permissão da cobertura; as regras de cada botão estão em PurchaseFutureDeliveryHelpers. -->
+	<VBox
+		class="sapUiMediumMarginBottom"
+		busy="{coverage>/Loading}"
+		busyIndicatorDelay="0"
+		visible="{ parts: [
+			{ path: 'coverage>/Enabled', targetType: 'any' },
+			{ path: 'coverage>/CanManage', targetType: 'any' },
+			{ path: 'FutureDeliveryRole', targetType: 'any' },
+			{ path: 'InvoiceStatus', targetType: 'any' },
+			{ path: 'InvoiceType', targetType: 'any' },
+			{ path: 'TaxDocumentKind', targetType: 'any' }
+		], formatter: 'fd.isFutureDeliveryBlockVisible' }">
+		<OverflowToolbar design="Transparent">
+			<Title id="futureDeliveryTitle" text="Entrega futura" level="H3"/>
+			<ObjectStatus
+				text="{coverage>/FutureDelivery/SituationText}"
+				state="{= ${coverage>/FutureDelivery/SituationState} || 'None' }"
+				visible="{= !!${coverage>/FutureDelivery} }"/>
+			<ToolbarSpacer/>
+			<Button
+				text="Marcar como NF mãe"
+				press=".onMarkAsFutureDeliveryMother"
+				visible="{ parts: [
+					{ path: 'coverage>/Enabled', targetType: 'any' },
+					{ path: 'coverage>/CanManage', targetType: 'any' },
+					{ path: 'FutureDeliveryRole', targetType: 'any' },
+					{ path: 'InvoiceStatus', targetType: 'any' },
+					{ path: 'InvoiceType', targetType: 'any' },
+					{ path: 'TaxDocumentKind', targetType: 'any' }
+				], formatter: 'fd.canMarkAsMother' }"/>
+			<Button
+				text="Encerrar remessas"
+				press=".onCloseRemittancesOpen"
+				visible="{ parts: [
+					{ path: 'coverage>/Enabled', targetType: 'any' },
+					{ path: 'coverage>/CanManage', targetType: 'any' },
+					{ path: 'FutureDeliveryRole', targetType: 'any' },
+					{ path: 'InvoiceStatus', targetType: 'any' },
+					{ path: 'coverage>/FutureDelivery', targetType: 'any' }
+				], formatter: 'fd.canCloseRemittances' }"/>
+			<Button
+				text="Reabrir remessas"
+				press=".onReopenRemittances"
+				visible="{ parts: [
+					{ path: 'coverage>/Enabled', targetType: 'any' },
+					{ path: 'coverage>/CanManage', targetType: 'any' },
+					{ path: 'FutureDeliveryRole', targetType: 'any' },
+					{ path: 'coverage>/FutureDelivery', targetType: 'any' }
+				], formatter: 'fd.canReopenRemittances' }"/>
+			<Button
+				text="Informar NF mãe"
+				press=".onInformFutureDeliveryMother"
+				visible="{ parts: [
+					{ path: 'coverage>/Enabled', targetType: 'any' },
+					{ path: 'coverage>/CanManage', targetType: 'any' },
+					{ path: 'FutureDeliveryRole', targetType: 'any' },
+					{ path: 'InvoiceStatus', targetType: 'any' },
+					{ path: 'SapAdopted', targetType: 'any' },
+					{ path: 'PurchaseInvoiceOriginKey', targetType: 'any' }
+				], formatter: 'fd.canInformMother' }"/>
+		</OverflowToolbar>
+		<HBox
+			wrap="Wrap"
+			visible="{= ${path: 'FutureDeliveryRole', targetType: 'any'} === 'Remittance' &amp;&amp; !!${coverage>/FutureDelivery} }">
+			<Link class="sapUiMediumMarginEnd" text="{coverage>/FutureDelivery/MotherText}" press=".onOpenFutureDeliveryMother"/>
+			<ObjectAttribute title="Saldo da NF mãe" text="{coverage>/FutureDelivery/BalanceText}"/>
+		</HBox>
+		<Text
+			text="{coverage>/FutureDelivery/ClosedText}"
+			visible="{= !!${coverage>/FutureDelivery/ClosedText} }"
+			class="sapUiTinyMarginBottom"/>
+		<Table
+			id="futureDeliveryBoardTable"
+			ariaLabelledBy="futureDeliveryTitle"
+			class="sapUiSizeCondensed"
+			width="30rem"
+			items="{coverage>/FutureDelivery/Board}"
+			visible="{= ${path: 'FutureDeliveryRole', targetType: 'any'} === 'Mother' &amp;&amp; !!${coverage>/FutureDelivery} }">
+			<columns>
+				<Column width="9rem"><Text text=""/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Text text="{coverage>Label}"/>
+						<ObjectNumber number="{ path: 'coverage>Quantity', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table
+			id="futureDeliveryRemittancesTable"
+			ariaLabelledBy="futureDeliveryRemittancesTitle"
+			class="sapUiSizeCondensed sapUiSmallMarginTop"
+			items="{coverage>/FutureDelivery/Remittances}"
+			visible="{= ${path: 'FutureDeliveryRole', targetType: 'any'} === 'Mother' &amp;&amp; !!${coverage>/FutureDelivery} }"
+			noDataText="Nenhuma remessa desta NF mãe.">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title id="futureDeliveryRemittancesTitle" text="Remessas" level="H4"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="9rem"><Text text="Número"/></Column>
+				<Column width="8rem"><Text text="Data"/></Column>
+				<Column width="9rem" hAlign="End"><Text text="kg"/></Column>
+				<Column width="10rem" hAlign="End"><Text text="R$"/></Column>
+				<Column width="9rem"><Text text="Situação"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<cells>
+						<Link text="{coverage>NumberText}" press=".onOpenRemittance"/>
+						<Text text="{ path: 'coverage>IssueDate', formatter: 'formatter.formatDate' }"/>
+						<ObjectNumber number="{ path: 'coverage>Kg', type: 'Float', formatOptions: { minFractionDigits: 0, maxFractionDigits: 3, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectNumber number="{ path: 'coverage>Amount', type: 'Float', formatOptions: { decimals: 2, decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }"/>
+						<ObjectStatus
+							text="{ path: 'coverage>Status', formatter: 'formatter.formatPurchaseInvoiceStatus' }"
+							state="{ path: 'coverage>Status', formatter: 'formatter.statePurchaseInvoiceStatus' }"/>
+					</cells>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</VBox>
+</core:FragmentDefinition>

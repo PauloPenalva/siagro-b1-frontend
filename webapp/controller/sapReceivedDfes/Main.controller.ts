@@ -16,6 +16,7 @@ import {
   sapEntryStep, sapReceivedDfeExportColumns, sapReceivedDfeExportRows, sapReceivedDfeListFilter, SapReceivedDfeFilter,
   SAP_RECEIVED_DFE_LIST_SELECT, syncNowOutcome, syncStatusView,
 } from "siagrob1/helpers/SapReceivedDfeHelpers";
+import { futureDeliveryRoleText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import formatter from "siagrob1/model/formatter";
 
 type SapReceivedDfeRow = {
@@ -39,6 +40,8 @@ export default class Main extends CommonController {
 
   coverageState = coverageSituationState;
 
+  futureDeliveryRoleText = futureDeliveryRoleText;
+
   cancelledHighlight = (situation: string): string => (situation === "Cancelled" ? "Error" : "None");
 
   cancelledText = (situation: string): string => (situation === "Cancelled" ? "Cancelada" : "");
@@ -51,7 +54,7 @@ export default class Main extends CommonController {
   onInit(): void {
     this.createFilterModel({
       BranchCode: "", DateFrom: "", DateTo: "", Issuer: "", Number: "", AccessKey: "",
-      CoverageSituations: [] as string[], Posted: "", IncludeCancelled: false,
+      CoverageSituations: [] as string[], FutureDeliveryRoles: [] as string[], Posted: "", IncludeCancelled: false,
     });
     this.getView().setModel(new JSONModel({
       enabled: false, disabled: false, readFailed: false, hasSelection: false, canEnter: false, status: "", unmapped: "",

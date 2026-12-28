@@ -162,7 +162,11 @@
       <uxap:ObjectPageSection titleUppercase="false" title="Cobertura fiscal" visible="{= ${coverage>/Enabled} === true }">
         <uxap:subSections>
           <uxap:ObjectPageSubSection title=" " titleUppercase="false">
-            <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.PurchaseInvoiceFiscalCoverage" type="XML" />
+            <!-- Um VBox só: blocos irmãos da subseção ficam lado a lado. -->
+            <VBox width="100%">
+              <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.PurchaseInvoiceFutureDelivery" type="XML" />
+              <core:Fragment fragmentName="siagrob1.view.purchaseInvoices.fragments.PurchaseInvoiceFiscalCoverage" type="XML" />
+            </VBox>
           </uxap:ObjectPageSubSection>
         </uxap:subSections>
       </uxap:ObjectPageSection>

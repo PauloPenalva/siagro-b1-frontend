@@ -1,3 +1,8 @@
+import Control from "sap/ui/core/Control";
+import Fragment from "sap/ui/core/Fragment";
+import Controller from "sap/ui/core/mvc/Controller";
+import JSONModel from "sap/ui/model/json/JSONModel";
+import Detail from "siagrob1/controller/purchaseInvoices/Detail.controller";
 import { futureDeliveryRoleText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 
 /** GAC-1226 parte B: o que so existe no XML do formulario e do value help da NF mae. */
@@ -39,3 +44,108 @@ xmlTest("value help da NF mae: maes confirmadas",
 			assert.ok(xml.includes(property), property);
 		}
 	});
+
+xmlTest("bloco do detalhe: botoes, quadro e remessas da mae",
+	"siagrob1/view/purchaseInvoices/fragments/PurchaseInvoiceFutureDelivery.fragment.xml", (assert, elements) => {
+		assert.strictEqual(elements("parsererror").length, 0, "XML valido");
+		const buttons = elements("Button");
+		assert.deepEqual(buttons.map(b => b.getAttribute("press")), [".onMarkAsFutureDeliveryMother", ".onCloseRemittancesOpen",
+			".onReopenRemittances", ".onInformFutureDeliveryMother"]);
+		for (const button of buttons) {
+			assert.ok(button.getAttribute("visible")?.includes("coverage>/CanManage"), button.getAttribute("text"));
+		}
+		const items = elements("Table").map(t => t.getAttribute("items"));
+		assert.deepEqual(items, ["{coverage>/FutureDelivery/Board}", "{coverage>/FutureDelivery/Remittances}"]);
+	});
+
+xmlTest("dialogo de encerrar remessas pede motivo de ate 500 caracteres",
+	"siagrob1/view/purchaseInvoices/fragments/CloseRemittancesDialog.fragment.xml", (assert, elements) => {
+		const [reason] = elements("TextArea");
+		assert.strictEqual(reason?.getAttribute("maxLength"), "500");
+		assert.strictEqual(reason?.getAttribute("required"), "true");
+	});
+
+xmlTest("caixa: filtro multi pelos papeis, com os rotulos da coluna",
+	"siagrob1/view/sapReceivedDfes/Main.view.xml", (assert, elements) => {
+		const box = elements("MultiComboBox").find(b => b.getAttribute("selectedKeys") === "{filter>/FutureDeliveryRoles}");
+		const items = Array.from(box?.getElementsByTagNameNS("*", "Item") ?? []);
+		assert.deepEqual(items.map(i => [i.getAttribute("key"), i.getAttribute("text")]),
+			["None", "Mother", "Remittance"].map(role => [role, futureDeliveryRoleText(role)]));
+	});
+
+xmlTest("contrato: tabela Entrega futura so com lista nao vazia",
+	"siagrob1/view/purchaseContracts/fragments/PurchaseContractFiscalCoverage.fragment.xml", (assert, elements) => {
+		const table = elements("Table").find(t => t.getAttribute("items") === "{coverage>/FutureDeliveries}");
+		assert.ok(table?.getAttribute("visible")?.includes("${coverage>/FutureDeliveries}.length > 0"));
+	});
+
+function asyncTest(name: string, body: (assert: Assert) => Promise<void>): void {
+	QUnit.test(name, function (assert) {
+		const done = assert.async();
+		void body(assert).catch((e: Error) => assert.ok(false, e?.message)).finally(done);
+	});
+}
+
+asyncTest("fragmentos carregam: controles, propriedades e formatters conhecidos", async (assert) => {
+	assert.expect(4);
+	for (const name of ["purchaseInvoices.fragments.PurchaseInvoiceFutureDelivery", "purchaseInvoices.fragments.CloseRemittancesDialog",
+		"purchaseInvoices.fragments.PurchaseCoverageLinkDialog", "purchaseContracts.fragments.PurchaseContractFiscalCoverage"]) {
+		const control = await Fragment.load({ id: `fd-${name}`, name: `siagrob1.view.${name}`, controller: new Controller("fd") }) as Control;
+		assert.ok(control, name);
+		control.destroy();
+	}
+});
+
+type DetailInternals = { onCloseRemittancesConfirm(): Promise<void> };
+
+/** Detalhe de mentira com os metodos reais: guarda o que foi chamado no modelo OData. */
+function closeRemittances(reason: string, invoke: () => Promise<void>) {
+	const calls: unknown[] = [];
+	const model = new JSONModel({ Reason: reason, Touched: false, Busy: false });
+	const ctx = {
+		getModel: () => ({
+			bindContext: (path: string, context: unknown) => {
+				calls.push(["bind", path, context === ctx]);
+				return { setParameter: (name: string, value: string) => calls.push([name, value]), invoke };
+			},
+		}),
+	};
+	const controller = Object.assign(Object.create(Detail.prototype) as DetailInternals, {
+		getView: () => ({ getBindingContext: () => ctx }),
+		coverageModel: () => model,
+		setBusy: (): void => undefined,
+		requestRefreshQuietly: () => { calls.push("refresh"); return Promise.resolve(); },
+		refreshDetailNfe: () => Promise.resolve(),
+		_closeRemittancesDialog: { close: () => calls.push("close") },
+	});
+	return { calls, model, controller };
+}
+
+asyncTest("encerrar remessas: acao ligada ao documento, com o motivo; recusada, o dialogo fica aberto", async (assert) => {
+	assert.expect(4);
+	const path = "Default.PurchaseInvoicesCloseFutureDeliveryRemittances(...)";
+
+	const ok = closeRemittances(" acordo ", () => Promise.resolve());
+	await ok.controller.onCloseRemittancesConfirm();
+	assert.deepEqual(ok.calls, [["bind", path, true], ["Reason", "acordo"], "refresh", "close"]);
+
+	const refused = closeRemittances("acordo", () => Promise.reject(Object.assign(new Error("recusa"), { status: 400 })));
+	await refused.controller.onCloseRemittancesConfirm();
+	assert.deepEqual(refused.calls, [["bind", path, true], ["Reason", "acordo"], "refresh"]);
+
+	const empty = closeRemittances("  ", () => Promise.resolve());
+	await empty.controller.onCloseRemittancesConfirm();
+	assert.deepEqual(empty.calls, [], "sem motivo nao chama o servidor");
+	assert.strictEqual(empty.model.getProperty("/Touched"), true);
+});
+
+asyncTest("encerrar remessas: duplo clique grava uma vez", async (assert) => {
+	assert.expect(1);
+	let release: () => void;
+	const { calls, controller } = closeRemittances("acordo", () => new Promise<void>(resolve => { release = resolve; }));
+	const first = controller.onCloseRemittancesConfirm();
+	await controller.onCloseRemittancesConfirm();
+	release();
+	await first;
+	assert.strictEqual(calls.filter(c => Array.isArray(c) && c[0] === "bind").length, 1);
+});

@@ -12,7 +12,7 @@ import {
 
 const filter = (overrides: Partial<SapReceivedDfeFilter> = {}): SapReceivedDfeFilter => ({
 	BranchCode: "01", DateFrom: "", DateTo: "", Issuer: "", Number: "", AccessKey: "",
-	CoverageSituations: [], Posted: "", IncludeCancelled: false, ...overrides,
+	CoverageSituations: [], FutureDeliveryRoles: [], Posted: "", IncludeCancelled: false, ...overrides,
 });
 
 const DEFAULT_FILTER = "BranchCode eq '01' and Situation ne 'Cancelled'";
@@ -36,6 +36,13 @@ QUnit.test("lancada no SAP: sim e nao (rascunho conta como nao)", function (asse
 QUnit.test("varias situacoes do vinculo viram um grupo de or", function (assert) {
 	assert.strictEqual(sapReceivedDfeListFilter(filter({ CoverageSituations: ["None", "Partial"] })),
 		`${DEFAULT_FILTER} and (CoverageSituation eq 'None' or CoverageSituation eq 'Partial')`);
+});
+
+QUnit.test("papel na entrega futura: um ou varios", function (assert) {
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ FutureDeliveryRoles: ["Mother"] })),
+		`${DEFAULT_FILTER} and FutureDeliveryRole eq 'Mother'`);
+	assert.strictEqual(sapReceivedDfeListFilter(filter({ FutureDeliveryRoles: ["None", "Remittance"] })),
+		`${DEFAULT_FILTER} and (FutureDeliveryRole eq 'None' or FutureDeliveryRole eq 'Remittance')`);
 });
 
 QUnit.test("fornecedor busca em nome, CNPJ e codigo, com aspas dobradas", function (assert) {
@@ -138,17 +145,18 @@ QUnit.test("Dar entrada exige linha, permissao, NF nao cancelada e sem entrada",
 
 QUnit.test("$select pede o que o controller le da linha e o Excel exporta", function (assert) {
 	const selected = SAP_RECEIVED_DFE_LIST_SELECT.split(",");
-	["Id", "Situation", "PurchaseInvoiceDocEntry", "AccessKey", "SapDocEntry", "SapIsDraft"]
+	["Id", "Situation", "PurchaseInvoiceDocEntry", "AccessKey", "SapDocEntry", "SapIsDraft", "FutureDeliveryRole"]
 		.forEach(name => assert.ok(selected.includes(name), name));
 });
 
 QUnit.test("linhas do Excel saem com os textos da tela", function (assert) {
 	const [row] = sapReceivedDfeExportRows([{
 		IssueDate: "2026-12-01T00:00:00-03:00", IssuerName: "Fulano", SapDocEntry: 5, SapIsDraft: true,
-		CoverageSituation: "Partial", Situation: "Cancelled", TotalValue: "10.50",
+		CoverageSituation: "Partial", FutureDeliveryRole: "Mother", Situation: "Cancelled", TotalValue: "10.50",
 	}]);
 	assert.strictEqual(row.SapPosting, "Rascunho");
 	assert.strictEqual(row.CoverageText, "Parcial");
+	assert.strictEqual(row.FutureDeliveryText, "NF mãe");
 	assert.strictEqual(row.SituationText, "Cancelada");
 	assert.strictEqual(row.TotalValue, 10.5);
 	assert.strictEqual((row.IssueDate as Date).getTime(), new Date("2026-12-01T00:00:00-03:00").getTime());
@@ -162,7 +170,8 @@ QUnit.test("Excel: a emissao sai no dia local, como na tela", function (assert) 
 	assert.deepEqual(columns.filter(c => c.property === "IssueDate"),
 		[{ label: "Emissão", property: "IssueDate", type: EdmType.DateTime, utc: false, format: "dd/mm/yyyy" }]);
 	assert.notOk(columns.some(c => c.type === EdmType.Date), "nenhuma coluna de data em UTC");
-	assert.strictEqual(columns.length, 11);
+	assert.strictEqual(columns.length, 12);
+	assert.ok(columns.some(c => c.label === "Entrega futura" && c.property === "FutureDeliveryText"));
 });
 
 QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert) {

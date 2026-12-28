@@ -69,6 +69,12 @@ export default class Detail extends PurchaseContractsBaseController {
     this._deliveryLinksPopover.openBy(button);
   }
 
+  /** Link da tabela "Entrega futura" para o documento da NF mãe. */
+  onOpenFutureDeliveryMother(ev: Link$PressEvent): void {
+    const key = ev.getSource().getBindingContext("coverage")?.getProperty("MotherKey") as string;
+    if (key) this.navTo("purchaseInvoicesDetail", { id: key });
+  }
+
 	private detailRouteMatched(args: DetailRouteArgs) {
     this.resetDocNumberMode();
 		const id = args.id;

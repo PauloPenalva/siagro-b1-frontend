@@ -528,6 +528,11 @@ export default {
   purchaseCoverageDistribute: '/odata/PurchaseCoverageDistribute',
   purchaseCoveragePlanSave: '/odata/PurchaseCoveragePlanSave',
   purchaseCoveragePlanRemove: '/odata/PurchaseCoveragePlanRemove',
+  // Entrega futura na compra (GAC-1226 parte B): ações LIGADAS ao Documento de Entrada, para `bindContext(rota, contexto)`.
+  purchaseInvoicesMarkAsFutureDeliveryMother: 'Default.PurchaseInvoicesMarkAsFutureDeliveryMother(...)',
+  purchaseInvoicesCloseFutureDeliveryRemittances: 'Default.PurchaseInvoicesCloseFutureDeliveryRemittances(...)',
+  purchaseInvoicesReopenFutureDeliveryRemittances: 'Default.PurchaseInvoicesReopenFutureDeliveryRemittances(...)',
+  purchaseInvoicesSetFutureDeliveryMother: 'Default.PurchaseInvoicesSetFutureDeliveryMother(...)',
   // Ajustes fiscais de venda (GAC-1226 parte A): ações unbound, POST com corpo JSON.
   fiscalAdjustmentsCreate: '/odata/FiscalAdjustmentsCreate',
   fiscalAdjustmentsAllocate: '/odata/FiscalAdjustmentsAllocate',

@@ -1,6 +1,9 @@
 import {
 	CoverageBoardRow, CoverageLinkLimits, formatBrl, formatKg, linkStatusText, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
+import {
+	FutureDeliveryBalance, FutureDeliveryView, futureDeliveryView, normalizeFutureDeliveryBalance,
+} from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 
 /**
  * Cobertura fiscal da COMPRA (GAC-1226 A1): espelho dos DTOs do servidor (PurchaseCoverage*Dto), normalizadores e os
@@ -40,6 +43,8 @@ export type PurchaseCoverageLink = {
 	StorageTransactionCode: string;
 	Quantity: number;
 	Amount: number;
+	/** Invoice | FutureDeliveryInvoice (NF mãe de entrega futura: fora das somas de coberto). */
+	Kind: string;
 	/** Pending | Active | Reversed */
 	Status: string;
 	/** System | Manual */
@@ -81,6 +86,8 @@ export type PurchaseCoverageInvoice = {
 	Lines: PurchaseCoverageLine[];
 	Links: PurchaseCoverageLink[];
 	Plans: PurchaseCoveragePlan[];
+	/** Saldo da NF mãe: o do próprio documento, ou o da mãe da remessa; null sem entrega futura. */
+	FutureDelivery: FutureDeliveryBalance;
 };
 
 /** Contrato que a linha pode cobrir. */
@@ -123,8 +130,12 @@ export type PurchaseContractCoverage = {
 	BalanceAmount: number;
 	Deliveries: PurchaseCoverageDelivery[];
 	Links: PurchaseCoverageLink[];
+	/** NFs mãe com vínculo vigente no contrato. */
+	FutureDelivery: FutureDeliveryBalance[];
 };
 
+const MOTHER_LINK = "FutureDeliveryInvoice";
+const KINDS = ["Invoice", MOTHER_LINK];
 const CARRIERS: string[] = ["Self", "CounterNote", "Plan", "None"];
 const STATUSES = ["Pending", "Active", "Reversed"];
 const ORIGINS = ["System", "Manual"];
@@ -176,6 +187,7 @@ function normalizeLink(raw: unknown): PurchaseCoverageLink {
 		StorageTransactionCode: nullableText(pick("StorageTransactionCode")),
 		Quantity: toNumber(pick("Quantity")),
 		Amount: toNumber(pick("Amount")),
+		Kind: oneOf(pick("Kind"), KINDS, "Invoice"),
 		Status: oneOf(pick("Status"), STATUSES, "Pending"),
 		Origin: oneOf(pick("Origin"), ORIGINS, "System"),
 		CreatedAt: toText(pick("CreatedAt")),
@@ -238,6 +250,7 @@ export function normalizePurchaseCoverage(raw: unknown): PurchaseCoverageInvoice
 		Lines: toList(pick("Lines"), normalizeLine),
 		Links: toList(pick("Links"), normalizeLink),
 		Plans: toList(pick("Plans"), normalizePlan),
+		FutureDelivery: normalizeFutureDeliveryBalance(pick("FutureDelivery")),
 	};
 }
 
@@ -259,6 +272,7 @@ export function normalizePurchaseContractCoverage(raw: unknown): PurchaseContrac
 		BalanceAmount: toNullableNumber(pick("BalanceAmount")),
 		Deliveries: toList(pick("Deliveries"), normalizeDelivery),
 		Links: toList(pick("Links"), normalizeLink),
+		FutureDelivery: toList(pick("FutureDelivery"), normalizeFutureDeliveryBalance),
 	};
 }
 
@@ -389,11 +403,13 @@ export type PurchaseCoverageView = {
 	CurrentLinks: PurchaseCoverageLinkView[];
 	ReversedLinks: PurchaseCoverageLink[];
 	Plans: PurchaseCoveragePlan[];
+	FutureDelivery: FutureDeliveryView;
 };
 
 /**
  * Apresentação do resumo: separa vigentes e estornados e decide, por linha e por vínculo, o que cada botão oferece.
- * Contra-nota (a cobertura é dela) e "None" (recusa) são só leitura; "Distribuir" só no vínculo vivo sem romaneio;
+ * Contra-nota (a cobertura é dela) e "None" (recusa) são só leitura; "Distribuir" só no vínculo vivo sem romaneio e que não
+ * seja de NF mãe (ela cobre só o contrato);
  * "Estornar" só em vínculo vivo de NF que carrega a própria cobertura. A permissão (CanManage) é do botão.
  */
 export function purchaseCoverageView(c: PurchaseCoverageInvoice): PurchaseCoverageView {
@@ -415,9 +431,10 @@ export function purchaseCoverageView(c: PurchaseCoverageInvoice): PurchaseCovera
 		Lines: (c?.Lines ?? []).map(l => ({ ...l, CanLink: canAct && Number(l.AvailableQuantity) > MIN_LINKABLE_QUANTITY })),
 		CurrentLinks: links
 			.filter(l => l.Status !== "Reversed")
-			.map(l => ({ ...l, CanDistribute: self && !l.StorageTransactionKey, CanReverse: self })),
+			.map(l => ({ ...l, CanDistribute: self && !l.StorageTransactionKey && l.Kind !== MOTHER_LINK, CanReverse: self })),
 		ReversedLinks: links.filter(l => l.Status === "Reversed"),
 		Plans: plans,
+		FutureDelivery: futureDeliveryView(c?.FutureDelivery),
 	};
 }
 
@@ -431,6 +448,8 @@ export type PurchaseLinkSeed = {
 	Contracts: PurchaseCoverageContractOption[];
 	ContractKey: string;
 	ContractOnly: boolean;
+	/** NF mãe: cobre só o contrato e o diálogo não oferece a escolha. */
+	ContractOnlyFixed: boolean;
 	Deliveries: PurchaseCoverageDelivery[];
 	QuantityText: string;
 	AmountText: string;
@@ -450,7 +469,8 @@ function sameGuid(a: string, b: string): boolean {
  * textos. A lista de contratos é a que chegou do servidor.
  */
 export function purchaseLinkSeed(
-	line: PurchaseCoverageLine, contracts: PurchaseCoverageContractOption[], carrier: PurchaseCarrier): PurchaseLinkSeed {
+	line: PurchaseCoverageLine, contracts: PurchaseCoverageContractOption[], carrier: PurchaseCarrier,
+	isMother = false): PurchaseLinkSeed {
 	const limits = purchaseLinkLimits(line);
 	const options = contracts ?? [];
 	const chosen = options.find(o => o.IsLineContract) ?? options.find(o => sameGuid(o.PurchaseContractKey, line?.PurchaseContractKey));
@@ -464,7 +484,8 @@ export function purchaseLinkSeed(
 		LineText: `Saldo da linha da NF: ${saldo}.`,
 		Contracts: options,
 		ContractKey: chosen?.PurchaseContractKey ?? "",
-		ContractOnly: false,
+		ContractOnly: isMother,
+		ContractOnlyFixed: isMother,
 		Deliveries: [],
 		QuantityText: formatKg(limits.MaxQuantity),
 		AmountText: limits.MaxAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -473,6 +494,17 @@ export function purchaseLinkSeed(
 		LoadError: "",
 		Busy: false,
 	};
+}
+
+/**
+ * Contratos que a REMESSA pode cobrir: só os que a NF mãe dela cobre com vínculo vigente (o servidor recusa os outros). Sem o
+ * resumo da mãe a lista fica inteira e quem recusa é o servidor.
+ */
+export function contractsCoveredByMother(
+	options: PurchaseCoverageContractOption[], mother: PurchaseCoverageInvoice): PurchaseCoverageContractOption[] {
+	if (!mother) return options;
+	const covered = mother.Links.filter(l => l.Kind === MOTHER_LINK && l.Status !== "Reversed");
+	return options.filter(o => covered.some(l => sameGuid(l.PurchaseContractKey, o.PurchaseContractKey)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -497,16 +529,22 @@ export type PurchaseContractCoverageView = {
 	Links: PurchaseContractLinkView[];
 	/** Há R$ no quadro (contrato com preço): sem ele a coluna R$ não aparece. */
 	HasPrice: boolean;
+	/** NFs mãe de entrega futura. Só informação: não somam no quadro. */
+	FutureDeliveries: FutureDeliveryView[];
 };
 
 export function purchaseContractCoverageView(c: PurchaseContractCoverage): PurchaseContractCoverageView {
-	if (!c) return { Board: [], Deliveries: [], Links: [], HasPrice: false };
+	if (!c) return { Board: [], Deliveries: [], Links: [], HasPrice: false, FutureDeliveries: [] };
 	const board = purchaseContractBoard(c);
 	return {
 		Board: board,
 		Deliveries: c.Deliveries,
-		Links: c.Links.filter(l => l.Status !== "Reversed").map(l => ({ ...l, StatusText: linkStatusText(l.Status), TypeText: INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType })),
+		Links: c.Links.filter(l => l.Status !== "Reversed").map(l => ({
+			...l, StatusText: linkStatusText(l.Status),
+			TypeText: l.Kind === MOTHER_LINK ? "NF mãe" : INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType,
+		})),
 		HasPrice: board.some(r => r.Amount !== null && r.Amount !== undefined),
+		FutureDeliveries: c.FutureDelivery.map(futureDeliveryView),
 	};
 }
 

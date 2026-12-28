@@ -1,0 +1,52 @@
+<core:FragmentDefinition
+	xmlns="sap.m"
+	xmlns:core="sap.ui.core"
+	xmlns:f="sap.ui.layout.form">
+	<!-- "Encerrar remessas" da NF mãe (GAC-1226 parte B): motivo obrigatório, até 500 caracteres (as mesmas regras do servidor).
+	     Tudo no JSONModel `closeRemittances`. -->
+	<Dialog
+		title="Encerrar remessas"
+		contentWidth="32rem">
+		<content>
+			<!-- Ocupado só no conteúdo: "Voltar" continua disponível enquanto grava. -->
+			<VBox class="sapUiSmallMargin" busy="{closeRemittances>/Busy}" busyIndicatorDelay="0">
+				<MessageStrip
+					type="Warning"
+					showIcon="true"
+					text="Encerradas as remessas, o que falta remeter fica pendente de devolução."
+					class="sapUiSmallMarginBottom"/>
+				<f:Form editable="true">
+					<f:layout>
+						<f:ColumnLayout columnsM="1" columnsL="1" columnsXL="1"/>
+					</f:layout>
+					<f:formContainers>
+						<f:FormContainer>
+							<f:formElements>
+								<f:FormElement label="Motivo">
+									<f:fields>
+										<TextArea
+											value="{closeRemittances>/Reason}"
+											rows="3"
+											width="100%"
+											maxLength="500"
+											required="true"
+											valueLiveUpdate="true"
+											valueState="{= ${closeRemittances>/Touched} === true &amp;&amp; !${closeRemittances>/Reason} ? 'Error' : 'None' }"
+											valueStateText="Informe o motivo."/>
+									</f:fields>
+								</f:FormElement>
+							</f:formElements>
+						</f:FormContainer>
+					</f:formContainers>
+				</f:Form>
+			</VBox>
+		</content>
+		<beginButton>
+			<Button text="Encerrar remessas" type="Emphasized" press=".onCloseRemittancesConfirm"
+				enabled="{= ${closeRemittances>/Busy} !== true }"/>
+		</beginButton>
+		<endButton>
+			<Button text="Voltar" press=".onCloseRemittancesCancel"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>
