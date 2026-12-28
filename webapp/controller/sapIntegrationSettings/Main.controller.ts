@@ -11,11 +11,21 @@ import {
   applyCoverageSwitch, buildSapIntegrationSettingsBody, normalizeSapIntegrationSettings, validateCoverageSettings,
 } from "siagrob1/helpers/SapIntegrationSettingsHelpers";
 import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { requestUsageName, usageDisplayText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
+import { purchaseUsageDirectionFilter } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
+import DialogHelper from "siagrob1/dialogs/DialogHelper";
+import Filter from "sap/ui/model/Filter";
+import FilterOperator from "sap/ui/model/FilterOperator";
 
 /** Estado da tela: a configuração do servidor mais a flag que desabilita tudo fora do SAPB1. */
 type ScreenState = SapIntegrationSettings & {
   SapMode: boolean; LastRunText: string; RuralProducerGroupKeys: string[]; SupplierGroups: { Code: string; Name: string }[];
+  /** "código - nome" das utilizações da entrega futura; o que vale é o código do estado. */
+  MotherUsageText: string; RemittanceUsageText: string;
 };
+
+/** Papel da entrega futura na compra que tem utilização padrão. */
+type UsageRole = "Mother" | "Remittance";
 
 /**
  * Integração SAP da empresa (só SAPB1; o servidor exige ADMIN): liga/desliga e intervalo da
@@ -38,6 +48,8 @@ export default class Main extends CommonController {
     return {
       ...settings, SapMode: sapMode, LastRunText: formatLastRunText(settings.InvoiceSyncLastRunAt),
       RuralProducerGroupKeys: groupCodesToKeys(settings.RuralProducerGroupCodes), SupplierGroups: [],
+      MotherUsageText: usageDisplayText(settings.FutureDeliveryMotherUsageCode, ""),
+      RemittanceUsageText: usageDisplayText(settings.FutureDeliveryRemittanceUsageCode, ""),
     };
   }
 
@@ -59,7 +71,7 @@ export default class Main extends CommonController {
         return;
       }
       this.model().setData(this.buildState(true, odataValue<unknown>(result.data)));
-      await this.loadSupplierGroups();
+      await Promise.all([this.loadSupplierGroups(), this.loadUsageNames()]);
     } finally {
       this.setBusy(false);
     }
@@ -73,6 +85,49 @@ export default class Main extends CommonController {
       return;
     }
     this.model().setProperty("/SupplierGroups", odataCollection<{ Code: string; Name: string }>(groups.data));
+  }
+
+  /** Nome das utilizações gravadas (o servidor só devolve o código). Falha não bloqueia: o campo fica com o código. */
+  private async loadUsageNames(): Promise<void> {
+    await Promise.all((["Mother", "Remittance"] as UsageRole[]).map(async (role) => {
+      const path = `/FutureDelivery${role}UsageCode`;
+      const code = this.model().getProperty(path) as number;
+      const name = code ? await requestUsageName(code) : "";
+      if (name && this.model().getProperty(path) === code) {
+        this.setUsage(role, code, name);
+      }
+    }));
+  }
+
+  private setUsage(role: UsageRole, code: number, name: string): void {
+    this.model().setProperty(`/FutureDelivery${role}UsageCode`, code);
+    this.model().setProperty(`/${role}UsageText`, usageDisplayText(code, name));
+  }
+
+  /** O mesmo value help de utilização da linha do documento de entrada em SAPB1 (sem direção; busca também pelo código). */
+  private async pickUsage(role: UsageRole): Promise<void> {
+    const selected = await DialogHelper.openTableSelectDialog(
+      this, "UsagesSelectDialog", ["Name", "Description"], [new Filter("Inactive", FilterOperator.EQ, false)],
+      undefined, purchaseUsageDirectionFilter(true), false, ["Code"]);
+    if (selected) {
+      this.setUsage(role, selected.getProperty("Code") as number, selected.getProperty("Name") as string);
+    }
+  }
+
+  onPickMotherUsage(): void {
+    void this.pickUsage("Mother");
+  }
+
+  onPickRemittanceUsage(): void {
+    void this.pickUsage("Remittance");
+  }
+
+  onClearMotherUsage(): void {
+    this.setUsage("Mother", null, "");
+  }
+
+  onClearRemittanceUsage(): void {
+    this.setUsage("Remittance", null, "");
   }
 
   /** Desligar a cobertura desliga os ajustes fiscais (a chave deles fica desabilitada sem ela). */
@@ -108,6 +163,7 @@ export default class Main extends CommonController {
       const groups = state.SupplierGroups;
       this.model().setData(this.buildState(true, odataValue<unknown>(result.data)));
       this.model().setProperty("/SupplierGroups", groups);
+      await this.loadUsageNames();
       MessageToast.show("Configuração salva.");
     } finally {
       this.setBusy(false);

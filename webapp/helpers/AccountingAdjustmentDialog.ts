@@ -58,7 +58,7 @@ export type AccountingAdjustmentPairState = AccountingAdjustmentState & {
 /** Opções "tudo ligado": o filtro de par da busca olha só a entrega (a tela já conferiu chave e permissão). */
 const PAIR_ONLY: FiscalCoverageOptions = {
 	Enabled: true, AdvanceBillingEnabled: false, StartDate: null, CanManage: false, AdjustmentsEnabled: true,
-	CanManageAdjustments: true, PurchaseEnabled: false,
+	CanManageAdjustments: true, PurchaseEnabled: false, FutureDeliveryMotherUsageCode: null, FutureDeliveryRemittanceUsageCode: null,
 };
 
 export function emptyAccountingAdjustmentSearch(): AccountingAdjustmentSearch {

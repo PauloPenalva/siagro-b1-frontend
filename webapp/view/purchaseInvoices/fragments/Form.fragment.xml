@@ -3,7 +3,7 @@
     xmlns:f="sap.ui.layout.form"
     xmlns:l="sap.ui.layout"
     xmlns:core="sap.ui.core"
-    core:require="{ DoubleType: 'sap/ui/model/odata/type/Double', nfeHelpers: 'siagrob1/helpers/PurchaseInvoiceNfeHelpers', draft: 'siagrob1/helpers/PurchaseInvoiceDraftHelpers' }"
+    core:require="{ DoubleType: 'sap/ui/model/odata/type/Double', nfeHelpers: 'siagrob1/helpers/PurchaseInvoiceNfeHelpers', draft: 'siagrob1/helpers/PurchaseInvoiceDraftHelpers', futureDelivery: 'siagrob1/helpers/PurchaseFutureDeliveryHelpers' }"
 >
     <!-- Mesmo desenho do formulário do documento de saída (salesInvoices/fragments/Form): três colunas no XL,
          seções Dados do Documento, Transporte, Dados da NF-e, Informações Complementares e Outras Informações. -->
@@ -161,13 +161,49 @@
             <core:Item key="Other" text="Outro (serviço, papel/talão…)" />
           </Select>
 
+          <!-- Entrega futura na compra (GAC-1226 parte B, só SAPB1 com a cobertura de compra ligada): o papel do documento e,
+               na remessa, a NF mãe. O número da mãe vem de ui>/futureDeliveryMother e só aparece se for o da chave deste
+               documento. As recusas (vínculo vigente, lançamento em aberto, remessa sem mãe) são do servidor. -->
+          <Label text="Entrega futura" visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'InvoiceType', targetType: 'any'}, {path: 'TaxDocumentKind', targetType: 'any'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryVisible'}" />
+          <Select
+            visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'InvoiceType', targetType: 'any'}, {path: 'TaxDocumentKind', targetType: 'any'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryVisible'}"
+            selectedKey="{path: 'FutureDeliveryRole', targetType: 'any'}"
+            editable="{= ${ui>/editable} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Confirmed' }"
+            forceSelection="false"
+            change=".onFutureDeliveryRoleChange"
+            width="100%">
+            <core:Item key="None" text="Não" />
+            <core:Item key="Mother" text="NF mãe" />
+            <core:Item key="Remittance" text="Remessa" />
+          </Select>
+
+          <Label text="NF mãe" visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryMotherVisible'}" />
+          <HBox visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryMotherVisible'}">
+            <!-- ui5lint-disable no-deprecated-api -->
+            <Input
+              width="100%"
+              value="{parts: [{path: 'PurchaseInvoiceOriginKey', targetType: 'any'}, {path: 'ui>/futureDeliveryMother'}], formatter: 'futureDelivery.futureDeliveryMotherText'}"
+              editable="{= ${ui>/editable} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Confirmed' }"
+              showValueHelp="{= ${ui>/editable} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Confirmed' }"
+              valueHelpOnly="true"
+              valueHelpRequest=".openFutureDeliveryMotherValueHelp">
+              <layoutData>
+                <FlexItemData growFactor="1" />
+              </layoutData>
+            </Input>
+            <!-- ui5lint-enable no-deprecated-api -->
+            <Button icon="sap-icon://decline" type="Transparent" tooltip="Limpar NF mãe"
+                    visible="{= ${ui>/editable} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Confirmed' &amp;&amp; !!${path: 'PurchaseInvoiceOriginKey', targetType: 'any'} }"
+                    press=".onClearFutureDeliveryMother" />
+          </HBox>
+
           <Label text="Emitente" required="true" />
           <Input
               value="{CardCode}"
               editable="{= ${ui>/editable} === true &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; !${path: 'ProducerInvoiceKey', targetType: 'any'} }"
               showValueHelp="{= ${ui>/editable} === true &amp;&amp; ${IsNfeReturn} !== true &amp;&amp; !${path: 'ProducerInvoiceKey', targetType: 'any'} }"
               valueHelpOnly="true"
-              valueHelpRequest=".openBusinessPartnersValueHelp">
+              valueHelpRequest=".openIssuerValueHelp">
             <layoutData>
               <l:GridData span="XL3 L3 M3 S8" />
             </layoutData>

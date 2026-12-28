@@ -11,6 +11,7 @@ const COVERAGE_DEFAULTS = {
 	FiscalCoverageEnabled: false, FiscalCoverageStartDate: null as string, PurchaseCoverageEnabled: false, PurchaseCoverageStartDate: null as string, AdvanceBillingEnabled: false, FiscalAdjustmentsEnabled: false,
 	CoverageRequireSameItem: true, CoverageToleranceQuantity: 0, CoverageToleranceAmount: 0,
 	NfeCancellationDeadlineHours: 24, NfeCancellationWarningText: DEFAULT_CANCELLATION_WARNING_TEXT,
+	FutureDeliveryMotherUsageCode: null as number, FutureDeliveryRemittanceUsageCode: null as number,
 };
 
 QUnit.test("normaliza PascalCase e camelCase", function (assert) {
@@ -19,17 +20,20 @@ QUnit.test("normaliza PascalCase e camelCase", function (assert) {
 		FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01", PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 		CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
 		NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa",
+		FutureDeliveryMotherUsageCode: 47, FutureDeliveryRemittanceUsageCode: 48,
 	};
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ InvoiceSyncEnabled: true, InvoiceSyncIntervalMinutes: 30, InvoiceSyncLastRunAt: "2026-11-16T10:00:00Z", RuralProducerGroupCodes: "112,113",
 			FiscalCoverageEnabled: true, FiscalCoverageStartDate: "2026-12-01T00:00:00Z", PurchaseCoverageEnabled: true, PurchaseCoverageStartDate: "2026-12-15T00:00:00", AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true,
 			CoverageRequireSameItem: false, CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25,
-			NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa" }), expected, "Pascal");
+			NfeCancellationDeadlineHours: 48, NfeCancellationWarningText: "Aviso da casa",
+			FutureDeliveryMotherUsageCode: 47, FutureDeliveryRemittanceUsageCode: 48 }), expected, "Pascal");
 	assert.deepEqual(normalizeSapIntegrationSettings(
 		{ invoiceSyncEnabled: true, invoiceSyncIntervalMinutes: 30, invoiceSyncLastRunAt: "2026-11-16T10:00:00Z", ruralProducerGroupCodes: "112,113",
 			fiscalCoverageEnabled: true, fiscalCoverageStartDate: "2026-12-01", purchaseCoverageEnabled: true, purchaseCoverageStartDate: "2026-12-15", advanceBillingEnabled: true, fiscalAdjustmentsEnabled: true,
 			coverageRequireSameItem: false, coverageToleranceQuantity: 0.5, coverageToleranceAmount: 1.25,
-			nfeCancellationDeadlineHours: 48, nfeCancellationWarningText: "Aviso da casa" }), expected, "camel");
+			nfeCancellationDeadlineHours: 48, nfeCancellationWarningText: "Aviso da casa",
+			futureDeliveryMotherUsageCode: 47, futureDeliveryRemittanceUsageCode: 48 }), expected, "camel");
 });
 
 QUnit.test("resposta vazia vira padrão desligado e sem última execução", function (assert) {
@@ -187,6 +191,7 @@ QUnit.test("buildSapIntegrationSettingsBody: corpo do salvar, com os campos da c
 		AdvanceBillingEnabled: true, FiscalAdjustmentsEnabled: true, CoverageRequireSameItem: false,
 		CoverageToleranceQuantity: 0.5, CoverageToleranceAmount: 1.25, NfeCancellationDeadlineHours: 48,
 		NfeCancellationWarningText: "Aviso",
+		FutureDeliveryMotherUsageCode: null, FutureDeliveryRemittanceUsageCode: null,
 	});
 });
 
@@ -203,3 +208,22 @@ QUnit.test("buildSapIntegrationSettingsBody: datas vazias viram null e a compra 
 	});
 	assert.strictEqual(off.PurchaseCoverageEnabled, false, "sem a cobertura ligada a compra não vai ligada");
 });
+
+QUnit.test("utilizações da entrega futura: ler, guardar no estado e gravar mantém os códigos; campo limpo vai null", function (assert) {
+	const read = { ...normalizeSapIntegrationSettings({ FutureDeliveryMotherUsageCode: 47, FutureDeliveryRemittanceUsageCode: 48 }), RuralProducerGroupKeys: [] as string[] };
+	const kept = buildSapIntegrationSettingsBody(read);
+	assert.strictEqual(kept.FutureDeliveryMotherUsageCode, 47);
+	assert.strictEqual(kept.FutureDeliveryRemittanceUsageCode, 48);
+
+	const cleared = buildSapIntegrationSettingsBody({ ...read, FutureDeliveryMotherUsageCode: null });
+	assert.strictEqual(cleared.FutureDeliveryMotherUsageCode, null, "null explícito limpa no servidor");
+	assert.ok("FutureDeliveryMotherUsageCode" in cleared, "omitir manteria o gravado");
+	assert.strictEqual(cleared.FutureDeliveryRemittanceUsageCode, 48, "limpar um não mexe no outro");
+
+	const off = buildSapIntegrationSettingsBody(applyKeepingKeys(read));
+	assert.strictEqual(off.FutureDeliveryMotherUsageCode, 47, "desligar a cobertura não apaga as utilizações");
+});
+
+function applyKeepingKeys(state: Parameters<typeof buildSapIntegrationSettingsBody>[0]) {
+	return { ...applyCoverageSwitch(state, false), RuralProducerGroupKeys: state.RuralProducerGroupKeys };
+}

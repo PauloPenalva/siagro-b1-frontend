@@ -11,6 +11,8 @@ import { isComplementType, missingUsageMessage } from "siagrob1/helpers/Purchase
 import { blankItemRow, draftItemRows, entryDraftBranch, entryOriginRoute, ImportedInvoiceItem, remittanceNumbersByItem, toNumber } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
 import { Route$PatternMatchedEvent } from "sap/ui/core/routing/Route";
 import { odataProp, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
+import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { draftFutureDelivery, LineUsage, requestDefaultUsage, withDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { BaseController } from "./BaseController";
 
@@ -40,6 +42,10 @@ interface ImportedInvoice {
   CteIcmsValue?: number | string;
   TruckingCompanyCode?: string;
   TruckingCompanyName?: string;
+  /** Entrega futura (GAC-1226 parte B): papel sugerido pelos CFOPs do XML e, na remessa, a NF mãe referenciada. */
+  FutureDeliveryRole?: string;
+  FutureDeliveryMotherKey?: string;
+  FutureDeliveryMotherNumber?: string;
   /** Avisos da leitura do XML (ex.: NF-e Referenciada não encontrada). */
   Warnings?: string[];
 }
@@ -181,8 +187,11 @@ export default class Add extends BaseController {
 
       // O rascunho do XML também recebe a filial da sessão (na entrada vinda da caixa do SAPB1, a da linha).
       const branchInfo = await this.getBranchInfo();
+      const options = await requestFiscalCoverageOptions();
+      const futureDelivery = draftFutureDelivery(draft, options.PurchaseEnabled);
+      const defaultUsage = await requestDefaultUsage(futureDelivery.role, options);
       this.startDocNumberCreate();
-      this.createDraft(draft, xmlContent, entryDraftBranch(from, dfeBranch, branchInfo?.code));
+      this.createDraft(draft, xmlContent, entryDraftBranch(from, dfeBranch, branchInfo?.code), futureDelivery, defaultUsage);
       await this.refreshNfeMode();
 
       MessageToast.show(
@@ -203,10 +212,14 @@ export default class Add extends BaseController {
    * TODA propriedade que a tela edita entra no create() inicial, nem que seja como null: sem
    * isso a primeira alteração abre "Must not change a property before it has been read".
    */
-  private createDraft(draft?: ImportedInvoice, xmlContent?: string, branchCode?: string) {
+  private createDraft(
+    draft?: ImportedInvoice, xmlContent?: string, branchCode?: string,
+    futureDelivery = draftFutureDelivery(undefined, false), defaultUsage?: LineUsage
+  ) {
     const oModel = this.getModel() as ODataModel;
     const oBinding = oModel.bindList("/PurchaseInvoices");
     (this.getModel("ui") as JSONModel).setProperty("/remittanceNumbers", remittanceNumbersByItem(draft?.Items));
+    (this.getModel("ui") as JSONModel).setProperty("/futureDeliveryMother", futureDelivery.mother);
 
     if (oModel.hasPendingChanges(oModel.getUpdateGroupId())) {
       oModel.resetChanges(oModel.getUpdateGroupId());
@@ -235,6 +248,8 @@ export default class Add extends BaseController {
       CteIcmsValue: draft?.CteIcmsValue == null ? null : toNumber(draft.CteIcmsValue),
       PaymentConditionCode: null,
       IsNfeReturn: false,
+      FutureDeliveryRole: futureDelivery.role,
+      PurchaseInvoiceOriginKey: futureDelivery.mother.key,
       // Transporte, pesos e volume da NF-e: precisam existir no payload inicial (entidade transiente). Frete
       // "None" = modFrete 9, o que todas as entradas reais usam; sem a chave o servidor assume Cif.
       TruckingCompanyCode: draft?.TruckingCompanyCode ?? null,
@@ -279,7 +294,7 @@ export default class Add extends BaseController {
     // existiam no modelo mas a tabela não as mostrava, e o primeiro "Incluir Item" fazia aparecer duas.
     // Cada create() sem bAtEnd entra no TOPO, por isso a lista vai de trás para a frente.
     const oItems = (this.byId("tablePurchaseInvoiceItems") as Table)?.getBinding("rows") as ODataListBinding;
-    const created = draftItemRows(draft?.Items).reverse()
+    const created = withDefaultUsage(draftItemRows(draft?.Items), defaultUsage).reverse()
       .map((row) => oItems?.create(row, false, false, false))
       .filter((ctx): ctx is Context => !!ctx);
 

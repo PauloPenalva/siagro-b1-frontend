@@ -376,7 +376,8 @@ QUnit.test("allocateLaterTexts: só a tela avulsa diz \"nesta tela\"; da carga s
 QUnit.test("adjustmentListBlockMessage: falha, cobertura desligada/STANDALONE e falta de permissão são frases diferentes", function (assert) {
 	const options = (o: Partial<FiscalCoverageOptions>): FiscalCoverageOptions => ({
 		Enabled: true, AdvanceBillingEnabled: false, StartDate: null as string, CanManage: false, AdjustmentsEnabled: true,
-		CanManageAdjustments: true, PurchaseEnabled: false, ...o,
+		CanManageAdjustments: true, PurchaseEnabled: false,
+		FutureDeliveryMotherUsageCode: null, FutureDeliveryRemittanceUsageCode: null, ...o,
 	});
 	assert.strictEqual(adjustmentListBlockMessage(options({}), true),
 		"Não foi possível ler as opções dos ajustes fiscais. Atualize a página para tentar de novo.");

@@ -1,0 +1,27 @@
+<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core"
+  core:require="{ DateTimeOffsetType: 'sap/ui/model/odata/type/DateTimeOffset', DecimalType: 'sap/ui/model/odata/type/Decimal' }">
+<!-- NF mãe da remessa de entrega futura (GAC-1226 parte B): documentos de entrada com o papel de NF mãe, confirmados. O
+     fornecedor muda a cada documento e entra pelo controller. Enum vai no $filter estático: em sap.ui.model.Filter o
+     OData V4 não o serializa. -->
+<TableSelectDialog class="sapUiSizeCompact" growing="true" growingThreshold="20"
+  items="{ path: '/PurchaseInvoices', parameters: {
+    $filter: 'FutureDeliveryRole eq \'Mother\' and InvoiceStatus eq \'Confirmed\'',
+    $orderby: 'IssueDate desc' } }"
+  rememberSelections="true" title="NF mãe">
+  <columns>
+    <Column><header><Text text="Número" /></header></Column>
+    <Column><header><Text text="Série" /></header></Column>
+    <Column><header><Text text="Emissão" /></header></Column>
+    <Column hAlign="End"><header><Text text="Total" /></header></Column>
+  </columns>
+  <ColumnListItem>
+    <cells>
+      <ObjectIdentifier title="{TaxDocumentNumber}" text="{InvoiceNumber}" />
+      <Text text="{TaxDocumentSeries}" />
+      <Text text="{ path: 'IssueDate', type: 'DateTimeOffsetType', constraints: { precision: 7 }, formatOptions: { pattern: 'dd/MM/yyyy' } }" />
+      <Text text="{ path: 'TotalDocumentValue', type: 'DecimalType', constraints: { precision: 18, scale: 2 },
+        formatOptions: { decimalSeparator: ',', groupingEnabled: true, groupingSeparator: '.' } }" />
+    </cells>
+  </ColumnListItem>
+</TableSelectDialog>
+</core:FragmentDefinition>

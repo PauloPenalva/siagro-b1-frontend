@@ -15,6 +15,9 @@ export type SapIntegrationSettings = {
   PurchaseCoverageEnabled: boolean;
   /** Data pura `yyyy-MM-dd`; null = ainda não definida. */
   PurchaseCoverageStartDate: string;
+  /** Utilização padrão da NF mãe e da remessa de entrega futura na compra; null = sem padrão. */
+  FutureDeliveryMotherUsageCode: number;
+  FutureDeliveryRemittanceUsageCode: number;
   AdvanceBillingEnabled: boolean;
   /** Ajustes fiscais de venda (complemento e devolução fiscal); exige a cobertura ligada. */
   FiscalAdjustmentsEnabled: boolean;
@@ -64,6 +67,9 @@ export function normalizeSapIntegrationSettings(raw: unknown): SapIntegrationSet
     FiscalCoverageStartDate: typeof startDate === "string" && startDate ? startDate.slice(0, 10) : null,
     PurchaseCoverageEnabled: pick("PurchaseCoverageEnabled") === true,
     PurchaseCoverageStartDate: typeof purchaseStartDate === "string" && purchaseStartDate ? purchaseStartDate.slice(0, 10) : null,
+    // Têm de chegar ao estado: o salvar manda null para o que falta, e null apaga a utilização gravada.
+    FutureDeliveryMotherUsageCode: num("FutureDeliveryMotherUsageCode", null),
+    FutureDeliveryRemittanceUsageCode: num("FutureDeliveryRemittanceUsageCode", null),
     AdvanceBillingEnabled: pick("AdvanceBillingEnabled") === true,
     FiscalAdjustmentsEnabled: pick("FiscalAdjustmentsEnabled") === true,
     CoverageRequireSameItem: pick("CoverageRequireSameItem") !== false,
@@ -195,6 +201,9 @@ export function buildSapIntegrationSettingsBody(
     FiscalCoverageStartDate: state.FiscalCoverageStartDate || null,
     PurchaseCoverageEnabled: state.FiscalCoverageEnabled === true && state.PurchaseCoverageEnabled === true,
     PurchaseCoverageStartDate: state.PurchaseCoverageStartDate || null,
+    // Aqui null explícito limpa e a ausência mantém: vão sempre.
+    FutureDeliveryMotherUsageCode: state.FutureDeliveryMotherUsageCode || null,
+    FutureDeliveryRemittanceUsageCode: state.FutureDeliveryRemittanceUsageCode || null,
     AdvanceBillingEnabled: state.AdvanceBillingEnabled === true,
     FiscalAdjustmentsEnabled: state.FiscalAdjustmentsEnabled === true,
     CoverageRequireSameItem: state.CoverageRequireSameItem === true,

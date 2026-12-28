@@ -21,6 +21,9 @@ export type FiscalCoverageOptions = {
 	CanManageAdjustments: boolean;
 	/** Cobertura fiscal de COMPRA ligada (GAC-1226 A1); falso quando o servidor não manda. */
 	PurchaseEnabled: boolean;
+	/** Utilização padrão da NF mãe e da remessa de entrega futura na compra; null = não configurada. */
+	FutureDeliveryMotherUsageCode: number;
+	FutureDeliveryRemittanceUsageCode: number;
 };
 
 /** Vínculo de cobertura. Situações em texto (nome do enum). */
@@ -313,6 +316,8 @@ export function normalizeCoverageOptions(raw: unknown): FiscalCoverageOptions {
 		AdjustmentsEnabled: pick("AdjustmentsEnabled") === true,
 		CanManageAdjustments: pick("CanManageAdjustments") === true,
 		PurchaseEnabled: pick("PurchaseEnabled") === true,
+		FutureDeliveryMotherUsageCode: toNullableNumber(pick("FutureDeliveryMotherUsageCode")),
+		FutureDeliveryRemittanceUsageCode: toNullableNumber(pick("FutureDeliveryRemittanceUsageCode")),
 	};
 }
 

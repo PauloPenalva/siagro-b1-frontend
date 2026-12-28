@@ -66,6 +66,33 @@
 									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }"
 									placeholder="Obrigatória para ligar a cobertura de compra" />
 							</f:FormElement>
+							<!-- ui5lint-disable no-deprecated-api -->
+							<!-- Entrega futura na compra: utilização que a linha sem utilização recebe quando o documento ganha o papel. -->
+							<f:FormElement label="Utilização da NF mãe de compra">
+								<Input value="{sap>/MotherUsageText}" showValueHelp="true" valueHelpOnly="true"
+									valueHelpRequest=".onPickMotherUsage"
+									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }" />
+								<Button icon="sap-icon://decline" type="Transparent" tooltip="Limpar utilização"
+									visible="{= !!${sap>/FutureDeliveryMotherUsageCode} }" press=".onClearMotherUsage"
+									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }">
+									<layoutData>
+										<f:ColumnElementData cellsSmall="2" cellsLarge="1" />
+									</layoutData>
+								</Button>
+							</f:FormElement>
+							<f:FormElement label="Utilização da remessa de compra">
+								<Input value="{sap>/RemittanceUsageText}" showValueHelp="true" valueHelpOnly="true"
+									valueHelpRequest=".onPickRemittanceUsage"
+									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }" />
+								<Button icon="sap-icon://decline" type="Transparent" tooltip="Limpar utilização"
+									visible="{= !!${sap>/FutureDeliveryRemittanceUsageCode} }" press=".onClearRemittanceUsage"
+									enabled="{= ${sap>/SapMode} === true &amp;&amp; ${sap>/FiscalCoverageEnabled} === true }">
+									<layoutData>
+										<f:ColumnElementData cellsSmall="2" cellsLarge="1" />
+									</layoutData>
+								</Button>
+							</f:FormElement>
+							<!-- ui5lint-enable no-deprecated-api -->
 							<f:FormElement label="Emitir NF antes da expedição">
 								<Switch state="{sap>/AdvanceBillingEnabled}" enabled="{= ${sap>/SapMode} === true }" />
 							</f:FormElement>

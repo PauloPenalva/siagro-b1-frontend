@@ -25,6 +25,8 @@ import { bindSimpleFormGroupVisible } from "siagrob1/helpers/SimpleFormGroupHelp
 import TableSelectDialog, { TableSelectDialog$ConfirmEvent, TableSelectDialog$SearchEvent } from "sap/m/TableSelectDialog";
 import JSONListBinding from "sap/ui/model/json/JSONListBinding";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
+import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
+import { FutureDeliveryMother, needsDefaultUsage, requestDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import SapTable from "sap/m/Table";
 import { ListBase$UpdateFinishedEvent } from "sap/m/ListBase";
@@ -141,7 +143,11 @@ export abstract class BaseController extends CommonController {
       uiModel.setProperty("/isCte", false);
       // Contra-nota emitida pelo SAP: só o Detail liga (depois de ler o documento).
       uiModel.setProperty("/sapCounterNote", false);
+      // Entrega futura: o que já se sabe das opções, sem piscar; a leitura abaixo confirma.
+      uiModel.setProperty("/futureDeliveryEnabled", cachedFiscalCoverageOptions()?.PurchaseEnabled === true);
     }
+
+    void this.refreshFutureDelivery(oContext, isCurrent);
 
     // Remessa para depósito (spec backend 2026-10-10 §5.3): só STANDALONE mostra a coluna "Remessa". Depois do reset
     // e guardado por isCurrent(); o modo do ERP é lido uma vez só (cache de módulo).
@@ -265,6 +271,109 @@ export abstract class BaseController extends CommonController {
       }
     } catch {
       // Sem o CNPJ da filial o operador digita.
+    }
+  }
+
+  /**
+   * Entrega futura (GAC-1226 parte B): liga os campos com a cobertura de compra e lê o número da NF mãe da remessa. O
+   * documento só traz a chave dela; na devolução a mesma chave é a nota devolvida, por isso só lê com o papel de remessa.
+   */
+  private async refreshFutureDelivery(invoice: Context, isCurrent: () => boolean): Promise<void> {
+    const uiModel = this.getModel("ui") as JSONModel;
+    const options = await requestFiscalCoverageOptions();
+    if (!isCurrent()) {
+      return;
+    }
+    uiModel.setProperty("/futureDeliveryEnabled", options.PurchaseEnabled);
+    if (!options.PurchaseEnabled || !invoice) {
+      return;
+    }
+
+    try {
+      const role = await invoice.requestProperty("FutureDeliveryRole") as string;
+      const key = await invoice.requestProperty("PurchaseInvoiceOriginKey") as string;
+      const known = uiModel.getProperty("/futureDeliveryMother") as FutureDeliveryMother;
+      if (role !== "Remittance" || !key || (known?.key === key && known.text)) {
+        return;
+      }
+
+      const mother = await (this.getModel() as ODataModel)
+        .bindContext(`/PurchaseInvoices(${key})`, undefined, { $select: "TaxDocumentNumber,InvoiceNumber" })
+        .requestObject() as { TaxDocumentNumber: string; InvoiceNumber: string };
+      // Trocada pelo operador durante a leitura: vale a escolha dele.
+      if (isCurrent() && invoice.getProperty("PurchaseInvoiceOriginKey") === key) {
+        uiModel.setProperty("/futureDeliveryMother", { key, text: mother.TaxDocumentNumber || mother.InvoiceNumber || "" });
+      }
+    } catch {
+      // Erro do servidor já é mostrado pelo handler global do Component; o campo fica sem o número.
+    }
+  }
+
+  /** Papel trocado: a NF mãe só existe na remessa, e as linhas sem utilização recebem a padrão do papel. */
+  async onFutureDeliveryRoleChange(): Promise<void> {
+    const invoice = this.getView().getBindingContext() as Context;
+    const role = invoice.getProperty("FutureDeliveryRole") as string;
+
+    if (role !== "Remittance") {
+      this.onClearFutureDeliveryMother();
+    }
+
+    const usage = await requestDefaultUsage(role, await requestFiscalCoverageOptions());
+    // Outro documento ou outro papel enquanto lia: quem vale é a chamada dele.
+    if (!usage || this.getView().getBindingContext() !== invoice || invoice.getProperty("FutureDeliveryRole") !== role) {
+      return;
+    }
+
+    const lines = (this.byId("tablePurchaseInvoiceItems") as Table | undefined)?.getBinding("rows") as ODataListBinding;
+    for (const line of lines?.getAllCurrentContexts() ?? []) {
+      if (needsDefaultUsage(line.getProperty("UsageCode"))) {
+        // Sem await: grupo diferido, só resolve no submitBatch.
+        void line.setProperty("UsageCode", usage.code);
+        void line.setProperty("UsageName", usage.name);
+      }
+    }
+  }
+
+  /** Value help da NF MÃE da remessa: documentos confirmados com esse papel, do mesmo emitente. */
+  async openFutureDeliveryMotherValueHelp(): Promise<void> {
+    const invoice = this.getView().getBindingContext() as Context;
+    const cardCode = invoice?.getProperty("CardCode") as string;
+
+    if (!cardCode) {
+      MessageBox.warning("Informe o emitente antes de escolher a NF mãe.");
+      return;
+    }
+
+    const selected = await DialogHelper.openTableSelectDialog(
+      this, "FutureDeliveryMothersSelectDialog", ["TaxDocumentNumber", "InvoiceNumber"],
+      [new Filter("CardCode", FilterOperator.EQ, cardCode)]);
+    if (!selected) {
+      return;
+    }
+
+    const key = selected.getProperty("Key") as string;
+    // O número antes da chave: o campo só o mostra quando as duas batem.
+    (this.getModel("ui") as JSONModel).setProperty("/futureDeliveryMother",
+      { key, text: (selected.getProperty("TaxDocumentNumber") || selected.getProperty("InvoiceNumber") || "") as string });
+    void invoice.setProperty("PurchaseInvoiceOriginKey", key);
+  }
+
+  onClearFutureDeliveryMother(): void {
+    const invoice = this.getView().getBindingContext() as Context;
+    if (invoice?.getProperty("PurchaseInvoiceOriginKey")) {
+      void invoice.setProperty("PurchaseInvoiceOriginKey", null);
+    }
+  }
+
+  /** Value help do emitente. Trocado, a NF mãe escolhida era do fornecedor anterior e o servidor a recusaria: sai junto. */
+  async openIssuerValueHelp(ev: Input$ValueHelpRequestEvent): Promise<void> {
+    const invoice = this.getView().getBindingContext() as Context;
+    const previous = invoice?.getProperty("CardCode") as string;
+
+    await this.applyValueHelp(ev, "BusinessPartnersSelectDialog", ["CardCode", "CardName", "CardFName"], "CardCode");
+
+    if (invoice?.getProperty("FutureDeliveryRole") === "Remittance" && invoice.getProperty("CardCode") !== previous) {
+      this.onClearFutureDeliveryMother();
     }
   }
 
