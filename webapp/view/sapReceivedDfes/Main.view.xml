@@ -62,7 +62,8 @@
 									</MultiComboBox>
 								</fb:control>
 							</fb:FilterGroupItem>
-							<fb:FilterGroupItem name="futureDelivery" label="Entrega futura" groupName="G8" visibleInFilterBar="true">
+							<!-- Entrega futura só existe com a cobertura de compra ligada. -->
+							<fb:FilterGroupItem name="futureDelivery" label="Entrega futura" groupName="G8" visibleInFilterBar="true" visible="{view>/enabled}">
 								<fb:control>
 									<MultiComboBox selectedKeys="{filter>/FutureDeliveryRoles}">
 										<core:Item key="None" text="Não"/>
@@ -197,7 +198,8 @@
 								state="{ path: 'CoverageSituation', targetType: 'any', formatter: '.coverageState' }"/>
 						</t:template>
 					</t:Column>
-					<t:Column width="8rem" hAlign="Center">
+					<!-- Oculta com a cobertura desligada; a propriedade continua no $select fixo da lista. -->
+					<t:Column width="8rem" hAlign="Center" visible="{view>/enabled}">
 						<Label text="Entrega futura" wrapping="false"/>
 						<t:template>
 							<Text text="{ path: 'FutureDeliveryRole', targetType: 'any', formatter: '.futureDeliveryRoleText' }" wrapping="false"/>

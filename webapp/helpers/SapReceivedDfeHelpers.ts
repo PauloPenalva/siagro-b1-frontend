@@ -176,8 +176,9 @@ type ExportSource = {
 /**
  * Colunas do Excel, na ordem da planilha. `IssueDate` carrega a hora: `EdmType.Date` usa o dia em UTC (e o Spreadsheet
  * descarta o `utc` dele), e a nota emitida depois das 21h saía no dia seguinte. `DateTime` com `utc: false` é o dia da tela.
+ * "Entrega futura" só sai com a cobertura de compra ligada, como na tela.
  */
-export function sapReceivedDfeExportColumns(): ExportColumn[] {
+export function sapReceivedDfeExportColumns(futureDelivery: boolean): ExportColumn[] {
 	return [
 		{ label: "Emissão", property: "IssueDate", type: EdmType.DateTime, utc: false, format: "dd/mm/yyyy" },
 		{ label: "CNPJ", property: "IssuerTaxId", type: EdmType.String },
@@ -188,7 +189,7 @@ export function sapReceivedDfeExportColumns(): ExportColumn[] {
 		{ label: "CFOP", property: "Cfop", type: EdmType.String },
 		{ label: "Lançada no SAP", property: "SapPosting", type: EdmType.String },
 		{ label: "Situação do vínculo", property: "CoverageText", type: EdmType.String },
-		{ label: "Entrega futura", property: "FutureDeliveryText", type: EdmType.String },
+		...(futureDelivery ? [{ label: "Entrega futura", property: "FutureDeliveryText", type: EdmType.String }] : []),
 		{ label: "Situação da NF-e", property: "SituationText", type: EdmType.String },
 		{ label: "Chave de acesso", property: "AccessKey", type: EdmType.String },
 	];

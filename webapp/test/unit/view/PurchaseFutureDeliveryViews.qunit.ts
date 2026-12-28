@@ -109,6 +109,15 @@ xmlTest("dialogo de vinculo: escolher o contrato dispara o evento do sap.m.Selec
 		assert.notOk(select?.hasAttribute("selectionChange"), "evento que o controle nao tem");
 	});
 
+xmlTest("caixa: filtro e coluna Entrega futura so com a cobertura de compra ligada",
+	"siagrob1/view/sapReceivedDfes/Main.view.xml", (assert, elements) => {
+		const filter = elements("FilterGroupItem").find(f => f.getAttribute("name") === "futureDelivery");
+		const column = elements("Column").find(c => Array.from(c.getElementsByTagNameNS("*", "Label"))
+			.some(l => l.getAttribute("text") === "Entrega futura"));
+		assert.strictEqual(filter?.getAttribute("visible"), "{view>/enabled}");
+		assert.strictEqual(column?.getAttribute("visible"), "{view>/enabled}");
+	});
+
 type DetailInternals = { onCloseRemittancesConfirm(): Promise<void> };
 
 /** Detalhe de mentira com os metodos reais: guarda o que foi chamado no modelo OData. */

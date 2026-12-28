@@ -165,13 +165,19 @@ QUnit.test("linhas do Excel saem com os textos da tela", function (assert) {
 
 // O Spreadsheet descarta `utc` em EdmType.Date e usa o dia em UTC: nota emitida depois das 21h sairia no dia seguinte.
 QUnit.test("Excel: a emissao sai no dia local, como na tela", function (assert) {
-	const columns = sapReceivedDfeExportColumns();
+	const columns = sapReceivedDfeExportColumns(true);
 
 	assert.deepEqual(columns.filter(c => c.property === "IssueDate"),
 		[{ label: "Emissão", property: "IssueDate", type: EdmType.DateTime, utc: false, format: "dd/mm/yyyy" }]);
 	assert.notOk(columns.some(c => c.type === EdmType.Date), "nenhuma coluna de data em UTC");
 	assert.strictEqual(columns.length, 12);
 	assert.ok(columns.some(c => c.label === "Entrega futura" && c.property === "FutureDeliveryText"));
+});
+
+QUnit.test("Excel: com a cobertura de compra desligada, sem a coluna Entrega futura", function (assert) {
+	const off = sapReceivedDfeExportColumns(false).map(c => c.label);
+	assert.deepEqual(off, sapReceivedDfeExportColumns(true).map(c => c.label).filter(label => label !== "Entrega futura"));
+	assert.strictEqual(off.length, 11);
 });
 
 QUnit.test("a view carrega: XML valido e controles conhecidos", function (assert) {

@@ -338,7 +338,7 @@ export default class Main extends CommonController {
       const sheet = new Spreadsheet({
         dataSource: sapReceivedDfeExportRows(contexts.map(c => c.getObject() as Record<string, unknown>)),
         fileName: "NF-e recebidas.xlsx",
-        workbook: { columns: sapReceivedDfeExportColumns(), context: { sheetName: "NF-e" } },
+        workbook: { columns: sapReceivedDfeExportColumns(this.viewModel().getProperty("/enabled") === true), context: { sheetName: "NF-e" } },
       });
       await sheet.build().finally(() => sheet.destroy());
     } catch (error) {
