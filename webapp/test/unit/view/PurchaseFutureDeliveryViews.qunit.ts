@@ -5,6 +5,7 @@ import Controller from "sap/ui/core/mvc/Controller";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import ContractDetail from "siagrob1/controller/purchaseContracts/Detail.controller";
 import Detail from "siagrob1/controller/purchaseInvoices/Detail.controller";
+import { invalidateFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
 import { futureDeliveryRoleText } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 
 /** GAC-1226 parte B: o que so existe no XML do formulario e do value help da NF mae. */
@@ -190,13 +191,19 @@ asyncTest("contrato: encerrar e reabrir releem a cobertura; recusado, nao", asyn
 	}
 });
 
-type DetailInternals = { onCloseRemittancesConfirm(): Promise<void> };
+type DetailInternals = {
+	onCloseRemittancesOpen(): Promise<void>;
+	onCloseRemittancesConfirm(): Promise<void>;
+	detailRouteMatched(ev: unknown): void;
+};
 
 /** Detalhe de mentira com os metodos reais: guarda o que foi chamado no modelo OData. */
 function closeRemittances(reason: string, invoke: () => Promise<void>) {
 	const calls: unknown[] = [];
 	const model = new JSONModel({ Reason: reason, Touched: false, Busy: false });
+	const current = { key: "A" };
 	const ctx = {
+		getProperty: () => current.key,
 		getModel: () => ({
 			bindContext: (path: string, context: unknown) => {
 				calls.push(["bind", path, context === ctx]);
@@ -210,9 +217,10 @@ function closeRemittances(reason: string, invoke: () => Promise<void>) {
 		setBusy: (): void => undefined,
 		requestRefreshQuietly: () => { calls.push("refresh"); return Promise.resolve(); },
 		refreshDetailNfe: () => Promise.resolve(),
-		_closeRemittancesDialog: { close: () => calls.push("close") },
+		_closeRemittancesDialog: { open: (): void => undefined, close: () => calls.push("close") },
+		_closeRemittancesKey: "A",
 	});
-	return { calls, model, controller };
+	return { calls, model, controller, current };
 }
 
 asyncTest("encerrar remessas: acao ligada ao documento, com o motivo; recusada, o dialogo fica aberto", async (assert) => {
@@ -242,4 +250,108 @@ asyncTest("encerrar remessas: duplo clique grava uma vez", async (assert) => {
 	release();
 	await first;
 	assert.strictEqual(calls.filter(c => Array.isArray(c) && c[0] === "bind").length, 1);
+});
+
+asyncTest("encerrar remessas: outro documento na tela, fecha sem requisicao; a troca de rota tambem fecha", async (assert) => {
+	assert.expect(3);
+	const { calls, model, controller, current } = closeRemittances("", () => Promise.resolve());
+	current.key = "B";
+	await controller.onCloseRemittancesOpen();
+	model.setProperty("/Reason", "acordo");
+	current.key = "C";
+	await controller.onCloseRemittancesConfirm();
+	assert.deepEqual(calls.splice(0), ["close"], "Voltar trocou o documento por tras do dialogo");
+
+	current.key = "B";
+	await controller.onCloseRemittancesConfirm();
+	assert.ok(calls.some(c => Array.isArray(c) && c[0] === "bind"), "o documento da abertura continua valendo");
+
+	calls.splice(0);
+	controller.detailRouteMatched({ getParameter: () => ({}) });
+	assert.deepEqual(calls, ["close"]);
+});
+
+type UsageInternals = {
+	refreshFutureDelivery(invoice: unknown, isCurrent: () => boolean): Promise<void>;
+	onFutureDeliveryRoleChange(): unknown;
+	addBlankLine(binding: unknown): unknown;
+};
+
+/** Documento Normal de terceiro com uma linha sem utilizacao e outra ja preenchida; `status` responde a leitura do nome. */
+function usageScreen(status: number) {
+	const reads: string[] = [];
+	const created: { UsageCode: number; UsageName: string }[] = [];
+	const lines = [{ UsageCode: null as number, UsageName: "" }, { UsageCode: 7, UsageName: "Outra" }];
+	const invoice: Record<string, unknown> = { FutureDeliveryRole: "Mother" };
+	const invoiceCtx = { getProperty: (name: string) => invoice[name], requestProperty: (name: string) => Promise.resolve(invoice[name]) };
+	const ui = new JSONModel({});
+	const binding = {
+		getAllCurrentContexts: () => lines.map(line => ({
+			getProperty: (name: "UsageCode") => line[name],
+			setProperty: (name: string, value: unknown) => { Object.assign(line, { [name]: value }); },
+		})),
+		create: (row: { UsageCode: number; UsageName: string }) => { created.push(row); },
+	};
+	const controller = Object.assign(Object.create(Detail.prototype) as UsageInternals, {
+		getView: () => ({ getBindingContext: () => invoiceCtx }),
+		getModel: () => ui,
+		byId: () => ({ getBinding: () => binding }),
+		isUsageColumnVisible: () => true,
+		refreshDocumentTotal: (): void => undefined,
+	});
+	const respond = (url: string) => {
+		const options = url.includes("FiscalCoverageOptions");
+		if (!options) reads.push(url);
+		return Promise.resolve(new Response(JSON.stringify(options
+			? { PurchaseEnabled: true, FutureDeliveryMotherUsageCode: 47, FutureDeliveryRemittanceUsageCode: 48 }
+			: { Name: url.includes("(47)") ? "Compra futura" : "Remessa" }),
+		{ status: options ? 200 : status, headers: { "Content-Type": "application/json" } }));
+	};
+	return { reads, created, lines, invoice, invoiceCtx, binding, controller, respond };
+}
+
+async function withUsageScreen(status: number, body: (screen: ReturnType<typeof usageScreen>) => Promise<void>): Promise<void> {
+	const screen = usageScreen(status);
+	const target = globalThis as { fetch: unknown };
+	const original = target.fetch;
+	invalidateFiscalCoverageOptions();
+	target.fetch = screen.respond;
+	try {
+		await screen.controller.refreshFutureDelivery(screen.invoiceCtx, () => true);
+		await body(screen);
+	} finally {
+		target.fetch = original;
+		invalidateFiscalCoverageOptions();
+	}
+}
+
+// Salvar logo depois de trocar o papel ou de "Incluir Item" nao pode deixar uma leitura no meio: o preenchimento e na hora.
+asyncTest("utilizacao padrao: lida ao abrir, uma vez; papel e Incluir Item preenchem na hora", async (assert) => {
+	assert.expect(4);
+	await withUsageScreen(200, async ({ reads, created, lines, invoice, invoiceCtx, binding, controller }) => {
+		void controller.onFutureDeliveryRoleChange();
+		assert.deepEqual(lines, [{ UsageCode: 47, UsageName: "Compra futura" }, { UsageCode: 7, UsageName: "Outra" }]);
+
+		invoice.FutureDeliveryRole = "Remittance";
+		void controller.addBlankLine(binding);
+		assert.deepEqual(created.map(r => [r.UsageCode, r.UsageName]), [[48, "Remessa"]]);
+
+		await controller.refreshFutureDelivery(invoiceCtx, () => true);
+		assert.strictEqual(reads.length, 2, "uma leitura por utilizacao, nenhuma nos cliques");
+
+		invoice.FutureDeliveryRole = "None";
+		void controller.addBlankLine(binding);
+		assert.notOk(created[1]?.UsageCode, "sem papel, linha em branco");
+	});
+});
+
+asyncTest("utilizacao padrao: nome que nao pode ser lido nao preenche, e a linha entra", async (assert) => {
+	assert.expect(2);
+	await withUsageScreen(404, ({ created, lines, binding, controller }) => {
+		void controller.onFutureDeliveryRoleChange();
+		assert.strictEqual(lines[0].UsageCode, null);
+		void controller.addBlankLine(binding);
+		assert.deepEqual(created.map(r => !r.UsageCode), [true]);
+		return Promise.resolve();
+	});
 });

@@ -26,7 +26,7 @@ import TableSelectDialog, { TableSelectDialog$ConfirmEvent, TableSelectDialog$Se
 import JSONListBinding from "sap/ui/model/json/JSONListBinding";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
-import { defaultUsageCode, FutureDeliveryMother, needsDefaultUsage, requestDefaultUsage, withDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
+import { DefaultUsages, FutureDeliveryMother, FutureDeliveryRole, LineUsage, needsDefaultUsage, requestDefaultUsages, withDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import SapTable from "sap/m/Table";
 import { ListBase$UpdateFinishedEvent } from "sap/m/ListBase";
@@ -275,8 +275,9 @@ export abstract class BaseController extends CommonController {
   }
 
   /**
-   * Entrega futura (GAC-1226 parte B): liga os campos com a cobertura de compra e lê o número da NF mãe da remessa. O
-   * documento só traz a chave dela; na devolução a mesma chave é a nota devolvida, por isso só lê com o papel de remessa.
+   * Entrega futura (GAC-1226 parte B): liga os campos com a cobertura de compra e lê as utilizações padrão e o número da
+   * NF mãe da remessa. As utilizações ficam prontas em `ui>/futureDeliveryUsages` porque o preenchimento tem de ser na hora:
+   * uma leitura no clique deixaria a linha para depois de um "Salvar" dado em seguida.
    */
   private async refreshFutureDelivery(invoice: Context, isCurrent: () => boolean): Promise<void> {
     const uiModel = this.getModel("ui") as JSONModel;
@@ -289,6 +290,18 @@ export abstract class BaseController extends CommonController {
       return;
     }
 
+    const known = uiModel.getProperty("/futureDeliveryUsages") as DefaultUsages;
+    await Promise.all([
+      // Não são do documento: gravadas mesmo que a tela já esteja em outro.
+      requestDefaultUsages(options, known).then(usages => uiModel.setProperty("/futureDeliveryUsages", usages)),
+      this.refreshFutureDeliveryMother(uiModel, invoice, isCurrent),
+    ]);
+  }
+
+  /**
+   * Número da NF mãe. O documento só traz a chave dela; na devolução a mesma chave é a nota devolvida, por isso só lê com o papel de remessa.
+   */
+  private async refreshFutureDeliveryMother(uiModel: JSONModel, invoice: Context, isCurrent: () => boolean): Promise<void> {
     try {
       const role = await invoice.requestProperty("FutureDeliveryRole") as string;
       const key = await invoice.requestProperty("PurchaseInvoiceOriginKey") as string;
@@ -310,7 +323,7 @@ export abstract class BaseController extends CommonController {
   }
 
   /** Papel trocado: a NF mãe só existe na remessa, e as linhas sem utilização recebem a padrão do papel. */
-  async onFutureDeliveryRoleChange(): Promise<void> {
+  onFutureDeliveryRoleChange(): void {
     const invoice = this.getView().getBindingContext() as Context;
     const role = invoice.getProperty("FutureDeliveryRole") as string;
 
@@ -318,9 +331,8 @@ export abstract class BaseController extends CommonController {
       this.onClearFutureDeliveryMother();
     }
 
-    const usage = await requestDefaultUsage(role, await requestFiscalCoverageOptions(), this.isUsageColumnVisible(invoice));
-    // Outro documento ou outro papel enquanto lia: quem vale é a chamada dele.
-    if (!usage || this.getView().getBindingContext() !== invoice || invoice.getProperty("FutureDeliveryRole") !== role) {
+    const usage = this.defaultUsage(invoice);
+    if (!usage) {
       return;
     }
 
@@ -334,6 +346,16 @@ export abstract class BaseController extends CommonController {
     }
   }
 
+  /** Utilização padrão do papel do documento, já lida; nula sem papel, sem configuração ou com a coluna "Natureza" escondida. */
+  private defaultUsage(invoice: Context): LineUsage {
+    const ui = this.getModel("ui");
+    if (!invoice || ui.getProperty("/futureDeliveryEnabled") !== true || !this.isUsageColumnVisible(invoice)) {
+      return null;
+    }
+    const usages = ui.getProperty("/futureDeliveryUsages") as DefaultUsages;
+    return usages?.[invoice.getProperty("FutureDeliveryRole") as FutureDeliveryRole] ?? null;
+  }
+
   /** A coluna "Natureza" da grade está à vista? Mesmas partes do `visible` dela em Items.fragment.xml. */
   private isUsageColumnVisible(invoice: Context): boolean {
     const ui = this.getModel("ui");
@@ -342,25 +364,9 @@ export abstract class BaseController extends CommonController {
       invoice.getProperty("TaxDocumentKind"));
   }
 
-  /**
-   * "Incluir Item": a linha em branco, já com a utilização padrão do papel de entrega futura do documento. O nome é lido
-   * ANTES do create() porque toda propriedade editável precisa estar no payload inicial; sem padrão, a linha entra na hora.
-   */
-  protected async addBlankLine(binding: ODataListBinding): Promise<void> {
-    const invoice = this.getView().getBindingContext() as Context;
-    const role = invoice?.getProperty("FutureDeliveryRole") as string;
-    const options = cachedFiscalCoverageOptions();
-    const visible = !!invoice && this.isUsageColumnVisible(invoice);
-    const usage = defaultUsageCode(role, options, visible) ? await requestDefaultUsage(role, options, visible) : null;
-
-    if (this.getView().getBindingContext() !== invoice) {
-      return;
-    }
-    // Papel trocado durante a leitura: a padrão é a do papel novo.
-    if (invoice?.getProperty("FutureDeliveryRole") !== role) {
-      return this.addBlankLine(binding);
-    }
-
+  /** "Incluir Item": a linha em branco, já com a utilização padrão do papel de entrega futura do documento. */
+  protected addBlankLine(binding: ODataListBinding): void {
+    const usage = this.defaultUsage(this.getView().getBindingContext() as Context);
     binding.create(withDefaultUsage([blankItemRow()], usage)[0], false, false, false);
     this.refreshDocumentTotal();
   }

@@ -17,6 +17,9 @@ export type FutureDeliveryMother = { key: string; text: string };
 
 export type LineUsage = { code: number; name: string };
 
+/** Utilização padrão de cada papel; nula quando não configurada ou sem o nome. */
+export type DefaultUsages = Record<FutureDeliveryRole, LineUsage>;
+
 const ROLE_LABELS: Record<FutureDeliveryRole, string> = { None: "Não", Mother: "NF mãe", Remittance: "Remessa" };
 
 function toRole(value: unknown): FutureDeliveryRole {
@@ -82,6 +85,16 @@ export async function requestDefaultUsage(
 	const code = defaultUsageCode(role, options, usageColumnVisible);
 	const name = code ? await requestUsageName(code) : "";
 	return name ? { code, name } : null;
+}
+
+/** As utilizações padrão da configuração vigente. A que já está em `known`, com o mesmo código, não é lida de novo. */
+export async function requestDefaultUsages(options: FiscalCoverageOptions, known: DefaultUsages): Promise<DefaultUsages> {
+	const read = async (role: FutureDeliveryRole): Promise<LineUsage> => {
+		const code = defaultUsageCode(role, options, true);
+		return code && known?.[role]?.code === code ? known[role] : requestDefaultUsage(role, options, true);
+	};
+	const [mother, remittance] = await Promise.all([read("Mother"), read("Remittance")]);
+	return { None: null, Mother: mother, Remittance: remittance };
 }
 
 /** "47 - Compra futura" (Integração SAP); sem o nome, só o código; vazio sem código. */

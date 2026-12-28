@@ -118,6 +118,8 @@ export default class Detail extends BaseController {
   private _coverageDistributeLink?: PurchaseCoverageLink;
   private _coverageReverseKey = "";
   private _closeRemittancesDialog?: Dialog;
+  /** Documento em que "Encerrar remessas" foi aberto: o diálogo sobrevive ao Voltar do navegador. */
+  private _closeRemittancesKey: string;
 
   onInit(): void {
     this._coverage = new FiscalCoverageSection(this.getView(), ServerRoutes.purchaseCoverageForInvoice, purchaseCoverageView,
@@ -138,6 +140,7 @@ export default class Detail extends BaseController {
   }
 
   private detailRouteMatched(ev: Route$MatchedEvent) {
+    this._closeRemittancesDialog?.close();
     const { id } = ev.getParameter("arguments") as { id: string };
 
     if (id == null) {
@@ -1943,6 +1946,7 @@ export default class Detail extends BaseController {
   }
 
   async onCloseRemittancesOpen(): Promise<void> {
+    this._closeRemittancesKey = this.getView().getBindingContext()?.getProperty("Key") as string;
     this.coverageModel("closeRemittances").setData({ Reason: "", Touched: false, Busy: false });
     this._closeRemittancesDialog ??= await DialogHelper.createDialog(this, Detail.CLOSE_REMITTANCES_DIALOG);
     this._closeRemittancesDialog.open();
@@ -1950,6 +1954,12 @@ export default class Detail extends BaseController {
 
   async onCloseRemittancesConfirm(): Promise<void> {
     const ctx = this.getView().getBindingContext() as Context;
+    // Outro documento na tela, ou nenhum: o motivo digitado não era para ele.
+    if (!ctx || ctx.getProperty("Key") !== this._closeRemittancesKey) {
+      this._closeRemittancesDialog.close();
+      return;
+    }
+
     const model = this.coverageModel("closeRemittances");
     const reason = ((model.getProperty("/Reason") as string) ?? "").trim();
     if (!reason) {

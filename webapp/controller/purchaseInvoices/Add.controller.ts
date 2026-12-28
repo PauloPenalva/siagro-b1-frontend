@@ -320,7 +320,7 @@ export default class Add extends BaseController {
       return;
     }
 
-    void this.addBlankLine(oBinding);
+    this.addBlankLine(oBinding);
   }
 
   async onRemoveItem() {

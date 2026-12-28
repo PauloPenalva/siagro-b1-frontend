@@ -88,7 +88,7 @@ export default class Edit extends BaseController {
     // Toda propriedade editável entra no create() inicial, nem que seja como null: sem isso a
     // primeira alteração abre "Must not change a property before it has been read". A mesma linha
     // em branco do Incluir (blankItemRow), para Valor do complemento, Base ICMS e ICMS não ficarem de fora.
-    void this.addBlankLine(oBinding);
+    this.addBlankLine(oBinding);
   }
 
   async onRemoveItem() {
