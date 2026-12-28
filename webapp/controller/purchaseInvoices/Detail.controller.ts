@@ -1986,7 +1986,7 @@ export default class Detail extends BaseController {
   /** Remessa adotada do SAP sem a NF mãe: escolhe entre as mães confirmadas do mesmo emitente. */
   async onInformFutureDeliveryMother(): Promise<void> {
     const ctx = this.getView().getBindingContext() as Context;
-    // A escolha fica fora da guarda: o diálogo fechado pela navegação não responde e a deixaria presa.
+    // A escolha fica fora da guarda: enquanto a lista está aberta nenhuma ação está em andamento.
     const mother = await this.selectFutureDeliveryMother(ctx.getProperty("CardCode") as string);
     if (!mother) return;
     await this.runCoverageAction(async () => {

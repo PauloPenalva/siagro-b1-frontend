@@ -7,6 +7,7 @@ import TableSelectDialog, { TableSelectDialog$ConfirmEvent } from "sap/m/TableSe
 import TextArea from "sap/m/TextArea";
 import Fragment from "sap/ui/core/Fragment";
 import { ValueState } from "sap/ui/core/library";
+import UIComponent from "sap/ui/core/UIComponent";
 import Controller from "sap/ui/core/mvc/Controller";
 import Device from "sap/ui/Device";
 import Filter from "sap/ui/model/Filter";
@@ -89,6 +90,49 @@ async function getSelectDialog(
 }
 
 /**
+ * Abre o diálogo e responde com o que `read` tira da confirmação, ou com `empty` se o usuário cancelar OU navegar.
+ *
+ * Os handlers são ligados por abertura e desligados no primeiro disparo: como o diálogo é reaproveitado, deixá-los presos
+ * resolveria a Promise de uma abertura anterior.
+ *
+ * Navegação (Voltar com a lista aberta): o UI5 não fecha o diálogo aqui, porque com `clearControlAggregation` a página nova
+ * já é a corrente quando ele decide se houve troca. A view sai da página e volta, e a lista é refeita sem os filtros da
+ * abertura (mostrava NF mãe de outro emitente). Por isso a troca de rota destrói o diálogo; a próxima abertura cria outro.
+ */
+function openAndWait<T>(
+  oController: Controller,
+  oDlg: TableSelectDialog,
+  read: (ev: TableSelectDialog$ConfirmEvent) => T,
+  empty: T
+): Promise<T> {
+  const router = UIComponent.getRouterFor(oController);
+
+  return new Promise<T>(resolve => {
+    const finish = (result: T) => {
+      oDlg.detachConfirm(onConfirm);
+      oDlg.detachCancel(onCancel);
+      router?.detachBeforeRouteMatched(onNavigate, undefined);
+      resolve(result);
+    };
+
+    const onConfirm = (ev: TableSelectDialog$ConfirmEvent) => finish(read(ev));
+
+    const onCancel = () => finish(empty);
+
+    const onNavigate = () => {
+      finish(empty);
+      oDlg.destroy();
+    };
+
+    oDlg.attachConfirm(onConfirm);
+    oDlg.attachCancel(onCancel);
+    router?.attachBeforeRouteMatched(onNavigate);
+
+    oDlg.open("");
+  });
+}
+
+/**
  * $filter estático do value help (ex.: enum, que sap.ui.model.Filter não sabe formatar).
  *
  * Só mexe nos parâmetros quando há filtro: no UI5 1.141, `changeParameters({ $filter: undefined })`
@@ -140,7 +184,7 @@ export default {
    * Abre um TableSelectDialog e resolve com o contexto escolhido.
    *
    * Resolve com `undefined` quando o usuário cancela (botão Cancelar, Esc ou
-   * clique fora) - antes disso a Promise simplesmente nunca era resolvida, e
+   * clique fora) ou navega com a lista aberta - antes disso a Promise simplesmente nunca era resolvida, e
    * todo cancelamento deixava um `await` pendurado para sempre.
    *
    * `elementPath` atende os diálogos cuja lista é **relativa** a um pai (ex.: os
@@ -192,27 +236,8 @@ export default {
       (oDlg.getBinding("items") as ODataListBinding).filter(defaultFilters);
     }
 
-    return new Promise<Context | undefined>(resolve => {
-      // Os handlers são ligados por abertura e desligados no primeiro disparo:
-      // como o diálogo é reaproveitado, deixá-los presos resolveria a Promise
-      // de uma abertura anterior.
-      const finish = (oContext?: Context) => {
-        oDlg.detachConfirm(onConfirm);
-        oDlg.detachCancel(onCancel);
-        resolve(oContext);
-      };
-
-      const onConfirm = (ev: TableSelectDialog$ConfirmEvent) => {
-        finish(ev.getParameter("selectedItem")?.getBindingContext() as Context);
-      };
-
-      const onCancel = () => finish(undefined);
-
-      oDlg.attachConfirm(onConfirm);
-      oDlg.attachCancel(onCancel);
-
-      oDlg.open("");
-    });
+    return openAndWait<Context | undefined>(oController, oDlg,
+      ev => ev.getParameter("selectedItem")?.getBindingContext() as Context, undefined);
   },
 
   /**
@@ -227,24 +252,7 @@ export default {
     const oDlg = await getSelectDialog(oController, name, filters, []);
     oDlg.setMultiSelect(true);
 
-    return new Promise<Context[]>(resolve => {
-      const finish = (contexts: Context[]) => {
-        oDlg.detachConfirm(onConfirm);
-        oDlg.detachCancel(onCancel);
-        resolve(contexts);
-      };
-
-      const onConfirm = (ev: TableSelectDialog$ConfirmEvent) => {
-        finish((ev.getParameter("selectedContexts") ?? []) as Context[]);
-      };
-
-      const onCancel = () => finish([]);
-
-      oDlg.attachConfirm(onConfirm);
-      oDlg.attachCancel(onCancel);
-
-      oDlg.open("");
-    });
+    return openAndWait<Context[]>(oController, oDlg, ev => (ev.getParameter("selectedContexts") ?? []) as Context[], []);
   },
 
   async confirmDialog(title: string, message?: string) {

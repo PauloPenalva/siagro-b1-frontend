@@ -37,6 +37,7 @@ import "./helpers/TransportHelpers.qunit";
 import "./model/formatter.qunit";
 import "./model/fiscalCodes.qunit";
 import "./dialogs/DialogHelper.qunit";
+import "./dialogs/SelectDialogNavigation.qunit";
 import "./helpers/NfeHelpers.qunit";
 import "./helpers/SalesReturnsPendingTaxDocumentHelpers.qunit";
 import "./helpers/SapIntegrationSettingsHelpers.qunit";
