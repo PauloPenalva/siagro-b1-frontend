@@ -111,6 +111,14 @@ xmlTest("dialogo de vinculo: escolher o contrato dispara o evento do sap.m.Selec
 		assert.notOk(select?.hasAttribute("selectionChange"), "evento que o controle nao tem");
 	});
 
+xmlTest("formulario: o rotulo NF mae aponta para o campo dentro do HBox",
+	"siagrob1/view/purchaseInvoices/fragments/Form.fragment.xml", (assert, elements) => {
+		const label = elements("Label").find(l => l.getAttribute("text") === "NF mãe");
+		const input = elements("Input").find(i => i.getAttribute("valueHelpRequest") === ".openFutureDeliveryMotherValueHelp");
+		assert.ok(input?.getAttribute("id"), "campo com id");
+		assert.strictEqual(label?.getAttribute("labelFor"), input?.getAttribute("id"));
+	});
+
 xmlTest("caixa: filtro e coluna Entrega futura so com a cobertura de compra ligada",
 	"siagrob1/view/sapReceivedDfes/Main.view.xml", (assert, elements) => {
 		const filter = elements("FilterGroupItem").find(f => f.getAttribute("name") === "futureDelivery");
@@ -119,6 +127,27 @@ xmlTest("caixa: filtro e coluna Entrega futura so com a cobertura de compra liga
 		assert.strictEqual(filter?.getAttribute("visible"), "{view>/enabled}");
 		assert.strictEqual(column?.getAttribute("visible"), "{view>/enabled}");
 	});
+
+/** Colunas que ficam na linha com a tabela nessa largura (as outras descem para o pop-in), em rem. */
+function inlineRem(table: Element, tablePx: number): number {
+	return Array.from(table.getElementsByTagNameNS("*", "Column"))
+		.filter(c => c.getAttribute("demandPopin") !== "true" || parseFloat(c.getAttribute("minScreenWidth")) <= tablePx)
+		.reduce((sum, c) => sum + parseFloat(c.getAttribute("width")), 0);
+}
+
+for (const [id, path] of [
+	["purchaseCoverageLinesTable", "purchaseInvoices/fragments/PurchaseInvoiceFiscalCoverage"],
+	["futureDeliveryLinesTable", "purchaseInvoices/fragments/PurchaseInvoiceFutureDelivery"],
+	["purchaseContractFutureDeliveryTable", "purchaseContracts/fragments/PurchaseContractFiscalCoverage"],
+]) {
+	xmlTest(`${id}: as colunas cabem na largura da tabela`, `siagrob1/view/${path}.fragment.xml`, (assert, elements) => {
+		const table = elements("Table").find(t => t.getAttribute("id") === id);
+		assert.strictEqual(table.getAttribute("contextualWidth"), "Auto", "mede a tabela, nao a janela (menu aberto)");
+		for (const px of [1500, 1400, 1250, 1100, 1000, 900, 800]) {
+			assert.ok(inlineRem(table, px) * 16 <= px, `${px}px: ${inlineRem(table, px)}rem`);
+		}
+	});
+}
 
 type ContractInternals = { onCloseContract(): Promise<void>; onReopenContract(): Promise<void> };
 

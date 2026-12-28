@@ -2,7 +2,7 @@ import {
 	CoverageBoardRow, CoverageLinkLimits, formatBrl, formatKg, linkStatusText, parseBrNumber, reader, toList, toNullableNumber, toNumber, toText,
 } from "siagrob1/helpers/FiscalCoverageHelpers";
 import {
-	FutureDeliveryBalance, FutureDeliveryView, futureDeliveryView, normalizeFutureDeliveryBalance,
+	FutureDeliveryBalance, FutureDeliveryView, futureDeliveryRoleText, futureDeliveryView, normalizeFutureDeliveryBalance,
 } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 
 /**
@@ -549,12 +549,19 @@ export type PurchaseContractCoverageView = {
 export function purchaseContractCoverageView(c: PurchaseContractCoverage): PurchaseContractCoverageView {
 	if (!c) return { Board: [], Deliveries: [], Links: [], HasPrice: false, FutureDeliveries: [] };
 	const board = purchaseContractBoard(c);
+	// O vínculo da remessa é comum: quem diz que o documento é remessa é a lista da NF mãe, no mesmo resumo.
+	const remittances = new Set(c.FutureDelivery.flatMap(balance => balance.Remittances.map(r => r.Key)));
+	const typeText = (l: PurchaseCoverageLink): string => {
+		if (l.Kind === MOTHER_LINK) return futureDeliveryRoleText("Mother");
+		if (remittances.has(l.PurchaseInvoiceKey)) return futureDeliveryRoleText("Remittance");
+		return INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType;
+	};
 	return {
 		Board: board,
 		Deliveries: c.Deliveries,
 		Links: c.Links.filter(l => l.Status !== "Reversed").map(l => ({
 			...l, StatusText: linkStatusText(l.Status),
-			TypeText: l.Kind === MOTHER_LINK ? "NF mãe" : INVOICE_TYPE_TEXTS[l.InvoiceType] ?? l.InvoiceType,
+			TypeText: typeText(l),
 		})),
 		HasPrice: board.some(r => r.Amount !== null && r.Amount !== undefined),
 		FutureDeliveries: c.FutureDelivery.map(balance => futureDeliveryView(balance)),

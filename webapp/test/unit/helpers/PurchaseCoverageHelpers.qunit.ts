@@ -436,3 +436,17 @@ QUnit.test("contrato: mães com os totais das linhas; o quadro não muda e o ví
 	assert.strictEqual(view.Links.find(l => l.Key === "l5").TypeText, "NF mãe");
 	assert.deepEqual(purchaseContractCoverageView(null).FutureDeliveries, []);
 });
+
+// O vínculo da remessa é comum (Kind Invoice): o papel sai da lista de remessas das NFs mãe do próprio resumo.
+QUnit.test("NFs do contrato: a remessa de uma NF mãe do contrato aparece como Remessa", function (assert) {
+	const raw = contractRaw(true);
+	const view = purchaseContractCoverageView(normalizePurchaseContractSummary({
+		...raw, FutureDelivery: [{ ...BALANCE, Remittances: [{ Key: "nf-remessa", Number: "14002" }] }],
+		Links: [
+			{ ...raw.Links[0], PurchaseInvoiceKey: "nf-remessa", Kind: "Invoice" },
+			{ ...raw.Links[3], PurchaseInvoiceKey: "nf-comum", Kind: "Invoice" },
+			{ ...raw.Links[1], PurchaseInvoiceKey: "", Kind: "Invoice" },
+		],
+	}));
+	assert.deepEqual(view.Links.map(l => l.TypeText), ["Remessa", "Normal", "Devolução"]);
+});

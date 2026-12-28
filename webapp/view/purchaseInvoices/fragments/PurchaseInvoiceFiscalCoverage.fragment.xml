@@ -34,6 +34,7 @@
 		</HBox>
 		<Table
 			id="purchaseCoverageLinesTable"
+			contextualWidth="Auto"
 			class="sapUiSizeCondensed"
 			items="{coverage>/Lines}"
 			visible="{= ${coverage>/Loaded} === true &amp;&amp; ${coverage>/Carrier} !== 'None' }"
@@ -45,10 +46,10 @@
 			</headerToolbar>
 			<columns>
 				<Column width="14rem"><Text text="Produto"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="kg da linha"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="R$ da linha"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="kg vinculado"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="R$ vinculado"/></Column>
+				<Column width="9rem" hAlign="End" demandPopin="true" minScreenWidth="1100px"><Text text="kg da linha"/></Column>
+				<Column width="10rem" hAlign="End" demandPopin="true" minScreenWidth="1100px"><Text text="R$ da linha"/></Column>
+				<Column width="9rem" hAlign="End" demandPopin="true" minScreenWidth="1400px"><Text text="kg vinculado"/></Column>
+				<Column width="10rem" hAlign="End" demandPopin="true" minScreenWidth="1400px"><Text text="R$ vinculado"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg disponível"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$ disponível"/></Column>
 				<Column width="11rem"><Text text=""/></Column>

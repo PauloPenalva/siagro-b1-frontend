@@ -177,10 +177,11 @@
             <core:Item key="Remittance" text="Remessa" />
           </Select>
 
-          <Label text="NF mãe" visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryMotherVisible'}" />
+          <Label text="NF mãe" labelFor="purchaseInvoicesFutureDeliveryMotherInput" visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryMotherVisible'}" />
           <HBox visible="{parts: [{path: 'ui>/futureDeliveryEnabled'}, {path: 'FutureDeliveryRole', targetType: 'any'}], formatter: 'futureDelivery.isFutureDeliveryMotherVisible'}">
             <!-- ui5lint-disable no-deprecated-api -->
             <Input
+              id="purchaseInvoicesFutureDeliveryMotherInput"
               width="100%"
               value="{parts: [{path: 'PurchaseInvoiceOriginKey', targetType: 'any'}, {path: 'ui>/futureDeliveryMother'}], formatter: 'futureDelivery.futureDeliveryMotherText'}"
               editable="{= ${ui>/editable} === true &amp;&amp; ${path: 'InvoiceStatus', targetType: 'any'} !== 'Confirmed' }"

@@ -105,6 +105,7 @@
 		<!-- Saldo por linha da NF mãe, também na remessa: só com mais de uma linha. A remetida a maior fica destacada. -->
 		<Table
 			id="futureDeliveryLinesTable"
+			contextualWidth="Auto"
 			ariaLabelledBy="futureDeliveryLinesTitle"
 			class="sapUiSizeCondensed sapUiSmallMarginTop"
 			items="{coverage>/FutureDelivery/Lines}"
@@ -116,11 +117,11 @@
 			</headerToolbar>
 			<columns>
 				<Column width="14rem"><Text text="Produto"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="kg faturado"/></Column>
-				<Column width="9rem" hAlign="End"><Text text="kg remetido"/></Column>
+				<Column width="9rem" hAlign="End" demandPopin="true" minScreenWidth="900px"><Text text="kg faturado"/></Column>
+				<Column width="9rem" hAlign="End" demandPopin="true" minScreenWidth="900px"><Text text="kg remetido"/></Column>
 				<Column width="9rem" hAlign="End"><Text text="kg a remeter"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="R$ faturado"/></Column>
-				<Column width="10rem" hAlign="End"><Text text="R$ remetido"/></Column>
+				<Column width="10rem" hAlign="End" demandPopin="true" minScreenWidth="1200px"><Text text="R$ faturado"/></Column>
+				<Column width="10rem" hAlign="End" demandPopin="true" minScreenWidth="1200px"><Text text="R$ remetido"/></Column>
 				<Column width="10rem" hAlign="End"><Text text="R$ a remeter"/></Column>
 			</columns>
 			<items>
