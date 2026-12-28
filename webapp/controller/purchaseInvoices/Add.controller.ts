@@ -8,7 +8,7 @@ import Table from "sap/ui/table/Table";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
 import formatter from "siagrob1/model/formatter";
 import { isComplementType, missingUsageMessage } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
-import { blankItemRow, draftItemRows, entryDraftBranch, entryOriginRoute, ImportedInvoiceItem, remittanceNumbersByItem, toNumber } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
+import { draftItemRows, entryDraftBranch, entryOriginRoute, ImportedInvoiceItem, remittanceNumbersByItem, toNumber } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
 import { Route$PatternMatchedEvent } from "sap/ui/core/routing/Route";
 import { odataProp, odataValue, sendJson } from "siagrob1/helpers/FetchHelpers";
 import { requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
@@ -189,7 +189,9 @@ export default class Add extends BaseController {
       const branchInfo = await this.getBranchInfo();
       const options = await requestFiscalCoverageOptions();
       const futureDelivery = draftFutureDelivery(draft, options.PurchaseEnabled);
-      const defaultUsage = await requestDefaultUsage(futureDelivery.role, options);
+      const defaultUsage = await requestDefaultUsage(futureDelivery.role, options,
+        // O XML entra sempre como NF-e de terceiro, com a coluna à vista onde há cobertura (SAPB1).
+        true);
       this.startDocNumberCreate();
       this.createDraft(draft, xmlContent, entryDraftBranch(from, dfeBranch, branchInfo?.code), futureDelivery, defaultUsage);
       await this.refreshNfeMode();
@@ -318,9 +320,7 @@ export default class Add extends BaseController {
       return;
     }
 
-    oBinding.create(blankItemRow(), false, false, false);
-
-    this.refreshDocumentTotal();
+    void this.addBlankLine(oBinding);
   }
 
   async onRemoveItem() {

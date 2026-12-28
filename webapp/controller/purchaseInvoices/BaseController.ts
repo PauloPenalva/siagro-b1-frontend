@@ -11,11 +11,11 @@ import FilterOperator from "sap/ui/model/FilterOperator";
 import { Input$ValueHelpRequestEvent } from "sap/m/Input";
 import DialogHelper from "siagrob1/dialogs/DialogHelper";
 import CommonController from "siagrob1/controller/common/CommonController";
-import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, mustFallBackToNormal, purchaseUsageDirectionFilter, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
+import { complementCandidatesPath, isComplementType, isOwnComplement, isPurchaseNfeMode, isPurchaseTaxMode, isPurchaseUsageColumnVisible, mustFallBackToNormal, purchaseUsageDirectionFilter, requiresSupplierKey } from "siagrob1/helpers/PurchaseInvoiceNfeHelpers";
 import { PurchasePurpose, summarizeInvoiceTaxes, TaxLine, Withholdings } from "siagrob1/helpers/InvoiceTaxTotalsHelpers";
 import { formatAmount, lineFunrural, purchaseChargeLineOf, summarizeInvoiceCharges } from "siagrob1/helpers/InvoiceChargeTotalsHelpers";
 import {
-  complementedItemLabel, complementedItemLabels, complementLineFrom, inheritedContracts, isOtherPurchaseDocument, isOtherPurchaseEligible, isOtherPurchaseUsage,
+  blankItemRow, complementedItemLabel, complementedItemLabels, complementLineFrom, inheritedContracts, isOtherPurchaseDocument, isOtherPurchaseEligible, isOtherPurchaseUsage,
   missingUnitOfMeasureMessage, toNumber, withEntry
 } from "siagrob1/helpers/PurchaseInvoiceDraftHelpers";
 import Fragment from "sap/ui/core/Fragment";
@@ -26,7 +26,7 @@ import TableSelectDialog, { TableSelectDialog$ConfirmEvent, TableSelectDialog$Se
 import JSONListBinding from "sap/ui/model/json/JSONListBinding";
 import ServerRoutes from "siagrob1/model/ServerRoutes";
 import { cachedFiscalCoverageOptions, requestFiscalCoverageOptions } from "siagrob1/helpers/FiscalCoverageHelpers";
-import { FutureDeliveryMother, needsDefaultUsage, requestDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
+import { defaultUsageCode, FutureDeliveryMother, needsDefaultUsage, requestDefaultUsage, withDefaultUsage } from "siagrob1/helpers/PurchaseFutureDeliveryHelpers";
 import { odataCollection, sendJson } from "siagrob1/helpers/FetchHelpers";
 import SapTable from "sap/m/Table";
 import { ListBase$UpdateFinishedEvent } from "sap/m/ListBase";
@@ -318,7 +318,7 @@ export abstract class BaseController extends CommonController {
       this.onClearFutureDeliveryMother();
     }
 
-    const usage = await requestDefaultUsage(role, await requestFiscalCoverageOptions());
+    const usage = await requestDefaultUsage(role, await requestFiscalCoverageOptions(), this.isUsageColumnVisible(invoice));
     // Outro documento ou outro papel enquanto lia: quem vale é a chamada dele.
     if (!usage || this.getView().getBindingContext() !== invoice || invoice.getProperty("FutureDeliveryRole") !== role) {
       return;
@@ -332,6 +332,37 @@ export abstract class BaseController extends CommonController {
         void line.setProperty("UsageName", usage.name);
       }
     }
+  }
+
+  /** A coluna "Natureza" da grade está à vista? Mesmas partes do `visible` dela em Items.fragment.xml. */
+  private isUsageColumnVisible(invoice: Context): boolean {
+    const ui = this.getModel("ui");
+    return isPurchaseUsageColumnVisible(ui.getProperty("/taxMode"), invoice.getProperty("InvoiceType"),
+      ui.getProperty("/hasOtherPurchaseUsages"), ui.getProperty("/sapMode"), invoice.getProperty("IssuerType"),
+      invoice.getProperty("TaxDocumentKind"));
+  }
+
+  /**
+   * "Incluir Item": a linha em branco, já com a utilização padrão do papel de entrega futura do documento. O nome é lido
+   * ANTES do create() porque toda propriedade editável precisa estar no payload inicial; sem padrão, a linha entra na hora.
+   */
+  protected async addBlankLine(binding: ODataListBinding): Promise<void> {
+    const invoice = this.getView().getBindingContext() as Context;
+    const role = invoice?.getProperty("FutureDeliveryRole") as string;
+    const options = cachedFiscalCoverageOptions();
+    const visible = !!invoice && this.isUsageColumnVisible(invoice);
+    const usage = defaultUsageCode(role, options, visible) ? await requestDefaultUsage(role, options, visible) : null;
+
+    if (this.getView().getBindingContext() !== invoice) {
+      return;
+    }
+    // Papel trocado durante a leitura: a padrão é a do papel novo.
+    if (invoice?.getProperty("FutureDeliveryRole") !== role) {
+      return this.addBlankLine(binding);
+    }
+
+    binding.create(withDefaultUsage([blankItemRow()], usage)[0], false, false, false);
+    this.refreshDocumentTotal();
   }
 
   /** Value help da NF MÃE da remessa: documentos confirmados com esse papel, do mesmo emitente. */

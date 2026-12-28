@@ -43,9 +43,12 @@ export function futureDeliveryMotherText(originKey: string, mother: FutureDelive
 	return originKey && mother?.key === originKey ? mother.text ?? "" : "";
 }
 
-/** Utilização padrão do papel (Integração SAP); null sem papel, sem configuração ou com a cobertura de compra desligada. */
-export function defaultUsageCode(role: unknown, options: FiscalCoverageOptions): number {
-	if (options?.PurchaseEnabled !== true) {
+/**
+ * Utilização padrão do papel (Integração SAP); null sem papel, sem configuração, com a cobertura de compra desligada ou com a
+ * coluna "Natureza" escondida: o operador não veria o que foi preenchido.
+ */
+export function defaultUsageCode(role: unknown, options: FiscalCoverageOptions, usageColumnVisible: boolean): number {
+	if (options?.PurchaseEnabled !== true || !usageColumnVisible) {
 		return null;
 	}
 	const byRole: Record<FutureDeliveryRole, number> = {
@@ -72,8 +75,9 @@ export async function requestUsageName(code: number): Promise<string> {
 }
 
 /** Utilização padrão do papel já com o nome que a linha mostra. Sem o nome não preenche: o código ficaria invisível na grade. */
-export async function requestDefaultUsage(role: unknown, options: FiscalCoverageOptions): Promise<LineUsage> {
-	const code = defaultUsageCode(role, options);
+export async function requestDefaultUsage(
+	role: unknown, options: FiscalCoverageOptions, usageColumnVisible: boolean): Promise<LineUsage> {
+	const code = defaultUsageCode(role, options, usageColumnVisible);
 	const name = code ? await requestUsageName(code) : "";
 	return name ? { code, name } : null;
 }

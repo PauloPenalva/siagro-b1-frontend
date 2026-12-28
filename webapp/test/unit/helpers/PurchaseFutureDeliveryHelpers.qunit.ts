@@ -64,12 +64,13 @@ QUnit.test("texto da NF mãe só vale para a chave do documento", function (asse
 });
 
 QUnit.test("utilização padrão do papel", function (assert) {
-	assert.strictEqual(defaultUsageCode("Mother", OPTIONS), 47);
-	assert.strictEqual(defaultUsageCode("Remittance", OPTIONS), 48);
-	assert.strictEqual(defaultUsageCode("None", OPTIONS), null);
-	assert.strictEqual(defaultUsageCode("Mother", normalizeCoverageOptions({ PurchaseEnabled: true })), null, "não configurada");
-	assert.strictEqual(defaultUsageCode("Mother", normalizeCoverageOptions({ FutureDeliveryMotherUsageCode: 47 })), null,
+	assert.strictEqual(defaultUsageCode("Mother", OPTIONS, true), 47);
+	assert.strictEqual(defaultUsageCode("Remittance", OPTIONS, true), 48);
+	assert.strictEqual(defaultUsageCode("None", OPTIONS, true), null);
+	assert.strictEqual(defaultUsageCode("Mother", normalizeCoverageOptions({ PurchaseEnabled: true }), true), null, "não configurada");
+	assert.strictEqual(defaultUsageCode("Mother", normalizeCoverageOptions({ FutureDeliveryMotherUsageCode: 47 }), true), null,
 		"cobertura de compra desligada");
+	assert.strictEqual(defaultUsageCode("Mother", OPTIONS, false), null, "coluna Natureza escondida");
 });
 
 QUnit.test("opções: as duas utilizações nos dois formatos, nulas quando ausentes", function (assert) {
@@ -109,16 +110,18 @@ QUnit.test("rascunho do XML: papel e NF mãe sugeridos", function (assert) {
 });
 
 asyncTest("requestDefaultUsage lê o nome; sem configuração não consulta; falha não preenche", async (assert) => {
-	assert.expect(5);
+	assert.expect(7);
 	const urls = stubFetch(200, { Code: 47, Name: "Compra futura" });
-	assert.deepEqual(await requestDefaultUsage("Mother", OPTIONS), { code: 47, name: "Compra futura" });
+	assert.deepEqual(await requestDefaultUsage("Mother", OPTIONS, true), { code: 47, name: "Compra futura" });
 	assert.deepEqual(urls, ["/odata/Usages(47)?$select=Name"]);
 
-	assert.strictEqual(await requestDefaultUsage("None", OPTIONS), null);
+	assert.strictEqual(await requestDefaultUsage("None", OPTIONS, true), null);
 	assert.strictEqual(urls.length, 1, "papel Não não consulta");
+	assert.strictEqual(await requestDefaultUsage("Mother", OPTIONS, false), null);
+	assert.strictEqual(urls.length, 1, "coluna Natureza escondida não consulta nem preenche");
 
 	stubFetch(404, "");
-	assert.strictEqual(await requestDefaultUsage("Mother", OPTIONS), null);
+	assert.strictEqual(await requestDefaultUsage("Mother", OPTIONS, true), null);
 });
 
 QUnit.test("texto da utilização na Integração SAP", function (assert) {
