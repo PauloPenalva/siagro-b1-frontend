@@ -181,14 +181,25 @@ export default class Main extends CommonController {
       return;
     }
 
-    if (shipment.TransactionStatus === "Cancelled" || shipment.TransactionStatus === "Returned") {
+    if (shipment.TransactionStatus === "Returned") {
       MessageBox.warning(`O romaneio ${shipment.Code} já está cancelado ou estornado.`);
       return;
     }
 
     let detachFirst = false;
 
-    if (shipment.LoadKey) {
+    // GAC-1237: saída cancelada avulsa (pela tela de Romaneios) pode ter deixado a perna de COMPRA
+    // viva e alocada. Quem sabe é o servidor: se o embarque ainda existe ele termina de desfazer o
+    // par; se não existe, responde que já foi estornado. Recusar aqui deixava a compra sem saída.
+    if (shipment.TransactionStatus === "Cancelled") {
+      if (!await DialogHelper.confirmDialog(
+        `O romaneio ${shipment.Code} já está cancelado. Estornar o embarque mesmo assim, `
+        + "para cancelar o romaneio de compra que tenha ficado e devolver o saldo ao contrato "
+        + "e à liberação ?",
+        "Estornar Embarque")) {
+        return;
+      }
+    } else if (shipment.LoadKey) {
       if (!await this.ensureDetachable(shipment)) return;
 
       const answer = await DialogHelper.confirmDialog(
