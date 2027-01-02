@@ -52,6 +52,7 @@ export default class Add extends BaseController {
       "RuralProducerType": null,
       "RuralProducerCpf": null,
       "RuralPayrollOption": false,
+      "IntegrationKey": null,
     }, false, false, false);
 
 		this.resetNfeEmails([]);

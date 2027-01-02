@@ -9,6 +9,8 @@ import ODataModel from "sap/ui/model/odata/v4/ODataModel";
 import Table from "sap/ui/table/Table";
 import Context from "sap/ui/model/odata/v4/Context";
 import { confirmDialog } from "siagrob1/helpers/DialogHelpers";
+import SessionService from "siagrob1/services/SessionService";
+import Column from "sap/ui/table/Column";
 
 /**
  * @namespace siagrob1.controller.ParceirosNegocio
@@ -18,7 +20,9 @@ export default class Main extends BaseController {
   formatter = formatter;
 
 	onInit(): void {
-    this.getRouter().getRoute("parceirosNegocio").attachPatternMatched(() => this.routeMatched())
+    this.getRouter().getRoute("parceirosNegocio").attachPatternMatched(() => this.routeMatched());
+    // A chave de integração só existe no cadastro próprio (STANDALONE); em SAPB1 o parceiro vem do SAP.
+    (this.byId("columnIntegrationKey") as Column).setVisible(!SessionService.isSapMode());
   }
 
   private routeMatched() {
@@ -35,6 +39,7 @@ export default class Main extends BaseController {
 			filters: [
 				new Filter("CardName", FilterOperator.Contains, query),
 				new Filter("CardCode", FilterOperator.Contains, query),
+				...(SessionService.isSapMode() ? [] : [new Filter("IntegrationKey", FilterOperator.Contains, query)]),
 			],
 			and: false,
 		});

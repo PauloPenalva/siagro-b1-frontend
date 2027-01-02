@@ -127,6 +127,9 @@
               valueHelpRequest=".openPaymentConditionsValueHelp"
               value="{PaymentConditionCode}" />
           <Input value="{ui>/paymentConditionName}" editable="false" visible="{ui>/standalone}" />
+          <!-- Código do parceiro no sistema de origem (migração). Opcional. -->
+          <Label text="Chave de integração" visible="{ui>/standalone}" />
+          <Input value="{IntegrationKey}" maxLength="20" visible="{ui>/standalone}" />
           <core:Title text="Produtor Rural" />
           <!-- Produtor rural (Funrural/SENAR na compra): tipo, CPF e opção pela folha só valem com o flag marcado. -->
           <Label text="Produtor rural" visible="{ui>/standalone}" />

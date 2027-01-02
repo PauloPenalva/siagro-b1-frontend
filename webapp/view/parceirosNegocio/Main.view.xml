@@ -76,6 +76,17 @@
               }" />
 						</t:template>
 					</t:Column>
+					<!-- Código do parceiro no sistema de origem. Só STANDALONE: o controller esconde a coluna em SAPB1. -->
+					<t:Column
+						id="columnIntegrationKey"
+						label="Chave de integração"
+						sortProperty="IntegrationKey"
+						filterProperty="IntegrationKey"
+						>
+						<t:template>
+							<Text text="{IntegrationKey}" />
+						</t:template>
+					</t:Column>
 				</t:columns>
 
 			</t:Table>
